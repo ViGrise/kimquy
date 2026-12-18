@@ -1,15 +1,13 @@
 //! The layout record: how a file is stored and the hash of every shard.
 //!
-//! It is CBOR in the core deterministic encoding of RFC 8949 (shortest
-//! integers, definite lengths, map keys sorted by their encoded bytes), so a
-//! layout always encodes to the same bytes and `LayoutID = BLAKE3(bytes)`.
-//! Keys starting with `x-` are extensions: decoding keeps them and encoding
-//! writes them back.
+//! It is deterministic CBOR ([`kimquy_content::cbor`]), so a layout always
+//! encodes to the same bytes and `LayoutID = BLAKE3(bytes)`. Keys starting
+//! with `x-` are extensions: decoding keeps them and encoding writes them back.
 
 use std::fmt;
 
 use ciborium::Value;
-use ciborium::value::Integer;
+use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 use kimquy_content::{BLOCK_SIZE, Codec, ContentId, HASH_LEN, group_ranges, write_hex};
 
 use crate::{CodingParams, ErasureError};
@@ -125,45 +123,29 @@ impl LayoutRecord {
   /// Encodes the layout in the deterministic form its ID is computed from.
   pub fn encode(&self) -> Result<Vec<u8>, ErasureError> {
     let codec = match &self.codec {
-      Codec::None => vec![text_entry("name", "none")],
+      Codec::None => MapBuilder::new().text("name", "none"),
       Codec::ZstdSeekable {
         library_version,
         level,
         frame_size,
-      } => vec![
-        text_entry("name", "zstd-seekable"),
-        text_entry("library_version", library_version),
-        (
-          Value::Text("level".into()),
-          Value::Integer(Integer::from(*level)),
-        ),
-        uint_entry("frame_size", u64::from(*frame_size)),
-      ],
+      } => MapBuilder::new()
+        .text("name", "zstd-seekable")
+        .text("library_version", library_version)
+        .int("level", i64::from(*level))
+        .uint("frame_size", u64::from(*frame_size)),
     };
-    let mut entries = vec![
-      uint_entry("format", LAYOUT_FORMAT),
-      (
-        Value::Text("content_id".into()),
-        Value::Bytes(self.content_id.0.to_vec()),
-      ),
-      uint_entry("original_len", self.original_len),
-      (Value::Text("codec".into()), Value::Map(codec)),
-      uint_entry("stored_len", self.stored_len),
-      uint_entry("block_size", BLOCK_SIZE as u64),
-      uint_entry("data", self.params.data() as u64),
-      uint_entry("parity", self.params.parity() as u64),
-      (
-        Value::Text("shard_hashes".into()),
-        Value::Bytes(self.shard_hashes.concat()),
-      ),
-    ];
-    entries.extend(
-      self
-        .extensions
-        .iter()
-        .map(|(k, v)| (Value::Text(k.clone()), v.clone())),
-    );
-    canonical_bytes(Value::Map(entries))
+    let map = MapBuilder::new()
+      .uint("format", LAYOUT_FORMAT)
+      .bytes("content_id", &self.content_id.0)
+      .uint("original_len", self.original_len)
+      .value("codec", codec.build())
+      .uint("stored_len", self.stored_len)
+      .uint("block_size", BLOCK_SIZE as u64)
+      .uint("data", self.params.data() as u64)
+      .uint("parity", self.params.parity() as u64)
+      .bytes("shard_hashes", &self.shard_hashes.concat())
+      .extensions(&self.extensions);
+    Ok(canonical_bytes(map.build())?)
   }
 
   /// The layout's identifier.
@@ -173,9 +155,7 @@ impl LayoutRecord {
 
   /// Decodes a layout record and checks that it is consistent.
   pub fn decode(bytes: &[u8]) -> Result<Self, ErasureError> {
-    let value: Value =
-      ciborium::from_reader(bytes).map_err(|e| ErasureError::Layout(e.to_string()))?;
-    let mut fields = Fields::new(value)?;
+    let mut fields = Fields::new(decode_canonical(bytes)?)?;
     let format = fields.uint("format")?;
     if format != LAYOUT_FORMAT {
       return Err(ErasureError::Layout(format!(
@@ -199,7 +179,8 @@ impl LayoutRecord {
       "none" => Codec::None,
       "zstd-seekable" => Codec::ZstdSeekable {
         library_version: codec_fields.text("library_version")?,
-        level: codec_fields.int("level")?,
+        level: i32::try_from(codec_fields.int("level")?)
+          .map_err(|e| ErasureError::Layout(e.to_string()))?,
         frame_size: u32::try_from(codec_fields.uint("frame_size")?)
           .map_err(|e| ErasureError::Layout(e.to_string()))?,
       },
@@ -226,121 +207,6 @@ impl LayoutRecord {
     )?;
     layout.extensions = fields.finish()?;
     Ok(layout)
-  }
-}
-
-fn text_entry(key: &str, value: &str) -> (Value, Value) {
-  (Value::Text(key.into()), Value::Text(value.into()))
-}
-
-fn uint_entry(key: &str, value: u64) -> (Value, Value) {
-  (
-    Value::Text(key.into()),
-    Value::Integer(Integer::from(value)),
-  )
-}
-
-/// Encodes `value` with every map's keys sorted by their encoded bytes.
-pub(crate) fn canonical_bytes(value: Value) -> Result<Vec<u8>, ErasureError> {
-  let mut out = Vec::new();
-  ciborium::into_writer(&sort_maps(value)?, &mut out)
-    .map_err(|e| ErasureError::Layout(e.to_string()))?;
-  Ok(out)
-}
-
-fn sort_maps(value: Value) -> Result<Value, ErasureError> {
-  Ok(match value {
-    Value::Map(entries) => {
-      let mut keyed = Vec::with_capacity(entries.len());
-      for (k, v) in entries {
-        let mut key_bytes = Vec::new();
-        ciborium::into_writer(&k, &mut key_bytes)
-          .map_err(|e| ErasureError::Layout(e.to_string()))?;
-        keyed.push((key_bytes, k, sort_maps(v)?));
-      }
-      keyed.sort_by(|a, b| a.0.cmp(&b.0));
-      if keyed.windows(2).any(|w| w[0].0 == w[1].0) {
-        return Err(ErasureError::Layout("duplicate map key".into()));
-      }
-      Value::Map(keyed.into_iter().map(|(_, k, v)| (k, v)).collect())
-    }
-    Value::Array(items) => {
-      Value::Array(items.into_iter().map(sort_maps).collect::<Result<_, _>>()?)
-    }
-    other => other,
-  })
-}
-
-/// The entries of a decoded map, taken one by one.
-struct Fields(Vec<(String, Value)>);
-
-impl Fields {
-  fn new(value: Value) -> Result<Self, ErasureError> {
-    let Value::Map(entries) = value else {
-      return Err(ErasureError::Layout("expected a map".into()));
-    };
-    let mut fields = Vec::with_capacity(entries.len());
-    for (k, v) in entries {
-      let Value::Text(k) = k else {
-        return Err(ErasureError::Layout("map keys must be text".into()));
-      };
-      fields.push((k, v));
-    }
-    Ok(Self(fields))
-  }
-
-  fn take(&mut self, key: &str) -> Result<Value, ErasureError> {
-    let pos = self
-      .0
-      .iter()
-      .position(|(k, _)| k == key)
-      .ok_or_else(|| ErasureError::Layout(format!("missing field {key}")))?;
-    Ok(self.0.remove(pos).1)
-  }
-
-  fn uint(&mut self, key: &str) -> Result<u64, ErasureError> {
-    match self.take(key)? {
-      Value::Integer(i) => u64::try_from(i).map_err(|e| ErasureError::Layout(e.to_string())),
-      _ => Err(ErasureError::Layout(format!(
-        "{key} must be an unsigned integer"
-      ))),
-    }
-  }
-
-  fn int(&mut self, key: &str) -> Result<i32, ErasureError> {
-    match self.take(key)? {
-      Value::Integer(i) => i32::try_from(i).map_err(|e| ErasureError::Layout(e.to_string())),
-      _ => Err(ErasureError::Layout(format!("{key} must be an integer"))),
-    }
-  }
-
-  fn text(&mut self, key: &str) -> Result<String, ErasureError> {
-    match self.take(key)? {
-      Value::Text(t) => Ok(t),
-      _ => Err(ErasureError::Layout(format!("{key} must be text"))),
-    }
-  }
-
-  fn bytes(&mut self, key: &str) -> Result<Vec<u8>, ErasureError> {
-    match self.take(key)? {
-      Value::Bytes(b) => Ok(b),
-      _ => Err(ErasureError::Layout(format!("{key} must be bytes"))),
-    }
-  }
-
-  fn hash(&mut self, key: &str) -> Result<[u8; HASH_LEN], ErasureError> {
-    self
-      .bytes(key)?
-      .try_into()
-      .map_err(|_| ErasureError::Layout(format!("{key} must be a hash")))
-  }
-
-  /// Returns the remaining `x-` extension entries; any other leftover key is an error.
-  fn finish(self) -> Result<Vec<(String, Value)>, ErasureError> {
-    if let Some((k, _)) = self.0.iter().find(|(k, _)| !k.starts_with("x-")) {
-      return Err(ErasureError::Layout(format!("unknown field {k}")));
-    }
-    Ok(self.0)
   }
 }
 

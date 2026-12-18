@@ -19,6 +19,7 @@ pub use group::{GroupDecoder, GroupEncoder, encode_group, reconstruct_group, sha
 pub use layout::{LAYOUT_FORMAT, LayoutId, LayoutRecord};
 pub use params::{CodingParams, CodingParamsError};
 
+use kimquy_content::cbor::CborError;
 use kimquy_content::{ContentError, ContentId};
 
 /// Errors from encoding, decoding or reading layout records.
@@ -55,4 +56,10 @@ pub enum ErasureError {
     /// Hash of the rebuilt bytes.
     actual: ContentId,
   },
+}
+
+impl From<CborError> for ErasureError {
+  fn from(e: CborError) -> Self {
+    Self::Layout(e.0)
+  }
 }

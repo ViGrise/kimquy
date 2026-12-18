@@ -5,8 +5,10 @@
 //! the stored stream. See `docs/design.md`, section 6.
 //!
 //! The encoding of [`ContentId`] and of the stored stream is versioned by
-//! [`FORMAT_VERSION`] and covered by test vectors.
+//! [`FORMAT_VERSION`] and covered by test vectors. Records that are hashed or
+//! signed use the deterministic CBOR of [`cbor`].
 
+pub mod cbor;
 mod compression;
 mod frames;
 mod groups;
