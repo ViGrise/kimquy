@@ -46,6 +46,17 @@ impl Provider for Fixed {
     }))
   }
 
+  fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
+    Ok(
+      self
+        .shards
+        .keys()
+        .filter(|id| &id.content_id.0 == content)
+        .map(|id| (id.group, id.index))
+        .collect(),
+    )
+  }
+
   fn merge_head(
     &self,
     _catalog: &[u8; 32],
@@ -126,6 +137,8 @@ async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
     index: 31,
   };
   assert_eq!(peer.shard(shard).await?, Some(vec![1, 2, 3, 4]));
+  assert_eq!(peer.held(&[7; 32]).await?, vec![(2, 31)]);
+  assert_eq!(peer.held(&[8; 32]).await?, vec![]);
   assert_eq!(peer.head(&[5; 32]).await?, Some(b"heads".to_vec()));
 
   // A provider failure reaches the peer without its local details.

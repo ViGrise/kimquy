@@ -77,6 +77,11 @@ pub trait Provider: Send + Sync + 'static {
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>>;
   /// What the node knows of a catalog's headers and branch roots.
   fn head(&self, catalog: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
+  /// The `(group, index)` of every shard of the file `content` the node can serve.
+  fn held(&self, content: &[u8; HASH_LEN]) -> io::Result<Vec<(u32, u16)>> {
+    let _ = content;
+    Ok(Vec::new())
+  }
   /// Merges a catalog head received from the DHT with the one kept for
   /// `catalog`, after checking it. Returns the head to keep, or `None` to
   /// refuse `incoming` and keep `existing`.
@@ -277,6 +282,14 @@ impl Peer {
     self.fetch(Request::Shard(id)).await
   }
 
+  /// The `(group, index)` of every shard of `content` the peer can serve.
+  pub async fn held(&self, content: &[u8; HASH_LEN]) -> Result<Vec<(u32, u16)>, NetError> {
+    match self.fetch(Request::Held(*content)).await? {
+      Some(bytes) => protocol::decode_held(&bytes),
+      None => Ok(Vec::new()),
+    }
+  }
+
   /// Fetches what the peer knows of a catalog. The catalog layer verifies it.
   pub async fn head(&self, catalog: &[u8; HASH_LEN]) -> Result<Option<Vec<u8>>, NetError> {
     self.fetch(Request::Head(*catalog)).await
@@ -366,6 +379,9 @@ fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8
     Request::Object(hash) => provider.object(&hash),
     Request::Shard(id) => provider.shard(id),
     Request::Head(catalog) => provider.head(&catalog),
+    Request::Held(content) => protocol::encode_held(provider.held(&content)?)
+      .map(Some)
+      .map_err(io::Error::other),
   }
 }
 

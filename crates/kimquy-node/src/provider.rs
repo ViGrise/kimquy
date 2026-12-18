@@ -46,6 +46,16 @@ impl Provider for NodeProvider {
     }
   }
 
+  fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
+    let Some(store) = &self.store else {
+      return Ok(Vec::new());
+    };
+    let shards = store
+      .shards_of(kimquy_content::ContentId(*content))
+      .map_err(io::Error::other)?;
+    Ok(shards.into_iter().map(|id| (id.group, id.index)).collect())
+  }
+
   fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
     match self
       .catalogs

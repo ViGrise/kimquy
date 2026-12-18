@@ -31,6 +31,7 @@ fn fetch_request_vectors_match() -> Result<(), Box<dyn Error>> {
       }),
     ),
     ("head", Request::Head([0x33; 32])),
+    ("held", Request::Held([0x44; 32])),
   ];
   let mut actual = serde_json::Map::new();
   for (name, request) in requests {
