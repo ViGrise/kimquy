@@ -9,7 +9,7 @@
 
 Kimquy is a decentralized network for preserving openly licensed and public-domain knowledge. Libraries, universities, archives and volunteers choose which catalogs they replicate.
 
-[Design](docs/design.md) · [Development](docs/development.md) · [Issues](https://github.com/ViGrise/kimquy/issues) · [Contributing](#contributing)
+[Design](docs/design.md) · [Specification](docs/spec.md) · [Development](docs/development.md) · [Issues](https://github.com/ViGrise/kimquy/issues) · [Contributing](#contributing)
 
 </div>
 
@@ -41,7 +41,7 @@ flowchart TD
 3. Nodes check each other and rebuild lost pieces elsewhere.
 4. A reader rebuilds the file from enough pieces, verifies every byte, and falls back to external sources when needed.
 
-See the [design](docs/design.md) for the full architecture and roadmap.
+See the [design](docs/design.md) for the full architecture and roadmap, and the [specification](docs/spec.md) for the formats and protocols other implementations need.
 
 ## Installation
 

@@ -1,0 +1,169 @@
+# Kimquy formats and protocols, version 1
+
+This document specifies every Kimquy format that is written to disk for other nodes or sent between nodes, so that other implementations can interoperate. The test vectors in `tests/vectors/` are normative: an implementation conforms when it produces and accepts exactly the bytes they hold. Where this text and a vector disagree, the vector is right and this text is a defect. The reasons behind the formats are in the [design](design.md).
+
+## 1. Conventions
+
+- **Hash:** BLAKE3 with a 32-byte output. `BLAKE3-derive-key(context, input)` is BLAKE3 in key derivation mode with the given context string.
+- **Hexadecimal:** identifiers shown to people (ContentID, CatalogID, LayoutID) are 64 lowercase hexadecimal digits.
+- **Integers** in fixed-width binary fields are big-endian unless this document says otherwise.
+- **Deterministic CBOR:** every structure that is hashed, signed or sent is a CBOR map in the core deterministic encoding of RFC 8949, section 4.2.1: shortest integer encodings, definite lengths, and map keys sorted by their encoded bytes. Map keys are text. A receiver decodes and re-encodes a structure and refuses it unless the bytes are identical, so every structure has exactly one valid encoding and one hash. Optional fields are left out when absent; they are never encoded as null.
+- **Extension keys:** a map key that starts with `x-` is an extension. Maps marked *open* keep extension entries they do not know and write them back unchanged; any other unknown key is an error. Maps marked *closed* refuse every key not listed here, because a key one node ignores could change what another node does.
+- **Signatures:** Ed25519, verified with the strict rules of `ed25519-dalek`'s `verify_strict` (canonical encodings, no small-order keys). A signature covers the bytes `domain ‖ canonical(unsigned map)`, where `domain` is the ASCII context string named for each structure and the unsigned map is the structure without its `signature` field. The signature is then added to the map as `signature`.
+- **Size limits** are part of the format: a structure over its limit is refused.
+
+## 2. Content
+
+### ContentID
+
+`ContentID = BLAKE3(original file bytes)`.
+
+### Stored stream
+
+The stored stream is the byte stream that is erasure-coded. It is one of:
+
+- **`none`:** the original file.
+- **`zstd-seekable`:** the original file cut into frames of 1 MiB (1,048,576 bytes) of original data, the last one shorter, each compressed as an independent zstd frame, followed by the seek table of the zstd seekable format in a skippable frame. The layout record names the libzstd version and the compression level, because libzstd produces the same bytes only for the same version and parameters.
+
+A publisher chooses `zstd-seekable` when it saves at least the catalog's `compression.min_saving` percent of the original size, or when the catalog says to always compress; an empty file is always stored as `none`.
+
+### Groups and shards
+
+- The stored stream is cut into groups of `data × 1 MiB` bytes, where `data` is the data shard count; the last group is shorter. A stream of length 0 has no groups.
+- Each group is coded into `data` data shards and `parity` parity shards. The shard size is `ceil(group length / data)`, at least 2, rounded up to an even number. Data shard `i` is bytes `[i × size, (i + 1) × size)` of the group, zero-padded to the shard size. Parity shards are the recovery shards of the Reed-Solomon code of `reed-solomon-simd` 3 (the Leopard algorithm over GF(2^16)) for those data shards. Any `data` shards rebuild the group.
+- Shards are numbered within a group from 0: data shards first, then parity shards. A shard is named by `(ContentID, group, index)`, with the group a 32-bit and the index a 16-bit number.
+
+### Layout record
+
+A layout record describes how a file is stored. It is an open CBOR map:
+
+| Key | Value |
+| --- | --- |
+| `format` | 1 |
+| `content_id` | 32 bytes |
+| `original_len` | integer |
+| `codec` | closed map: `{name: "none"}` or `{name: "zstd-seekable", library_version: text, level: integer, frame_size: 1048576}` |
+| `stored_len` | integer |
+| `block_size` | 1048576 |
+| `data`, `parity` | integers |
+| `shard_hashes` | bytes: the BLAKE3 hash of every shard, 32 bytes each, group by group and in index order within a group |
+
+`LayoutID = BLAKE3(layout record bytes)`. A receiver checks that the number of hashes matches the groups and shard counts the other fields imply. Vectors: `tests/vectors/layout-v1.json`, which encode files given by a seed and length and list the expected ContentID, stored length, LayoutID and shard hashes.
+
+### Chunk proofs
+
+A chunk proof shows that 1 KiB chunk `i` of an object belongs to the object whose BLAKE3 hash is known. It is the `bao` slice of bytes `[i × 1024, (i + 1) × 1024)`: the object length as 8 little-endian bytes, the parent nodes from the root down to the chunk, and the chunk. A proof is checked by decoding the slice against the hash; a chunk index at or past the object's chunk count is refused. Audits use chunk proofs over shards (section 5).
+
+## 3. Catalogs
+
+Catalog structures are CBOR maps with `format` 1 unless a map says otherwise. Vectors: `tests/vectors/catalog-v1.json`.
+
+### Keys, genesis and CatalogID
+
+- Keys are Ed25519 public keys of 32 bytes. The hash of a key is `BLAKE3(public key)`.
+- **Genesis** (closed): `format`, `owner` (the first owner key), `recovery_key_hash` (the hash of the first recovery key).
+- `CatalogID = BLAKE3(genesis bytes)`.
+
+### Header
+
+The header is an open map signed by the current owner key with the domain `kimquy-catalog-header-v1`, at most 256 KiB:
+
+| Key | Value |
+| --- | --- |
+| `format`, `catalog`, `owner` | 1; the CatalogID; the owner key that signs |
+| `seq`, `time` | version, starting at 1; seconds since the Unix epoch |
+| `kind` | `"directory"` or `"blocklist"`; absent for a content catalog |
+| `name`, `contact` | text, at most 256 and 512 bytes |
+| `description`, `homepage` | optional text, at most 16 KiB and 2 KiB |
+| `languages` | optional array of BCP 47 tags |
+| `signers` | optional array of closed maps `{key, label}`: the keys allowed to publish a branch, at most 256 |
+| `revoked` | optional array of closed maps `{key, last_seq}`: a revoked signer and the last branch version of it that still counts |
+| `defaults` | optional publisher parameters (below) |
+| `successor` | optional closed map `{key, signature}`: the next owner key and its signature, with the domain `kimquy-catalog-successor-v1`, over the closed map `{catalog, seq}` of this header |
+| `signature` | 64 bytes |
+
+**Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect (the built-in 10+30 when the map sets none).
+
+### Reset
+
+A reset (closed map) replaces a lost or stolen owner key. Fields: `format`, `catalog`, `epoch` (1 for the first reset, one more for each), `seq` (the last header version made before the old owner key was lost), `owner` (the new owner key, from header version `seq + 1` on), `recovery_key_hash` (the hash of the next recovery key), `recovery` (the recovery key that signs), `time`, `signature` with the domain `kimquy-catalog-reset-v1`. The recovery key must hash to the recovery key hash in effect: the genesis one for epoch 1, then the one the previous reset named.
+
+### Owner chain
+
+A verifier applies resets in epoch order, each checked against the recovery key hash in effect, then headers in `seq` order. Each header must be signed by the owner key in effect; a header that names a successor hands ownership to that key from the next version on, and only when the successor's signature checks. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins.
+
+### Entries
+
+Every catalog kind keeps entries keyed by 32 bytes:
+
+- **Record** (content catalogs, open, at most 64 KiB): `content_id`, `layout_id`, `size`, `media_type`, `path`, `title`, `authors` (optional array of text), `date`, `language`, `description` (optional text), `identifiers` (optional map of text to text), `sources` (optional array of closed maps `{scheme, id}`), `license`, `replication` (optional publisher parameters for this file), `replaces` (optional ContentID), `added`, `time`. The key is the ContentID.
+- **Directory entry** (directories, open): `catalog`, `name`, `description`, `languages`, `homepage`, `license`, `added`, `time`. The key is the listed CatalogID.
+- **Block entry** (blocklists, open): `content_id`, `reason`, `note`, `license`, `time`. The key is the blocked ContentID.
+- **License** (closed): `id` (an SPDX expression, `public-domain`, `LicenseRef-own-work` or `unknown`), and for `public-domain` also `basis` (text) and `jurisdictions` (an array of ISO 3166-1 alpha-2 codes, or `["*"]` for everywhere); `attribution` (optional text).
+- **Tombstone** (open): `key`, `reason` (`copyright`, `legal`, `error`, `superseded`, `other`), `note` (optional), `time`. It removes the entry with that key.
+
+### Trees
+
+Each branch holds its entries and tombstones in two Merkle search trees keyed by the entry key, with the encoded entry as the value:
+
+- The level of a key is the number of leading zero hexadecimal digits of `BLAKE3-derive-key("kimquy-catalog-tree-level-v1", key)`.
+- A node (closed map, at most 16 MiB) is `{level, left, entries}`, where `left` is the optional hash of the subtree of keys below the first entry and `entries` is an array, in ascending key order, of closed maps `{key, value, right}` with `right` the optional hash of the subtree of keys between this entry and the next. Every key in a node has the node's level, and the keys of subtrees have lower levels.
+- A node's hash is `BLAKE3(node bytes)`. The tree of a set of entries is unique, so two trees with the same entries have the same root hash however the entries were added.
+
+### Branch root and catalog head
+
+- **Branch root** (closed, at most 4 KiB): `format`, `catalog`, `signer`, `seq`, `time`, `records` (root hash of the records tree), `tombstones` (root hash of the tombstones tree), `signature` by the signer with the domain `kimquy-catalog-branch-v1`. The signer must be named in the header in effect and not revoked for that version.
+- **Catalog head** (closed, at most 1 MiB): `format`, `genesis` (the genesis bytes), `headers` (the encoded headers that hand ownership to a successor, then the current header), `resets` (the encoded resets that apply) and `roots` (the encoded current branch root of each signer the current header allows). Two heads merge by verifying the owner chain of the union of their headers and resets, then keeping the current header, the handoffs, the resets that apply and the current roots of both.
+
+## 4. Network
+
+Nodes connect with Iroh over QUIC. Each protocol is an ALPN; a request opens its own bidirectional stream. An answer starts with a status byte: 0 found, followed by the bytes; 1 not found, with nothing after it; 2 error, followed by at most 1 KiB of UTF-8 text.
+
+### Fetch, `kimquy/fetch/1`
+
+A request is a map with exactly one key, at most 1 KiB:
+
+| Key | Asks for | Answer bytes |
+| --- | --- | --- |
+| `object` | the bytes whose BLAKE3 hash is these 32 bytes: a tree node or a layout record | the bytes, checked against the hash; at most 64 MiB |
+| `shard` | closed map `{content_id, group, index}` | the shard, checked against the layout record |
+| `head` | what the node knows of the catalog with this CatalogID | a catalog head |
+| `held` | which shards of the file with this ContentID the node can serve | a CBOR array of `[group, index]` pairs in ascending order |
+
+Vectors: `tests/vectors/fetch-v1.json`.
+
+### DHT, `kimquy/dht/1`
+
+- `NodeID = BLAKE3(public key)`. Distance is the XOR of two NodeIDs read as big-endian numbers.
+- **Proof of work:** a 64-bit nonce is valid when `BLAKE3-derive-key("kimquy-dht-node-pow-v1", public key ‖ nonce as 8 little-endian bytes)` starts with at least 20 zero bits.
+- **Address record** (closed, at most 2 KiB): `public_key`, `nonce`, `relay` (optional home relay URL), `addrs` (optional array of socket addresses as text, at most 8), `time`, `signature` with the domain `kimquy-dht-address-v1`. It is stored under the node's NodeID.
+- **Holder record** (closed, at most 2 KiB): `catalog`, `public_key`, `nonce`, `capacity` (bytes), `country` (optional ISO 3166-1 alpha-2 code), `network` (optional text, at most 64 bytes), `time`, `signature` with the domain `kimquy-dht-holder-v1`. It is stored under the CatalogID.
+- Records expire 24 hours after `time`; a record more than 10 minutes in the future is refused.
+- **Request** (closed): one of `ping: true`, `find_node: <32-byte target>`, `find_value: {kind, key}` or `store: {kind, key, value}`, where `kind` is `address`, `holder` or `head`; plus `from`, the sender's encoded address record. At most 2 MiB.
+- **Answer** (closed): `from`, `nodes` (encoded address records close to the key), `values` (values stored under the key), `stored` (true when a store was kept). At most 4 MiB.
+- **Invite:** `kimquy1:` followed by the address record in unpadded base64url.
+
+Vectors: `tests/vectors/dht-v1.json`.
+
+### Audit, `kimquy/audit/1`
+
+- **Challenge** (closed): `shard` (closed map `{content_id, group, index}`), `chunks` (1 to 16 chunk indices), `nonce` (16 bytes).
+- **Answer** (closed): `nonce` (the challenge's), `proofs` (one chunk proof per challenged chunk, in order; section 2).
+- The auditor checks every proof against the shard hash in the layout record. An answer must arrive within 5 seconds.
+
+Vectors: `tests/vectors/audit-v1.json`.
+
+## 5. Placement
+
+Every node that knows a catalog's holders computes the same placement. A holder is its NodeID, its capacity, and its declared country and network.
+
+- For shard `index` of group `group` of file `content`, a holder's draw `x` is the first 8 bytes, read little-endian, of `BLAKE3-derive-key("kimquy-placement-v1", NodeID ‖ ContentID ‖ group as 4 bytes ‖ index as 2 bytes)`.
+- `L = -log2(max(x, 1) / 2^64)` in fixed point with 32 fractional bits: with `s` the number of leading zero bits of `x`, take `y` as `x << s` shifted right by one bit, a Q62 number in `[1, 2)`, and a result of 0; repeat 32 times: set `y = y² >> 62` in 128-bit arithmetic and shift the result left by one bit; when `y ≥ 2^63`, halve `y` and set the result's lowest bit. Then `L = (s + 1) × 2^32 − result`.
+- A holder scores `capacity / L`. Scores are compared without division: holder A beats B when `capacity_A × L_B > capacity_B × L_A`, in 128-bit arithmetic; equal scores go to the higher NodeID. Holders with capacity 0 get nothing.
+- Shards are assigned in index order, each to the best holder that holds no shard of the group yet and keeps within the diversity limits: no country and no network may hold more than `floor(shards × percent / 100)` shards of the group, and at least 1. A holder with no declared country or network is not limited on that count. A shard no holder can take stays unassigned.
+
+Vectors: `tests/vectors/placement-v1.json`, with `neg_log2` samples, one draw, and the placement of three groups on twelve holders.
+
+## 6. Versions
+
+A change to any format here takes a new format number or a new ALPN, new test vectors and a decision-log entry in the design. New optional fields go in open maps as `x-` extensions, or in a new version.
