@@ -59,6 +59,7 @@ fn config(seed: u8) -> NetConfig {
     )),
     // Every node is on 127.0.0.1, one /24 range.
     dht_per_range: 20,
+    seeds: vec![],
   }
 }
 

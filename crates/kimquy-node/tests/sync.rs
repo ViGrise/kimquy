@@ -125,6 +125,7 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
       bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
       pow_nonce: None,
       dht_per_range: 20,
+      seeds: vec![],
     };
     nodes.push(
       Network::bind(

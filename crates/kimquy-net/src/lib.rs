@@ -7,6 +7,7 @@
 //! blocklists, license rules); the network layer moves bytes and checks
 //! object hashes. See `docs/design.md`, section 4.
 
+pub mod bootstrap;
 mod config;
 pub mod dht;
 mod protocol;
@@ -139,6 +140,28 @@ impl Network {
   /// The node's view of the DHT.
   pub fn dht(&self) -> &Dht {
     &self.dht
+  }
+
+  /// An invite string others can use to join the network through this node.
+  pub fn invite(&self) -> Result<String, NetError> {
+    let record = self
+      .dht
+      .own_record()
+      .ok_or_else(|| NetError::Config("the node has no address yet".into()))?;
+    bootstrap::invite(&record)
+  }
+
+  /// Joins the DHT through the first sources that answer: `cached` peers
+  /// from earlier runs, then `seeds` (parsed invite strings). Returns how
+  /// many answered.
+  pub async fn join(&self, cached: &[dht::AddressRecord], seeds: &[dht::AddressRecord]) -> usize {
+    let addrs: Vec<EndpointAddr> = cached
+      .iter()
+      .chain(seeds)
+      .filter(|r| r.public_key != self.public_key())
+      .filter_map(|r| r.endpoint_addr().ok())
+      .collect();
+    self.dht.bootstrap(&addrs).await
   }
 
   /// The node's public key, which is also its Iroh endpoint ID. The

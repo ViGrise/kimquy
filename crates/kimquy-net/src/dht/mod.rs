@@ -125,6 +125,25 @@ impl Dht {
     lock(&self.inner.table).len()
   }
 
+  /// Every contact in the routing table, newest address record first, for the
+  /// peer cache.
+  pub fn snapshot(&self) -> Vec<AddressRecord> {
+    lock(&self.inner.table).snapshot()
+  }
+
+  /// Relay URLs of the node's contacts. Each contact's address record names
+  /// its home relay, so nodes learn relays from each other as they talk.
+  pub fn known_relays(&self) -> Vec<String> {
+    let mut relays: Vec<String> = self
+      .snapshot()
+      .into_iter()
+      .filter_map(|r| r.relay)
+      .collect();
+    relays.sort();
+    relays.dedup();
+    relays
+  }
+
   /// This node's signed address record, from the endpoint's current
   /// addresses. `None` until the node has a relay or a direct address.
   pub fn own_record(&self) -> Option<AddressRecord> {

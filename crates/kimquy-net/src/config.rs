@@ -35,6 +35,8 @@ pub struct NetConfig {
   /// IP range (/24, /48) or behind one relay. Raise it only on a private
   /// network where many nodes share a range.
   pub dht_per_range: usize,
+  /// `network.seeds`: invite strings of nodes to join through.
+  pub seeds: Vec<String>,
 }
 
 /// Default of [`NetConfig::dht_per_range`].
@@ -47,6 +49,7 @@ impl std::fmt::Debug for NetConfig {
       .field("relays", &self.relays)
       .field("bind", &self.bind)
       .field("dht_per_range", &self.dht_per_range)
+      .field("seeds", &self.seeds)
       .finish_non_exhaustive()
   }
 }
@@ -70,7 +73,20 @@ impl NetConfig {
         "network.dht_per_range must be at least 1".into(),
       ));
     }
+    self.seed_records()?;
     self.relay_urls().map(|_| ())
+  }
+
+  /// The verified address records of the seeds.
+  pub fn seed_records(&self) -> Result<Vec<crate::dht::AddressRecord>, NetError> {
+    self
+      .seeds
+      .iter()
+      .map(|seed| {
+        crate::bootstrap::parse_invite(seed)
+          .map_err(|e| NetError::Config(format!("network.seeds: {e}")))
+      })
+      .collect()
   }
 
   fn relay_urls(&self) -> Result<Vec<RelayUrl>, NetError> {

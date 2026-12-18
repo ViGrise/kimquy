@@ -57,6 +57,7 @@ iroh = { version = "1.7.0", default-features = false, features = ["tls-ring-ml-k
 tokio = "1.54.2"
 # The stream types of Iroh's address lookup interface.
 n0-future = "0.3.2"
+data-encoding = "2.11.1"
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 
 # External crates are added here when first used, pinned to the latest

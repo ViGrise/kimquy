@@ -108,6 +108,13 @@ impl RoutingTable {
     all.into_iter().take(n).cloned().collect()
   }
 
+  /// Every contact, newest address record first.
+  pub(crate) fn snapshot(&self) -> Vec<AddressRecord> {
+    let mut all: Vec<&AddressRecord> = self.buckets.iter().flat_map(|b| &b.contacts).collect();
+    all.sort_by_key(|c| std::cmp::Reverse(c.time));
+    all.into_iter().cloned().collect()
+  }
+
   pub(crate) fn len(&self) -> usize {
     self.buckets.iter().map(|b| b.contacts.len()).sum()
   }

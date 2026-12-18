@@ -63,6 +63,7 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
     bind,
     pow_nonce: None,
     dht_per_range: DEFAULT_DHT_PER_RANGE,
+    seeds: vec![],
   }
 }
 
@@ -190,6 +191,7 @@ fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
     bind: None,
     pow_nonce: None,
     dht_per_range: DEFAULT_DHT_PER_RANGE,
+    seeds: vec![],
   };
   assert!(matches!(cfg.validate(), Err(NetError::Config(_))));
 }
