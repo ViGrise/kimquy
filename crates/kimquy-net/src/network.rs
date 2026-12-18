@@ -1,0 +1,166 @@
+//! [`Network`]: a running node endpoint that serves and fetches.
+
+use std::sync::Arc;
+
+use iroh::endpoint::Builder;
+use iroh::protocol::Router;
+use iroh::{Endpoint, EndpointAddr};
+
+use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
+use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
+use crate::exchange::exchange;
+use crate::handler::{AuditHandler, FetchHandler};
+use crate::peer::Peer;
+use crate::{FETCH_ALPN, NetConfig, NetError, Provider, bootstrap};
+
+/// A running node endpoint that serves its [`Provider`] and fetches from peers.
+pub struct Network {
+  router: Router,
+  dht: Dht,
+}
+
+impl Network {
+  /// Starts an endpoint for `config` that serves `provider`.
+  pub async fn bind(config: &NetConfig, provider: Arc<dyn Provider>) -> Result<Self, NetError> {
+    Self::bind_with(config, config.endpoint_builder()?, provider).await
+  }
+
+  /// Starts an endpoint from a prepared builder, such as one from
+  /// [`NetConfig::endpoint_builder`] with test settings added.
+  pub async fn bind_with(
+    config: &NetConfig,
+    builder: Builder,
+    provider: Arc<dyn Provider>,
+  ) -> Result<Self, NetError> {
+    let nonce = match config.pow_nonce {
+      Some(nonce) => nonce,
+      None => {
+        let public_key = *iroh::SecretKey::from_bytes(&config.secret_key)
+          .public()
+          .as_bytes();
+        tokio::task::spawn_blocking(move || dht::find_pow(&public_key))
+          .await
+          .map_err(|e| NetError::Bind(e.to_string()))?
+      }
+    };
+    let endpoint = builder
+      .bind()
+      .await
+      .map_err(|e| NetError::Bind(e.to_string()))?;
+    let dht = Dht::new(
+      endpoint.clone(),
+      nonce,
+      config.dht_per_range,
+      Arc::clone(&provider),
+    )?;
+    endpoint
+      .address_lookup()
+      .map_err(|e| NetError::Bind(e.to_string()))?
+      .add(DhtLookup::new(&dht));
+    let router = Router::builder(endpoint)
+      .accept(
+        AUDIT_ALPN,
+        AuditHandler {
+          provider: Arc::clone(&provider),
+        },
+      )
+      .accept(FETCH_ALPN, FetchHandler { provider })
+      .accept(DHT_ALPN, DhtHandler(dht.clone()))
+      .spawn();
+    Ok(Self { router, dht })
+  }
+
+  /// The node's view of the DHT.
+  pub fn dht(&self) -> &Dht {
+    &self.dht
+  }
+
+  /// An invite string others can use to join the network through this node.
+  pub fn invite(&self) -> Result<String, NetError> {
+    let record = self
+      .dht
+      .own_record()
+      .ok_or_else(|| NetError::Config("the node has no address yet".into()))?;
+    bootstrap::invite(&record)
+  }
+
+  /// Joins the DHT through the first sources that answer: `cached` peers
+  /// from earlier runs, then `seeds` (parsed invite strings). Returns how
+  /// many answered.
+  pub async fn join(&self, cached: &[dht::AddressRecord], seeds: &[dht::AddressRecord]) -> usize {
+    let addrs: Vec<EndpointAddr> = cached
+      .iter()
+      .chain(seeds)
+      .filter(|r| r.public_key != self.public_key())
+      .filter_map(|r| r.endpoint_addr().ok())
+      .collect();
+    self.dht.bootstrap(&addrs).await
+  }
+
+  /// The node's public key, which is also its Iroh endpoint ID. The
+  /// node's DHT NodeID is derived from it.
+  pub fn public_key(&self) -> [u8; 32] {
+    *self.endpoint().id().as_bytes()
+  }
+
+  /// How peers reach this node now: its public key with its relay and, unless
+  /// relay-only, its direct addresses.
+  pub fn addr(&self) -> EndpointAddr {
+    self.endpoint().addr()
+  }
+
+  /// Waits until the node can be reached: connected to a relay, or bound
+  /// for direct connections when it uses no relays.
+  pub async fn online(&self) {
+    self.endpoint().online().await;
+  }
+
+  /// The underlying Iroh endpoint.
+  pub fn endpoint(&self) -> &Endpoint {
+    self.router.endpoint()
+  }
+
+  /// Opens a connection to a peer. A bare public key is resolved through the DHT.
+  pub async fn connect(&self, addr: impl Into<EndpointAddr>) -> Result<Peer, NetError> {
+    let connection = self
+      .endpoint()
+      .connect(addr, FETCH_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    Ok(Peer { connection })
+  }
+
+  /// Sends `challenge` to the holder at `addr`. Returns `None` when the
+  /// holder says it does not have the shard. The caller checks the proofs
+  /// and the deadline.
+  pub async fn audit(
+    &self,
+    addr: impl Into<EndpointAddr>,
+    challenge: &Challenge,
+  ) -> Result<Option<Answer>, NetError> {
+    let connection = self
+      .endpoint()
+      .connect(addr, AUDIT_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    let response = exchange(&connection, &challenge.encode()?, MAX_ANSWER).await?;
+    response
+      .map(|bytes| {
+        let answer = Answer::decode(&bytes)?;
+        if answer.nonce != challenge.nonce {
+          return Err(NetError::Protocol("the answer echoes another nonce".into()));
+        }
+        Ok(answer)
+      })
+      .transpose()
+  }
+
+  /// Closes every connection and stops serving.
+  pub async fn shutdown(self) -> Result<(), NetError> {
+    self
+      .router
+      .shutdown()
+      .await
+      .map_err(|e| NetError::Bind(e.to_string()))
+  }
+}
