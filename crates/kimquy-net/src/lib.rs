@@ -1,6 +1,259 @@
 //! Networking for Kimquy.
 //!
-//! Iroh endpoints and relays, a Kademlia DHT over Iroh connections (address
-//! and provider records keyed by NodeID), multi-source bootstrap (seed list,
-//! peer exchange, invite strings, peer cache) and shard transfer. See
-//! `docs/design.md`, section 4.
+//! Iroh endpoints with Kimquy's own relays, and the fetch protocol that moves
+//! objects, shards and catalog heads between nodes. What a node serves comes
+//! from a [`Provider`], which decides what it may share (subscriptions,
+//! blocklists, license rules); the network layer moves bytes and checks
+//! object hashes. See `docs/design.md`, section 4.
+
+mod config;
+mod protocol;
+
+use std::fmt;
+use std::io;
+use std::sync::Arc;
+
+use iroh::endpoint::{Builder, Connection, RecvStream, SendStream};
+use iroh::protocol::{AcceptError, ProtocolHandler, Router};
+use iroh::{Endpoint, EndpointAddr};
+use kimquy_content::HASH_LEN;
+use kimquy_content::cbor::CborError;
+use kimquy_erasure::ShardId;
+
+pub use config::{AddressMode, NetConfig};
+pub use iroh::EndpointAddr as PeerAddr;
+pub use protocol::{FETCH_ALPN, Request};
+
+use protocol::{ERROR, FOUND, MAX_ERROR, MAX_REQUEST, NOT_FOUND};
+
+/// Errors from the network layer.
+#[derive(Debug, thiserror::Error)]
+pub enum NetError {
+  /// The network options are invalid.
+  #[error("invalid network configuration: {0}")]
+  Config(String),
+  /// The endpoint could not start.
+  #[error("cannot start the endpoint: {0}")]
+  Bind(String),
+  /// No connection to the peer could be made.
+  #[error("cannot connect: {0}")]
+  Connect(String),
+  /// A stream failed while sending or receiving.
+  #[error("stream failed: {0}")]
+  Stream(String),
+  /// A peer sent something the protocol does not allow.
+  #[error("protocol error: {0}")]
+  Protocol(String),
+  /// The peer answered with an error.
+  #[error("peer error: {0}")]
+  Remote(String),
+  /// A peer sent an object whose hash differs from the one asked for.
+  #[error("the peer sent an object that does not match its hash")]
+  HashMismatch,
+}
+
+impl From<CborError> for NetError {
+  fn from(e: CborError) -> Self {
+    Self::Protocol(e.0)
+  }
+}
+
+fn stream_error(e: impl fmt::Display) -> NetError {
+  NetError::Stream(e.to_string())
+}
+
+/// What a node serves to peers. Each method returns `None` for anything the
+/// node does not hold or may not share. Methods run on a blocking thread.
+pub trait Provider: Send + Sync + 'static {
+  /// Bytes whose BLAKE3 hash is `hash`.
+  fn object(&self, hash: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
+  /// A shard of a file.
+  fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>>;
+  /// What the node knows of a catalog's headers and branch roots.
+  fn head(&self, catalog: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
+}
+
+/// A running node endpoint that serves its [`Provider`] and fetches from peers.
+pub struct Network {
+  router: Router,
+}
+
+impl Network {
+  /// Starts an endpoint for `config` that serves `provider`.
+  pub async fn bind(config: &NetConfig, provider: Arc<dyn Provider>) -> Result<Self, NetError> {
+    Self::bind_with(config.endpoint_builder()?, provider).await
+  }
+
+  /// Starts an endpoint from a prepared builder, such as one from
+  /// [`NetConfig::endpoint_builder`] with test settings added.
+  pub async fn bind_with(builder: Builder, provider: Arc<dyn Provider>) -> Result<Self, NetError> {
+    let endpoint = builder
+      .bind()
+      .await
+      .map_err(|e| NetError::Bind(e.to_string()))?;
+    let router = Router::builder(endpoint)
+      .accept(FETCH_ALPN, FetchHandler { provider })
+      .spawn();
+    Ok(Self { router })
+  }
+
+  /// The node's public key, which is also its Iroh endpoint ID. The
+  /// node's DHT NodeID is derived from it.
+  pub fn public_key(&self) -> [u8; 32] {
+    *self.endpoint().id().as_bytes()
+  }
+
+  /// How peers reach this node now: its public key with its relay and, unless
+  /// relay-only, its direct addresses.
+  pub fn addr(&self) -> EndpointAddr {
+    self.endpoint().addr()
+  }
+
+  /// Waits until the node can be reached: connected to a relay, or bound
+  /// for direct connections when it uses no relays.
+  pub async fn online(&self) {
+    self.endpoint().online().await;
+  }
+
+  /// The underlying Iroh endpoint.
+  pub fn endpoint(&self) -> &Endpoint {
+    self.router.endpoint()
+  }
+
+  /// Opens a connection to a peer.
+  pub async fn connect(&self, addr: impl Into<EndpointAddr>) -> Result<Peer, NetError> {
+    let connection = self
+      .endpoint()
+      .connect(addr, FETCH_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    Ok(Peer { connection })
+  }
+
+  /// Closes every connection and stops serving.
+  pub async fn shutdown(self) -> Result<(), NetError> {
+    self
+      .router
+      .shutdown()
+      .await
+      .map_err(|e| NetError::Bind(e.to_string()))
+  }
+}
+
+/// A connection to one peer.
+pub struct Peer {
+  connection: Connection,
+}
+
+impl Peer {
+  /// The peer's public key, authenticated by the connection handshake.
+  pub fn public_key(&self) -> [u8; 32] {
+    *self.connection.remote_id().as_bytes()
+  }
+
+  /// The underlying connection.
+  pub fn connection(&self) -> &Connection {
+    &self.connection
+  }
+
+  /// Sends `request` and returns the bytes, or `None` when the peer does not have them.
+  pub async fn fetch(&self, request: Request) -> Result<Option<Vec<u8>>, NetError> {
+    let (mut send, mut recv) = self.connection.open_bi().await.map_err(stream_error)?;
+    send
+      .write_all(&request.encode()?)
+      .await
+      .map_err(stream_error)?;
+    send.finish().map_err(stream_error)?;
+    let response = recv
+      .read_to_end(1 + request.max_response())
+      .await
+      .map_err(stream_error)?;
+    match response.split_first() {
+      Some((&FOUND, bytes)) => Ok(Some(bytes.to_vec())),
+      Some((&NOT_FOUND, [])) => Ok(None),
+      Some((&ERROR, message)) => Err(NetError::Remote(
+        String::from_utf8_lossy(&message[..message.len().min(MAX_ERROR)]).into_owned(),
+      )),
+      _ => Err(NetError::Protocol("unknown response".into())),
+    }
+  }
+
+  /// Fetches the bytes whose BLAKE3 hash is `hash`, and checks them.
+  pub async fn object(&self, hash: &[u8; HASH_LEN]) -> Result<Option<Vec<u8>>, NetError> {
+    let bytes = self.fetch(Request::Object(*hash)).await?;
+    if let Some(bytes) = &bytes
+      && blake3::hash(bytes).as_bytes() != hash
+    {
+      return Err(NetError::HashMismatch);
+    }
+    Ok(bytes)
+  }
+
+  /// Fetches a shard. The caller checks it against the layout record.
+  pub async fn shard(&self, id: ShardId) -> Result<Option<Vec<u8>>, NetError> {
+    self.fetch(Request::Shard(id)).await
+  }
+
+  /// Fetches what the peer knows of a catalog. The catalog layer verifies it.
+  pub async fn head(&self, catalog: &[u8; HASH_LEN]) -> Result<Option<Vec<u8>>, NetError> {
+    self.fetch(Request::Head(*catalog)).await
+  }
+}
+
+#[derive(Clone)]
+struct FetchHandler {
+  provider: Arc<dyn Provider>,
+}
+
+impl fmt::Debug for FetchHandler {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("FetchHandler")
+  }
+}
+
+impl ProtocolHandler for FetchHandler {
+  async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+    // Each request has its own stream, so a slow request does not hold up others.
+    while let Ok((send, recv)) = connection.accept_bi().await {
+      let provider = Arc::clone(&self.provider);
+      tokio::spawn(async move {
+        // A failed stream concerns only the peer that opened it.
+        let _ = serve(provider, send, recv).await;
+      });
+    }
+    Ok(())
+  }
+}
+
+async fn serve(
+  provider: Arc<dyn Provider>,
+  mut send: SendStream,
+  mut recv: RecvStream,
+) -> Result<(), NetError> {
+  let request = recv.read_to_end(MAX_REQUEST).await.map_err(stream_error)?;
+  let (status, payload) = match Request::decode(&request) {
+    Err(e) => (ERROR, e.to_string().into_bytes()),
+    Ok(request) => {
+      match tokio::task::spawn_blocking(move || answer(provider.as_ref(), request)).await {
+        Ok(Ok(Some(bytes))) => (FOUND, bytes),
+        Ok(Ok(None)) => (NOT_FOUND, Vec::new()),
+        // Provider errors stay on this node: they may name local paths.
+        Ok(Err(_)) | Err(_) => (ERROR, b"the peer could not read it".to_vec()),
+      }
+    }
+  };
+  send.write_all(&[status]).await.map_err(stream_error)?;
+  send.write_all(&payload).await.map_err(stream_error)?;
+  send.finish().map_err(stream_error)?;
+  // Waits until the peer has the whole response before the stream is dropped.
+  let _ = send.stopped().await;
+  Ok(())
+}
+
+fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8>>> {
+  match request {
+    Request::Object(hash) => provider.object(&hash),
+    Request::Shard(id) => provider.shard(id),
+    Request::Head(catalog) => provider.head(&catalog),
+  }
+}

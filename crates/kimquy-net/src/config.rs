@@ -1,0 +1,101 @@
+//! Operator options of the network layer and the Iroh endpoint they build.
+
+use iroh::endpoint::{Builder, presets};
+use iroh::{RelayMode, RelayUrl, SecretKey};
+
+use crate::NetError;
+
+/// `network.address`: whether peers may learn the node's IP address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AddressMode {
+  /// Direct connections and hole punching, with relays as a fallback.
+  #[default]
+  Public,
+  /// Relays only: the node opens no direct path, so peers see only the
+  /// relay's address (`docs/design.md`, "Relay-fronted storage nodes").
+  RelayOnly,
+}
+
+/// Network options of one node.
+#[derive(Clone)]
+pub struct NetConfig {
+  /// The node's secret key; its public key is the NodeID.
+  pub secret_key: [u8; 32],
+  /// `network.address`.
+  pub address: AddressMode,
+  /// `network.relays`: relay URLs. Empty means no relays, so only direct
+  /// connections work.
+  pub relays: Vec<String>,
+  /// Local address and port to bind for direct connections; any when `None`.
+  pub bind: Option<std::net::SocketAddr>,
+}
+
+impl std::fmt::Debug for NetConfig {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("NetConfig")
+      .field("address", &self.address)
+      .field("relays", &self.relays)
+      .field("bind", &self.bind)
+      .finish_non_exhaustive()
+  }
+}
+
+impl NetConfig {
+  /// Checks the options together, as the configuration loads.
+  pub fn validate(&self) -> Result<(), NetError> {
+    if self.address == AddressMode::RelayOnly && self.relays.is_empty() {
+      return Err(NetError::Config(
+        "network.address = \"relay-only\" needs at least one entry in network.relays".into(),
+      ));
+    }
+    if self.address == AddressMode::RelayOnly && self.bind.is_some() {
+      return Err(NetError::Config(
+        "network.address = \"relay-only\" opens no direct path, so a bind address has no use"
+          .into(),
+      ));
+    }
+    self.relay_urls().map(|_| ())
+  }
+
+  fn relay_urls(&self) -> Result<Vec<RelayUrl>, NetError> {
+    self
+      .relays
+      .iter()
+      .map(|url| {
+        url
+          .parse()
+          .map_err(|e| NetError::Config(format!("network.relays: {url}: {e}")))
+      })
+      .collect()
+  }
+
+  /// The Iroh endpoint builder for these options. It uses Kimquy's relays and
+  /// no third-party address lookup, since Kimquy finds peers through its own DHT.
+  pub fn endpoint_builder(&self) -> Result<Builder, NetError> {
+    self.validate()?;
+    let relays = self.relay_urls()?;
+    let relay_mode = if relays.is_empty() {
+      RelayMode::Disabled
+    } else {
+      RelayMode::custom(relays)
+    };
+    let mut builder = iroh::Endpoint::builder(presets::Minimal)
+      .secret_key(SecretKey::from_bytes(&self.secret_key))
+      .relay_mode(relay_mode);
+    builder = match self.address {
+      AddressMode::Public => match self.bind {
+        Some(addr) => builder
+          .clear_ip_transports()
+          .bind_addr(addr)
+          .map_err(|e| NetError::Config(e.to_string()))?,
+        None => builder,
+      },
+      // Without IP transports the node holds no UDP socket, so neither hole
+      // punching nor port mapping can reveal its address.
+      AddressMode::RelayOnly => builder
+        .clear_ip_transports()
+        .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled),
+    };
+    Ok(builder)
+  }
+}

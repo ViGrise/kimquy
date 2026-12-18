@@ -1,0 +1,177 @@
+//! Fetching between two local nodes, directly and through a relay.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+
+use iroh::tls::CaTlsConfig;
+use kimquy_content::ContentId;
+use kimquy_erasure::ShardId;
+use kimquy_net::{AddressMode, NetConfig, NetError, Network, Provider};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// Serves fixed objects, shards and heads; `lie` serves wrong bytes for every object.
+#[derive(Default)]
+struct Fixed {
+  objects: HashMap<[u8; 32], Vec<u8>>,
+  shards: HashMap<ShardId, Vec<u8>>,
+  heads: HashMap<[u8; 32], Vec<u8>>,
+  lie: bool,
+}
+
+impl Provider for Fixed {
+  fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
+    Ok(self.objects.get(hash).map(|b| {
+      if self.lie {
+        b"forged".to_vec()
+      } else {
+        b.clone()
+      }
+    }))
+  }
+
+  fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
+    Ok(self.shards.get(&id).cloned())
+  }
+
+  fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
+    if catalog == &[0xee; 32] {
+      return Err(io::Error::other("/secret/path/heads is unreadable"));
+    }
+    Ok(self.heads.get(catalog).cloned())
+  }
+}
+
+fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
+  let bind = (address == AddressMode::Public).then_some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)));
+  NetConfig {
+    secret_key: [seed; 32],
+    address,
+    relays,
+    bind,
+  }
+}
+
+fn provider(lie: bool) -> Arc<Fixed> {
+  let object = b"a catalog tree node".to_vec();
+  let shard = ShardId {
+    content_id: ContentId([7; 32]),
+    group: 2,
+    index: 31,
+  };
+  Arc::new(Fixed {
+    objects: HashMap::from([(*blake3::hash(&object).as_bytes(), object)]),
+    shards: HashMap::from([(shard, vec![1, 2, 3, 4])]),
+    heads: HashMap::from([([5; 32], b"heads".to_vec())]),
+    lie,
+  })
+}
+
+#[tokio::test]
+async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
+  let server = Network::bind(&config(1, AddressMode::Public, vec![]), provider(false)).await?;
+  let liar = Network::bind(&config(2, AddressMode::Public, vec![]), provider(true)).await?;
+  let client = Network::bind(
+    &config(3, AddressMode::Public, vec![]),
+    Arc::new(Fixed::default()),
+  )
+  .await?;
+
+  let peer = client.connect(server.addr()).await?;
+  assert_eq!(peer.public_key(), server.public_key());
+
+  let hash = *blake3::hash(b"a catalog tree node").as_bytes();
+  assert_eq!(
+    peer.object(&hash).await?,
+    Some(b"a catalog tree node".to_vec())
+  );
+  assert_eq!(peer.object(&[0; 32]).await?, None);
+  let shard = ShardId {
+    content_id: ContentId([7; 32]),
+    group: 2,
+    index: 31,
+  };
+  assert_eq!(peer.shard(shard).await?, Some(vec![1, 2, 3, 4]));
+  assert_eq!(peer.head(&[5; 32]).await?, Some(b"heads".to_vec()));
+
+  // A provider failure reaches the peer without its local details.
+  match peer.head(&[0xee; 32]).await {
+    Err(NetError::Remote(message)) => assert!(!message.contains("secret"), "{message}"),
+    other => return Err(format!("expected a remote error, got {other:?}").into()),
+  }
+
+  let lying_peer = client.connect(liar.addr()).await?;
+  assert!(matches!(
+    lying_peer.object(&hash).await,
+    Err(NetError::HashMismatch)
+  ));
+
+  for node in [server, liar, client] {
+    node.shutdown().await?;
+  }
+  Ok(())
+}
+
+#[tokio::test]
+async fn a_relay_only_node_serves_without_revealing_its_address() -> TestResult {
+  let (_relay_map, relay_url, _relay) = iroh::test_utils::run_relay_server().await?;
+  let relays = vec![relay_url.to_string()];
+  let trust_test_relay = |cfg: &NetConfig| -> Result<_, NetError> {
+    Ok(
+      cfg
+        .endpoint_builder()?
+        .ca_tls_config(CaTlsConfig::insecure_skip_verify()),
+    )
+  };
+
+  let hidden_cfg = config(1, AddressMode::RelayOnly, relays.clone());
+  let hidden = Network::bind_with(trust_test_relay(&hidden_cfg)?, provider(false)).await?;
+  let client_cfg = config(2, AddressMode::Public, relays);
+  let client =
+    Network::bind_with(trust_test_relay(&client_cfg)?, Arc::new(Fixed::default())).await?;
+  tokio::time::timeout(std::time::Duration::from_secs(20), hidden.online()).await?;
+
+  assert!(
+    hidden.endpoint().bound_sockets().is_empty(),
+    "a relay-only node holds no UDP socket"
+  );
+  let addr = hidden.addr();
+  assert_eq!(
+    addr.ip_addrs().count(),
+    0,
+    "a relay-only node announces no IP address"
+  );
+  assert_eq!(addr.relay_urls().count(), 1);
+
+  let peer = client.connect(addr).await?;
+  let hash = *blake3::hash(b"a catalog tree node").as_bytes();
+  assert_eq!(
+    peer.object(&hash).await?,
+    Some(b"a catalog tree node".to_vec())
+  );
+  // Give hole punching time to try, then check that every path goes through the relay.
+  tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+  let paths = peer.connection().paths();
+  assert!(
+    paths.iter().all(|path| path.is_relay()),
+    "a direct path to a relay-only node opened"
+  );
+
+  hidden.shutdown().await?;
+  client.shutdown().await?;
+  Ok(())
+}
+
+#[test]
+fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
+  let cfg = NetConfig {
+    secret_key: [1; 32],
+    address: AddressMode::RelayOnly,
+    relays: vec![],
+    bind: None,
+  };
+  assert!(matches!(cfg.validate(), Err(NetError::Config(_))));
+}
