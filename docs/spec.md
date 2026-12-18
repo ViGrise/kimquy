@@ -1,6 +1,6 @@
 # Kimquy formats and protocols, version 1
 
-This document specifies every Kimquy format that is written to disk for other nodes or sent between nodes, so that other implementations can interoperate. The test vectors in `tests/vectors/` are normative: an implementation conforms when it produces and accepts exactly the bytes they hold. Where this text and a vector disagree, the vector is right and this text is a defect. The reasons behind the formats are in the [design](design.md).
+This document specifies every Kimquy format that is written to disk for other nodes or sent between nodes, and the protocol between a node and its source plugins, so that other implementations and plugins can interoperate. The test vectors in `tests/vectors/` are normative: an implementation conforms when it produces and accepts exactly the bytes they hold. Where this text and a vector disagree, the vector is right and this text is a defect. The reasons behind the formats are in the [design](design.md).
 
 ## 1. Conventions
 
@@ -164,6 +164,19 @@ Every node that knows a catalog's holders computes the same placement. A holder 
 
 Vectors: `tests/vectors/placement-v1.json`, with `neg_log2` samples, one draw, and the placement of three groups on twelve holders.
 
-## 6. Versions
+## 6. Source plugins
+
+A source plugin is a program that the operator installs and names in `sources.<plugin>.command`; it reads files from a kind of external source that Kimquy does not build in. The node starts the program without arguments and writes requests to its standard input; the program writes one reply to its standard output for each request, in order. Its standard error goes to the node's log.
+
+- **Messages:** each request and each reply is one JSON object on one line, in UTF-8, ended by a line feed. A reply is at most 64 KiB. Members of a reply that the node does not know are ignored, and a plugin ignores request members it does not know. The node writes request members in sorted order; a plugin must not depend on the order.
+- **Errors:** any reply may be `{"error": "<text>"}` instead. The request fails, and the program keeps running.
+- **Hello:** the first request is `{"op": "hello", "versions": [1]}`, listing the protocol versions the node speaks. The reply is `{"version": 1, "schemes": [...], "ranges": true|false}`: the version the program chose, the identifier schemes it reads (at least one) and whether it serves any byte range or only whole files from their start.
+- **Length:** `{"op": "length", "id": "<identifier>"}` asks for the length in bytes of the original file the identifier names. The reply is `{"length": <bytes>}`.
+- **Read:** `{"op": "read", "id": "<identifier>", "start": <first byte>, "end": <byte after the last>, "path": "<file>"}` asks for bytes `[start, end)` of the original file. The program creates the file at `path`, an absolute path in a folder of the node, writes exactly those bytes to it, closes it and replies `{"ok": true}`. Binary data never passes through JSON.
+- **Failures:** the node stops the program when it closes its output, sends a line that is not a reply, writes a different number of bytes than asked, or stalls: no reply for 60 seconds while the file at `path`, if any, does not grow. The node starts the program again for its next request and refuses it if its hello reply differs. Every byte a plugin returns is checked against the layout record or the ContentID, so a plugin cannot make a node accept wrong data.
+
+Vectors: `tests/vectors/plugin-v1.json`, with the request lines the node writes and example replies.
+
+## 7. Versions
 
 A change to any format here takes a new format number or a new ALPN, new test vectors and a decision-log entry in the design. New optional fields go in open maps as `x-` extensions, or in a new version.

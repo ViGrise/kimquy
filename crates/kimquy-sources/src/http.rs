@@ -65,8 +65,8 @@ impl Source for HttpSource {
     "http"
   }
 
-  fn schemes(&self) -> &[&str] {
-    &["http", "https"]
+  fn schemes(&self) -> Vec<&str> {
+    vec!["http", "https"]
   }
 
   fn exposes_address(&self) -> bool {

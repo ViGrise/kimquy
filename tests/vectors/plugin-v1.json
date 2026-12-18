@@ -1,0 +1,13 @@
+{
+  "requests": {
+    "hello": "{\"op\":\"hello\",\"versions\":[1]}",
+    "length": "{\"id\":\"x-example:item/42\",\"op\":\"length\"}",
+    "read": "{\"end\":1048576,\"id\":\"x-example:item/42\",\"op\":\"read\",\"path\":\"/var/lib/kimquy/tmp/x-example-0.part\",\"start\":0}"
+  },
+  "replies": {
+    "hello": "{\"version\":1,\"schemes\":[\"x-example\"],\"ranges\":true,\"x-note\":\"members a node does not know are ignored\"}",
+    "length": "{\"length\":5242880}",
+    "read": "{\"ok\":true}",
+    "error": "{\"error\":\"item/42 is not in the archive\"}"
+  }
+}

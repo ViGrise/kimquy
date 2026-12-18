@@ -2,17 +2,20 @@
 //!
 //! Every source other than Kimquy holders is an adapter behind one contract,
 //! [`Source`]: it reports the length of an original file and returns byte
-//! ranges of it. Adapters are untrusted; [`group_shards`] checks their bytes
+//! ranges of it. Built-in adapters and operator plugins ([`PluginSource`])
+//! implement it alike. Adapters are untrusted; [`group_shards`] checks their bytes
 //! against the layout record and the ContentID. See `docs/design.md`,
 //! section 6, "External sources".
 
 pub mod http;
+pub mod plugin;
 mod verify;
 
 use std::io::{self, Write};
 use std::ops::Range;
 
 pub use http::HttpSource;
+pub use plugin::PluginSource;
 pub use verify::group_shards;
 
 /// Errors from a source or from checking what it returned.
@@ -37,7 +40,7 @@ pub trait Source: Send + Sync {
   /// Its name in the configuration, such as `http` in `sources.http.enabled`.
   fn name(&self) -> &str;
   /// The schemes of the identifiers it reads, as catalog records name them.
-  fn schemes(&self) -> &[&str];
+  fn schemes(&self) -> Vec<&str>;
   /// Whether fetching shows the node's address to a third party.
   fn exposes_address(&self) -> bool;
   /// Whether [`Source::read`] serves any range, or only a whole file from its start.
