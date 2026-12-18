@@ -57,6 +57,24 @@ pub struct PublisherParams {
 }
 
 impl PublisherParams {
+  /// These parameters, with each one they leave unset taken from `base`, as
+  /// a file's parameters lie over its folder's and the catalog's.
+  pub fn over(&self, base: &Self) -> Self {
+    Self {
+      coding: self.coding.or(base.coding),
+      healing_threshold: self.healing_threshold.or(base.healing_threshold),
+      max_share_per_country: self.max_share_per_country.or(base.max_share_per_country),
+      max_share_per_network: self.max_share_per_network.or(base.max_share_per_network),
+      audits_per_holder_per_day: self
+        .audits_per_holder_per_day
+        .or(base.audits_per_holder_per_day),
+      compression_codec: self.compression_codec.or(base.compression_codec),
+      compression_level: self.compression_level.or(base.compression_level),
+      compression_min_saving: self.compression_min_saving.or(base.compression_min_saving),
+      create_torrent: self.create_torrent.or(base.create_torrent),
+    }
+  }
+
   /// Whether no parameter is set.
   pub fn is_empty(&self) -> bool {
     *self == Self::default()
