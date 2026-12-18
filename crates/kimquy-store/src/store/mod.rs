@@ -4,8 +4,11 @@
 //! files, packs and whole files. The `redb` index is a cache over them, and
 //! [`Store::reindex`] rebuilds it from the folder.
 
+mod error;
 mod pack;
 mod reindex;
+mod sink;
+mod tables;
 mod whole;
 
 use std::collections::HashMap;
@@ -14,90 +17,25 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kimquy_content::{BLOCK_SIZE, ContentError, ContentId, HASH_LEN};
-use kimquy_erasure::{ErasureError, LayoutId, LayoutRecord, ShardId, ShardSink, ShardSource};
-use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition, WriteTransaction};
+use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN};
+use kimquy_erasure::{LayoutId, LayoutRecord, ShardId};
+use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
+pub use error::StoreError;
 use pack::{ENTRY_HEADER, PackLocation, Packs};
 pub use reindex::ReindexReport;
+pub use sink::StoreSink;
+use tables::{
+  BLOBS, FRAMES, LAYOUTS, OWNERS, PACK_DEAD, PACKED, SHARDS, WHOLE, content_range, create_tables,
+  owner_range, shard_key,
+};
 
 type Hash = [u8; HASH_LEN];
-
-/// Shard ID (ContentID, group, index) to the hash of the shard's bytes.
-const SHARDS: TableDefinition<(Hash, u32, u16), Hash> = TableDefinition::new("shards");
-/// Shard hash to the number of shard IDs that point at it.
-const BLOBS: TableDefinition<Hash, u32> = TableDefinition::new("blobs");
-/// Shard hash to where a short shard's bytes are in the packs.
-const PACKED: TableDefinition<Hash, PackLocation> = TableDefinition::new("packed");
-/// Pack number to the bytes of its entries that nothing references.
-const PACK_DEAD: TableDefinition<u32, u64> = TableDefinition::new("pack_dead");
-/// ContentID to the ID of the layout the store holds for it.
-const LAYOUTS: TableDefinition<Hash, Hash> = TableDefinition::new("layouts");
-/// (ContentID, owner) for every owner that keeps a file.
-const OWNERS: TableDefinition<(Hash, Hash), ()> = TableDefinition::new("owners");
-/// ContentID of a whole file to its path under `files/`, size and
-/// modification time in nanoseconds.
-const WHOLE: TableDefinition<Hash, (&str, u64, u64)> = TableDefinition::new("whole");
-/// ContentID of a compressed whole file to its cached frame table.
-const FRAMES: TableDefinition<Hash, &[u8]> = TableDefinition::new("frames");
 
 /// Who keeps a file in the store: a subscribed catalog, by its CatalogID, or
 /// a pin. A file stays while any owner keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Owner(pub [u8; HASH_LEN]);
-
-/// Errors from the store.
-#[derive(Debug, thiserror::Error)]
-pub enum StoreError {
-  /// Reading or writing a file failed.
-  #[error("I/O error: {0}")]
-  Io(#[from] io::Error),
-  /// The index database failed.
-  #[error("index error: {0}")]
-  Index(String),
-  /// A stored shard or whole file no longer matches its hash.
-  #[error("shard {0:?} is corrupt or its whole file changed")]
-  Corrupt(ShardId),
-  /// A shard does not match the layout the store holds for its file.
-  #[error("shard {0:?} does not match the layout of its file")]
-  Mismatch(ShardId),
-  /// The store already holds a different layout for this file.
-  #[error("the store holds another layout for {0}")]
-  LayoutConflict(ContentId),
-  /// The store holds no layout for this file.
-  #[error("no layout for {0}")]
-  NoLayout(ContentId),
-  /// A whole file path is absolute or leaves the `files` folder.
-  #[error("unsafe file path {0}")]
-  UnsafePath(String),
-  /// A whole file does not hash to its ContentID, or cannot be regenerated
-  /// into the stored stream its layout describes.
-  #[error("whole file does not match {0}")]
-  WholeFileMismatch(ContentId),
-  /// Hashing, compressing or decompressing failed.
-  #[error(transparent)]
-  Content(#[from] ContentError),
-  /// Encoding or reading a layout failed.
-  #[error(transparent)]
-  Erasure(#[from] ErasureError),
-}
-
-macro_rules! index_error {
-  ($($t:ty),*) => {$(
-    impl From<$t> for StoreError {
-      fn from(e: $t) -> Self {
-        StoreError::Index(e.to_string())
-      }
-    }
-  )*};
-}
-index_error!(
-  redb::DatabaseError,
-  redb::TransactionError,
-  redb::TableError,
-  redb::StorageError,
-  redb::CommitError
-);
 
 /// The store folder of a node.
 pub struct Store {
@@ -526,30 +464,6 @@ struct WholeEntry {
   mtime: u64,
 }
 
-fn create_tables(txn: &WriteTransaction) -> Result<(), StoreError> {
-  txn.open_table(SHARDS)?;
-  txn.open_table(BLOBS)?;
-  txn.open_table(PACKED)?;
-  txn.open_table(PACK_DEAD)?;
-  txn.open_table(LAYOUTS)?;
-  txn.open_table(OWNERS)?;
-  txn.open_table(WHOLE)?;
-  txn.open_table(FRAMES)?;
-  Ok(())
-}
-
-fn shard_key(id: ShardId) -> (Hash, u32, u16) {
-  (id.content_id.0, id.group, id.index)
-}
-
-fn content_range(content: ContentId) -> std::ops::RangeInclusive<(Hash, u32, u16)> {
-  (content.0, 0, 0)..=(content.0, u32::MAX, u16::MAX)
-}
-
-fn owner_range(content: ContentId) -> std::ops::RangeInclusive<(Hash, Hash)> {
-  (content.0, [0; HASH_LEN])..=(content.0, [u8::MAX; HASH_LEN])
-}
-
 /// Lowers the reference count of a shard hash. At zero it drops the hash,
 /// counts a packed shard's bytes as dead in its pack, and returns the hash of
 /// a shard file so the caller removes the file after the transaction commits.
@@ -595,32 +509,6 @@ fn remove_if_present(path: &Path) -> Result<(), StoreError> {
   match fs::remove_file(path) {
     Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
     _ => Ok(()),
-  }
-}
-
-/// Keeps shards produced by encoding on behalf of one owner.
-pub struct StoreSink<'a> {
-  store: &'a Store,
-  owner: Owner,
-}
-
-impl ShardSink for StoreSink<'_> {
-  fn put(&mut self, id: ShardId, shard: &[u8]) -> io::Result<()> {
-    self
-      .store
-      .put_shard(self.owner, id, shard)
-      .map_err(io::Error::other)
-  }
-}
-
-/// A corrupt shard counts as missing: decoding then rebuilds from others.
-impl ShardSource for &Store {
-  fn get(&mut self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
-    match self.get_shard(id) {
-      Ok(shard) => Ok(shard),
-      Err(StoreError::Corrupt(_)) => Ok(None),
-      Err(e) => Err(io::Error::other(e)),
-    }
   }
 }
 
