@@ -13,7 +13,7 @@ use kimquy_net::Peer;
 use kimquy_net::audit::Challenge;
 use kimquy_net::dht::NodeId;
 use kimquy_replicate::audit::{passes, pick_chunks, random};
-use kimquy_replicate::healing::{Heal, decide, default_threshold};
+use kimquy_replicate::healing::{Heal, decide, default_threshold, live};
 use kimquy_replicate::placement::{Holder, Limits, place_group};
 use kimquy_store::{Owner, StoreError};
 
@@ -412,7 +412,10 @@ impl Node {
     let chosen: Vec<[u8; 32]> = holders.keys[1..]
       .iter()
       .copied()
-      .filter(|key| every || lock(&self.standing).pending(key) || roll() < chance)
+      .filter(|key| {
+        let standing = lock(&self.standing);
+        every || standing.pending(key) || !standing.proven(key) || roll() < chance
+      })
       .collect();
     let records = &records;
     let results: Vec<([u8; 32], bool)> =
@@ -578,6 +581,19 @@ impl GroupRound<'_, '_> {
 
   /// The shard indices of the group each holder says it holds, this node's
   /// own first; `None` for a holder that did not answer.
+  /// Whether each holder's claims count toward live shards: this node's own,
+  /// and those of holders that passed one of its audits.
+  fn counted(&self) -> Vec<bool> {
+    let standing = lock(&self.node.standing);
+    std::iter::once(true)
+      .chain(
+        self.holders.keys[1..]
+          .iter()
+          .map(|key| standing.proven(key)),
+      )
+      .collect()
+  }
+
   async fn claims(&mut self) -> Vec<Option<BTreeSet<usize>>> {
     let content = self.layout.content_id();
     let group = self.group as u32;
@@ -607,6 +623,7 @@ impl GroupRound<'_, '_> {
     let content = self.layout.content_id();
     let placed = self.holders.place(&content, self.group, total);
     let threshold = self.holders.threshold(self.layout);
+    let counted = self.counted();
     let mut claims = None;
     for (index, assigned) in placed.iter().enumerate() {
       let id = self.id(index);
@@ -621,7 +638,7 @@ impl GroupRound<'_, '_> {
             claims = Some(self.claims().await);
           }
           let claimed = claims.as_deref().unwrap_or_default();
-          match decide(&placed, index, claimed, threshold) {
+          match decide(&placed, index, claimed, &counted, threshold) {
             Heal::Fetch(holder) => {
               match self.peers.shard(self.holders.keys[holder], id, &hash).await {
                 Some(bytes) => {
@@ -662,21 +679,11 @@ impl GroupRound<'_, '_> {
             claims = Some(self.claims().await);
           }
           let claimed = claims.as_deref().unwrap_or_default();
-          let others: BTreeSet<usize> = claimed
-            .iter()
-            .skip(1)
-            .flatten()
-            .flatten()
-            .chain(
-              claimed
-                .first()
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|&&i| i != index),
-            )
-            .copied()
-            .collect();
+          let mut without = claimed.to_vec();
+          if let Some(Some(mine)) = without.first_mut() {
+            mine.remove(&index);
+          }
+          let others = live(&without, &counted);
           if others.len() >= threshold.min(placed.iter().flatten().count()) {
             self.node.store.remove_shard(id).map_err(store_error)?;
             self.report.handed_over += 1;
@@ -773,7 +780,7 @@ impl GroupRound<'_, '_> {
     wanted: usize,
     claims: &[Option<BTreeSet<usize>>],
   ) -> Result<(), NodeError> {
-    let live: BTreeSet<usize> = claims.iter().flatten().flatten().copied().collect();
+    let live = live(claims, &self.counted());
     let answered = |h: usize| claims.get(h).is_some_and(Option::is_some);
     let lost = placed.iter().enumerate().filter(|&(index, holder)| {
       index != wanted && !live.contains(&index) && holder.is_some_and(|h| h != 0 && answered(h))

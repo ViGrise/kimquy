@@ -13,6 +13,8 @@ pub const LOST_FOR: u64 = 24 * 60 * 60;
 struct Record {
   failures: u32,
   lost_at: Option<u64>,
+  /// Whether the holder has passed an audit since it last lost standing.
+  proven: bool,
 }
 
 /// Audit results per holder public key.
@@ -26,12 +28,16 @@ impl Standing {
   pub fn record(&mut self, holder: [u8; 32], passed: bool, now: u64) {
     let record = self.0.entry(holder).or_default();
     if passed {
-      *record = Record::default();
+      *record = Record {
+        proven: true,
+        ..Record::default()
+      };
       return;
     }
     record.failures += 1;
     if record.failures >= FAILURES_BEFORE_LOST && record.lost_at.is_none() {
       record.lost_at = Some(now);
+      record.proven = false;
     }
   }
 
@@ -42,6 +48,12 @@ impl Standing {
       .0
       .get(holder)
       .is_some_and(|r| r.failures > 0 && r.lost_at.is_none())
+  }
+
+  /// Whether `holder` has passed an audit of this node, so the shards it
+  /// says it holds count toward a group's live shards.
+  pub fn proven(&self, holder: &[u8; 32]) -> bool {
+    self.0.get(holder).is_some_and(|r| r.proven)
   }
 
   /// Whether `holder`'s shards count at `now`: it has not lost standing, or
@@ -75,8 +87,16 @@ mod tests {
     standing.record(holder, false, 100);
     standing.record(holder, false, 100);
     assert!(standing.counts(&holder, 100), "a pass in between resets");
+    assert!(
+      standing.proven(&holder),
+      "a holder that passed once is proven"
+    );
     standing.record(holder, false, 100);
     assert!(!standing.counts(&holder, 100 + LOST_FOR - 1));
+    assert!(
+      !standing.proven(&holder),
+      "losing standing takes the proof away"
+    );
     assert!(standing.counts(&holder, 100 + LOST_FOR));
   }
 }
