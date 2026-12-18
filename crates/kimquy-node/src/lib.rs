@@ -5,10 +5,14 @@
 //! `docs/design.md`, sections 2 and 9.
 
 mod catalogs;
+mod config;
+mod node;
 mod provider;
 mod sync;
 
 pub use catalogs::Catalogs;
+pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
+pub use node::{Node, Upkeep};
 pub use provider::NodeProvider;
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
 
@@ -27,6 +31,9 @@ pub enum NodeError {
   /// Reading or writing node files failed.
   #[error("I/O error: {0}")]
   Io(#[from] std::io::Error),
+  /// The configuration is invalid.
+  #[error("invalid configuration: {0}")]
+  Config(String),
   /// No peer could provide what a sync needs.
   #[error("{0}")]
   Unavailable(String),

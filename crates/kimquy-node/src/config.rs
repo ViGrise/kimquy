@@ -1,0 +1,381 @@
+//! The node's configuration file: operator options with scopes.
+//!
+//! Every option is declared once in [`OPTIONS`] with the scopes it may be
+//! set in and its built-in default. An option set in a narrower scope wins;
+//! an option set nowhere takes its default. A name that is not declared, a
+//! value of the wrong type, an option in a scope it does not allow, or a
+//! combination that breaks a guarantee is refused when the file loads, so
+//! nothing is ignored or overridden silently (`docs/design.md`,
+//! "Configuration").
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::net::SocketAddr;
+
+use kimquy_catalog::CatalogId;
+use kimquy_net::{AddressMode, NetConfig};
+use toml::{Table, Value as Toml};
+
+use crate::NodeError;
+
+/// Where an option is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scope {
+  /// The whole node.
+  Global,
+  /// One catalog, in a `[catalog."<CatalogID>"]` table.
+  Catalog(CatalogId),
+}
+
+/// Where the value in effect came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+  /// The built-in default.
+  Default,
+  /// The global section.
+  Global,
+  /// The catalog's table.
+  Catalog,
+}
+
+/// An option value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+  /// Text, or one of a fixed set of words.
+  Text(String),
+  /// A list of text.
+  List(Vec<String>),
+  /// A whole number, or a size in bytes.
+  Number(u64),
+  /// Unset, for an option whose default is to have no value.
+  None,
+}
+
+impl fmt::Display for Value {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Value::Text(t) => write!(f, "{t:?}"),
+      Value::List(items) => write!(f, "{items:?}"),
+      Value::Number(n) => write!(f, "{n}"),
+      Value::None => write!(f, "(none)"),
+    }
+  }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+  Word(&'static [&'static str]),
+  SocketAddr,
+  List,
+  Count,
+  Size,
+}
+
+/// A declared option.
+pub struct OptionSpec {
+  /// Its name, as written in the file.
+  pub name: &'static str,
+  kind: Kind,
+  catalog: bool,
+  default: fn() -> Value,
+}
+
+/// Every operator option this node understands.
+pub const OPTIONS: &[OptionSpec] = &[
+  OptionSpec {
+    name: "network.address",
+    kind: Kind::Word(&["public", "relay-only"]),
+    catalog: false,
+    default: || Value::Text("public".into()),
+  },
+  OptionSpec {
+    name: "network.relays",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "network.seeds",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "network.bind",
+    kind: Kind::SocketAddr,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "network.dht_per_range",
+    kind: Kind::Count,
+    catalog: false,
+    default: || Value::Number(kimquy_net::DEFAULT_DHT_PER_RANGE as u64),
+  },
+  // Nothing is stored for others unless the operator gives space.
+  OptionSpec {
+    name: "storage.quota",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+];
+
+fn spec(name: &str) -> Option<&'static OptionSpec> {
+  OPTIONS.iter().find(|o| o.name == name)
+}
+
+/// A loaded configuration file.
+#[derive(Debug, Clone, Default)]
+pub struct NodeConfig {
+  global: BTreeMap<&'static str, Value>,
+  catalogs: BTreeMap<CatalogId, BTreeMap<&'static str, Value>>,
+}
+
+impl NodeConfig {
+  /// Reads and checks a configuration file's text.
+  pub fn parse(text: &str) -> Result<Self, NodeError> {
+    let table: Table = text.parse().map_err(|e| config_error(format!("{e}")))?;
+    let mut config = Self::default();
+    for (section, value) in table {
+      if section == "catalog" {
+        let Toml::Table(catalogs) = value else {
+          return Err(config_error(
+            "[catalog] holds one table per CatalogID".into(),
+          ));
+        };
+        for (id, options) in catalogs {
+          let catalog: CatalogId = id.parse()?;
+          let Toml::Table(options) = options else {
+            return Err(config_error(format!("catalog.\"{id}\" must be a table")));
+          };
+          let mut values = BTreeMap::new();
+          read_options(&mut values, "", options, true)?;
+          config.catalogs.insert(catalog, values);
+        }
+      } else {
+        let mut one = Table::new();
+        one.insert(section, value);
+        read_options(&mut config.global, "", one, false)?;
+      }
+    }
+    config.net_config([0; 32])?.validate()?;
+    Ok(config)
+  }
+
+  /// The value in effect for `name` in `scope`, and where it came from.
+  pub fn get(&self, name: &str, scope: Scope) -> Result<(Value, Origin), NodeError> {
+    let spec = spec(name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
+    if let Scope::Catalog(id) = scope
+      && let Some(value) = self.catalogs.get(&id).and_then(|c| c.get(spec.name))
+    {
+      return Ok((value.clone(), Origin::Catalog));
+    }
+    match self.global.get(spec.name) {
+      Some(value) => Ok((value.clone(), Origin::Global)),
+      None => Ok(((spec.default)(), Origin::Default)),
+    }
+  }
+
+  fn number(&self, name: &str, scope: Scope) -> Result<u64, NodeError> {
+    match self.get(name, scope)?.0 {
+      Value::Number(n) => Ok(n),
+      other => Err(config_error(format!(
+        "{name} is {other}, expected a number"
+      ))),
+    }
+  }
+
+  fn list(&self, name: &str) -> Result<Vec<String>, NodeError> {
+    match self.get(name, Scope::Global)?.0 {
+      Value::List(items) => Ok(items),
+      other => Err(config_error(format!("{name} is {other}, expected a list"))),
+    }
+  }
+
+  /// `storage.quota` for `catalog`: bytes the node gives it; 0 keeps the
+  /// catalog searchable and readable without holding its content.
+  pub fn quota(&self, catalog: CatalogId) -> Result<u64, NodeError> {
+    self.number("storage.quota", Scope::Catalog(catalog))
+  }
+
+  /// Catalogs the node subscribes to: each `[catalog."<CatalogID>"]` table.
+  pub fn subscriptions(&self) -> Vec<CatalogId> {
+    self.catalogs.keys().copied().collect()
+  }
+
+  /// Every option with the value in effect in `scope` and where it came from,
+  /// as `kimquy config show` prints them.
+  pub fn show(&self, scope: Scope) -> Result<Vec<(&'static str, Value, Origin)>, NodeError> {
+    OPTIONS
+      .iter()
+      .filter(|o| o.catalog || scope == Scope::Global)
+      .map(|o| {
+        self
+          .get(o.name, scope)
+          .map(|(value, origin)| (o.name, value, origin))
+      })
+      .collect()
+  }
+
+  /// The network options for a node with `secret_key`.
+  pub fn net_config(&self, secret_key: [u8; 32]) -> Result<NetConfig, NodeError> {
+    let address = match self.get("network.address", Scope::Global)?.0 {
+      Value::Text(word) if word == "relay-only" => AddressMode::RelayOnly,
+      _ => AddressMode::Public,
+    };
+    let bind = match self.get("network.bind", Scope::Global)?.0 {
+      Value::Text(addr) => Some(
+        addr
+          .parse::<SocketAddr>()
+          .map_err(|e| config_error(format!("network.bind: {e}")))?,
+      ),
+      _ => None,
+    };
+    Ok(NetConfig {
+      secret_key,
+      address,
+      relays: self.list("network.relays")?,
+      bind,
+      pow_nonce: None,
+      dht_per_range: usize::try_from(self.number("network.dht_per_range", Scope::Global)?)
+        .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
+      seeds: self.list("network.seeds")?,
+    })
+  }
+}
+
+/// Reads the options of `table`, whose keys may be nested (`[storage] quota`
+/// or `storage.quota`), into `values`.
+fn read_options(
+  values: &mut BTreeMap<&'static str, Value>,
+  prefix: &str,
+  table: Table,
+  in_catalog: bool,
+) -> Result<(), NodeError> {
+  for (key, value) in table {
+    let name = if prefix.is_empty() {
+      key
+    } else {
+      format!("{prefix}.{key}")
+    };
+    if let Toml::Table(inner) = value {
+      read_options(values, &name, inner, in_catalog)?;
+      continue;
+    }
+    let spec = spec(&name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
+    if in_catalog && !spec.catalog {
+      return Err(config_error(format!(
+        "{name} is set for the whole node, not per catalog"
+      )));
+    }
+    values.insert(spec.name, read_value(spec, value)?);
+  }
+  Ok(())
+}
+
+fn read_value(spec: &OptionSpec, value: Toml) -> Result<Value, NodeError> {
+  let name = spec.name;
+  let wrong = |expected: &str| config_error(format!("{name} must be {expected}"));
+  Ok(match (spec.kind, value) {
+    (Kind::Word(words), Toml::String(word)) if words.contains(&word.as_str()) => Value::Text(word),
+    (Kind::Word(words), _) => return Err(wrong(&format!("one of {words:?}"))),
+    (Kind::SocketAddr, Toml::String(addr)) if addr.parse::<SocketAddr>().is_ok() => {
+      Value::Text(addr)
+    }
+    (Kind::SocketAddr, _) => return Err(wrong("an address and port, such as \"0.0.0.0:4433\"")),
+    (Kind::List, Toml::Array(items)) => Value::List(
+      items
+        .into_iter()
+        .map(|item| match item {
+          Toml::String(text) => Ok(text),
+          _ => Err(wrong("a list of text")),
+        })
+        .collect::<Result<_, _>>()?,
+    ),
+    (Kind::List, _) => return Err(wrong("a list of text")),
+    (Kind::Count, Toml::Integer(n)) if n >= 1 => Value::Number(n as u64),
+    (Kind::Count, _) => return Err(wrong("a whole number of at least 1")),
+    (Kind::Size, Toml::Integer(n)) if n >= 0 => Value::Number(n as u64),
+    (Kind::Size, Toml::String(text)) => {
+      Value::Number(parse_size(&text).ok_or_else(|| wrong("a size, such as \"500 GiB\""))?)
+    }
+    (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
+  })
+}
+
+/// Reads a size such as `500 GiB`, `2 TB` or `1048576`.
+pub fn parse_size(text: &str) -> Option<u64> {
+  let text = text.trim();
+  let split = text
+    .find(|c: char| !c.is_ascii_digit())
+    .unwrap_or(text.len());
+  let number: u64 = text[..split].parse().ok()?;
+  let unit: u64 = match text[split..].trim() {
+    "" | "B" => 1,
+    "KB" => 1000,
+    "MB" => 1000_u64.pow(2),
+    "GB" => 1000_u64.pow(3),
+    "TB" => 1000_u64.pow(4),
+    "KiB" => 1 << 10,
+    "MiB" => 1 << 20,
+    "GiB" => 1 << 30,
+    "TiB" => 1 << 40,
+    _ => return None,
+  };
+  number.checked_mul(unit)
+}
+
+fn config_error(message: String) -> NodeError {
+  NodeError::Config(message)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const CATALOG: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+  #[test]
+  fn the_narrowest_scope_that_sets_an_option_wins() -> Result<(), NodeError> {
+    let config = NodeConfig::parse(&format!(
+      "[network]\naddress = \"public\"\n\n[storage]\nquota = \"500 GiB\"\n\n[catalog.\"{CATALOG}\"]\nstorage.quota = \"200 GiB\"\n"
+    ))?;
+    let catalog: CatalogId = CATALOG.parse()?;
+    assert_eq!(config.quota(catalog)?, 200 << 30);
+    assert_eq!(
+      config.get("storage.quota", Scope::Global)?,
+      (Value::Number(500 << 30), Origin::Global)
+    );
+    assert_eq!(
+      config.get("network.dht_per_range", Scope::Global)?.1,
+      Origin::Default
+    );
+    assert_eq!(config.subscriptions(), vec![catalog]);
+    Ok(())
+  }
+
+  #[test]
+  fn mistakes_are_refused_when_the_file_loads() {
+    let refused = [
+      "[network]\nadress = \"public\"\n".to_string(),
+      "[network]\naddress = \"hidden\"\n".to_string(),
+      "[storage]\nquota = \"lots\"\n".to_string(),
+      format!("[catalog.\"{CATALOG}\"]\nnetwork.address = \"relay-only\"\n"),
+      "[catalog.\"not-an-id\"]\nstorage.quota = 0\n".to_string(),
+      "[network]\naddress = \"relay-only\"\n".to_string(),
+      "[network]\nseeds = [\"kimquy1:broken\"]\n".to_string(),
+    ];
+    for text in refused {
+      assert!(NodeConfig::parse(&text).is_err(), "accepted:\n{text}");
+    }
+  }
+
+  #[test]
+  fn sizes_read_both_unit_systems() {
+    assert_eq!(parse_size("500 GiB"), Some(500 << 30));
+    assert_eq!(parse_size("2TB"), Some(2_000_000_000_000));
+    assert_eq!(parse_size("1048576"), Some(1 << 20));
+    assert_eq!(parse_size("5 GiG"), None);
+  }
+}

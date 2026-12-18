@@ -48,6 +48,18 @@ impl Catalogs {
     }
   }
 
+  /// Every catalog whose head the node keeps.
+  pub fn known(&self) -> Result<Vec<CatalogId>, NodeError> {
+    let mut known = Vec::new();
+    for entry in fs::read_dir(&self.heads)? {
+      if let Some(Ok(id)) = entry?.file_name().to_str().map(str::parse::<CatalogId>) {
+        known.push(id);
+      }
+    }
+    known.sort();
+    Ok(known)
+  }
+
   /// Merges `head` into the kept head after verifying it. Returns whether
   /// the kept head changed.
   pub fn merge_head(&self, head: &CatalogHead) -> Result<bool, NodeError> {

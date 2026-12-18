@@ -20,6 +20,23 @@ pub(crate) const SIGNATURE_LEN: usize = 64;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CatalogId(pub [u8; HASH_LEN]);
 
+impl std::str::FromStr for CatalogId {
+  type Err = CatalogError;
+
+  /// Reads a CatalogID written as 64 hexadecimal digits.
+  fn from_str(text: &str) -> Result<Self, CatalogError> {
+    let bad = || CatalogError::Invalid(format!("{text:?} is not a CatalogID"));
+    if text.len() != 2 * HASH_LEN || !text.is_ascii() {
+      return Err(bad());
+    }
+    let mut id = [0; HASH_LEN];
+    for (i, byte) in id.iter_mut().enumerate() {
+      *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| bad())?;
+    }
+    Ok(Self(id))
+  }
+}
+
 /// An Ed25519 public key, as it appears in catalog records.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PublicKey(pub [u8; 32]);

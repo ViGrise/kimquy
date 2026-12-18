@@ -18,7 +18,8 @@ kimquy-net.workspace = true
 iroh.workspace = true
 kimquy-replicate.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+toml.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
 
 [dev-dependencies]
 blake3.workspace = true

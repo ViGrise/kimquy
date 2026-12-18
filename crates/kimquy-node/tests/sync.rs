@@ -1,113 +1,18 @@
 //! A catalog published on one node reaches a subscriber on another through
 //! the DHT and the fetch protocol.
 
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use kimquy_catalog::{
-  Branch, CatalogHead, CatalogId, Genesis, Header, HeaderChain, License, MergedView, PublicKey,
-  PublisherParams, Record, RemovalReason, Signer, SigningKey, Tombstone,
-};
-use kimquy_content::ContentId;
-use kimquy_erasure::LayoutId;
+mod common;
+
+use common::{Publisher, record, view};
+use kimquy_catalog::{RemovalReason, Tombstone};
 use kimquy_net::{AddressMode, NetConfig, Network};
 use kimquy_node::{Catalogs, NodeProvider, publish_catalog, sync_catalog};
 
 type TestResult = Result<(), Box<dyn Error>>;
-
-fn key(name: &str) -> SigningKey {
-  SigningKey::from_bytes(blake3::hash(name.as_bytes()).as_bytes())
-}
-
-fn record(n: u32, time: u64) -> Record {
-  Record {
-    content_id: ContentId(*blake3::hash(&n.to_le_bytes()).as_bytes()),
-    layout_id: LayoutId([1; 32]),
-    size: 1000,
-    media_type: "text/plain".into(),
-    path: format!("texts/{n}.txt"),
-    title: format!("Text {n}"),
-    authors: vec![],
-    date: None,
-    language: None,
-    description: None,
-    identifiers: BTreeMap::new(),
-    sources: vec![],
-    license: License::Spdx("CC0-1.0".into()),
-    attribution: None,
-    replication: PublisherParams::default(),
-    replaces: None,
-    added: time,
-    time,
-    extensions: vec![],
-  }
-}
-
-struct Publisher {
-  genesis: Genesis,
-  id: CatalogId,
-  branch: Branch,
-}
-
-impl Publisher {
-  fn new() -> Result<Self, Box<dyn Error>> {
-    let genesis = Genesis {
-      owner: PublicKey::of(&key("owner")),
-      recovery_key_hash: PublicKey::of(&key("recovery")).hash(),
-    };
-    let id = genesis.id()?;
-    Ok(Self {
-      genesis,
-      id,
-      branch: Branch::new(),
-    })
-  }
-
-  /// Signs header and branch version `seq` into `catalogs`.
-  fn commit(&self, catalogs: &Catalogs, seq: u64) -> Result<(), Box<dyn Error>> {
-    let mut header = Header::new(
-      self.id,
-      seq,
-      1_800_000_000 + seq,
-      "Open texts",
-      "takedown@example.org",
-    );
-    header.signers = vec![Signer {
-      key: PublicKey::of(&key("owner")),
-      label: "main".into(),
-    }];
-    let header = header.sign(&key("owner"))?;
-    let root = self.branch.commit(
-      &mut catalogs.nodes(),
-      &key("owner"),
-      self.id,
-      seq,
-      1_800_000_000 + seq,
-    )?;
-    let verified = HeaderChain {
-      genesis: self.genesis.clone(),
-      headers: vec![header],
-      resets: vec![],
-    }
-    .verify()?;
-    catalogs.merge_head(&CatalogHead::new(&verified, self.genesis.clone(), [&root]))?;
-    Ok(())
-  }
-}
-
-fn view(catalogs: &Catalogs, id: &CatalogId) -> Result<MergedView, Box<dyn Error>> {
-  let head = catalogs.head(id)?.ok_or("no head")?;
-  let (_, roots) = head.verify()?;
-  let branches = roots
-    .iter()
-    .map(|root| Ok((root.signer, Branch::load(&catalogs.nodes(), root)?)))
-    .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-  Ok(MergedView::new(
-    branches.iter().map(|(signer, branch)| (*signer, branch)),
-  ))
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult {

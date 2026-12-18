@@ -1,0 +1,208 @@
+//! A running node: its key, network, catalogs and store, and the upkeep it
+//! repeats while it runs.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use kimquy_catalog::CatalogId;
+use kimquy_net::Network;
+use kimquy_net::bootstrap::{load_peers, save_peers};
+use kimquy_store::Store;
+
+use crate::{Catalogs, NodeConfig, NodeError, NodeProvider, publish_catalog, sync_catalog};
+
+const KEY_FILE: &str = "node.key";
+const POW_FILE: &str = "node.pow";
+const PEERS_FILE: &str = "peers";
+
+/// What one round of upkeep did.
+#[derive(Debug, Default)]
+pub struct Upkeep {
+  /// Catalogs synced.
+  pub synced: Vec<CatalogId>,
+  /// Catalogs whose head and holder record were published.
+  pub announced: Vec<CatalogId>,
+  /// Catalogs that failed to sync or publish, with the reason. A failure
+  /// leaves the other catalogs and later rounds unaffected.
+  pub failed: Vec<(CatalogId, String)>,
+}
+
+/// A running node.
+pub struct Node {
+  folder: PathBuf,
+  config: NodeConfig,
+  network: Network,
+  catalogs: Catalogs,
+  store: Arc<Store>,
+}
+
+impl Node {
+  /// Starts a node on the store folder `folder`: loads or creates its key,
+  /// opens its catalogs and store, starts the network, and joins through
+  /// its peer cache and the configured seeds.
+  pub async fn start(folder: &Path, config: NodeConfig) -> Result<Self, NodeError> {
+    fs::create_dir_all(folder)?;
+    let secret_key = load_or_create_key(&folder.join(KEY_FILE))?;
+    let mut net_config = config.net_config(secret_key)?;
+    net_config.pow_nonce = Some(load_or_find_pow(&folder.join(POW_FILE), secret_key).await?);
+    let catalogs = Catalogs::open(folder)?;
+    let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
+    let provider = Arc::new(NodeProvider::new(
+      catalogs.clone(),
+      Some(Arc::clone(&store)),
+    ));
+    let network = Network::bind(&net_config, provider).await?;
+    let cached = load_peers(&folder.join(PEERS_FILE))?;
+    network.join(&cached, &net_config.seed_records()?).await;
+    Ok(Self {
+      folder: folder.to_path_buf(),
+      config,
+      network,
+      catalogs,
+      store,
+    })
+  }
+
+  /// The node's network.
+  pub fn network(&self) -> &Network {
+    &self.network
+  }
+
+  /// The node's catalogs.
+  pub fn catalogs(&self) -> &Catalogs {
+    &self.catalogs
+  }
+
+  /// The node's store.
+  pub fn store(&self) -> &Store {
+    &self.store
+  }
+
+  /// The configuration the node runs with.
+  pub fn config(&self) -> &NodeConfig {
+    &self.config
+  }
+
+  /// One round of upkeep: refreshes the node's DHT neighborhood and address
+  /// record, syncs every subscribed catalog, publishes the head and a holder
+  /// record for each catalog with a quota, drops expired DHT records, and
+  /// saves the peer cache.
+  pub async fn upkeep(&self) -> Result<Upkeep, NodeError> {
+    let mut report = Upkeep::default();
+    self.network.join(&[], &[]).await;
+    let _ = self.network.dht().publish_address().await;
+    for catalog in self.config.subscriptions() {
+      match sync_catalog(&self.network, &self.catalogs, catalog).await {
+        Ok(_) => report.synced.push(catalog),
+        Err(e) => report.failed.push((catalog, e.to_string())),
+      }
+    }
+    let held = self
+      .config
+      .subscriptions()
+      .into_iter()
+      .chain(self.published()?);
+    for catalog in held {
+      let quota = self.config.quota(catalog)?;
+      if quota > 0
+        && self.catalogs.head(&catalog)?.is_some()
+        && !report.announced.contains(&catalog)
+      {
+        match publish_catalog(&self.network, &self.catalogs, catalog, quota).await {
+          Ok(()) => report.announced.push(catalog),
+          Err(e) => report.failed.push((catalog, e.to_string())),
+        }
+      }
+    }
+    self.network.dht().expire();
+    save_peers(
+      &self.folder.join(PEERS_FILE),
+      &self.network.dht().snapshot(),
+    )?;
+    Ok(report)
+  }
+
+  /// Catalogs the node publishes: those whose heads it keeps without
+  /// subscribing to them.
+  fn published(&self) -> Result<Vec<CatalogId>, NodeError> {
+    let subscribed = self.config.subscriptions();
+    Ok(
+      self
+        .catalogs
+        .known()?
+        .into_iter()
+        .filter(|c| !subscribed.contains(c))
+        .collect(),
+    )
+  }
+
+  /// Runs upkeep every `interval` until `stop` completes, then shuts down.
+  /// Network failures are reported per catalog by [`Node::upkeep`]; only a
+  /// failure of the node's own files stops it.
+  pub async fn run_until(
+    self,
+    interval: Duration,
+    stop: impl Future<Output = ()>,
+  ) -> Result<(), NodeError> {
+    let mut ticks = tokio::time::interval(interval);
+    tokio::pin!(stop);
+    loop {
+      tokio::select! {
+        _ = ticks.tick() => { self.upkeep().await?; }
+        () = &mut stop => break,
+      }
+    }
+    self.shutdown().await
+  }
+
+  /// Saves the peer cache and closes every connection.
+  pub async fn shutdown(self) -> Result<(), NodeError> {
+    save_peers(
+      &self.folder.join(PEERS_FILE),
+      &self.network.dht().snapshot(),
+    )?;
+    self.network.shutdown().await?;
+    Ok(())
+  }
+}
+
+/// Reads the node key, or creates one from the operating system's random
+/// source. The file is readable by its owner only.
+fn load_or_create_key(path: &Path) -> Result<[u8; 32], NodeError> {
+  match fs::read(path) {
+    Ok(bytes) => bytes
+      .try_into()
+      .map_err(|_| NodeError::Config(format!("{} is not a 32-byte key", path.display()))),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+      let key = iroh::SecretKey::generate().to_bytes();
+      let mut options = fs::OpenOptions::new();
+      options.write(true).create_new(true);
+      #[cfg(unix)]
+      std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+      let mut file = options.open(path)?;
+      file.write_all(&key)?;
+      file.sync_all()?;
+      Ok(key)
+    }
+    Err(e) => Err(e.into()),
+  }
+}
+
+/// Reads the proof-of-work nonce kept with the key, or finds and keeps one.
+async fn load_or_find_pow(path: &Path, secret_key: [u8; 32]) -> Result<u64, NodeError> {
+  let public_key = *iroh::SecretKey::from_bytes(&secret_key).public().as_bytes();
+  if let Ok(text) = fs::read_to_string(path)
+    && let Ok(nonce) = text.trim().parse::<u64>()
+    && kimquy_net::dht::pow_valid(&public_key, nonce)
+  {
+    return Ok(nonce);
+  }
+  let nonce = tokio::task::spawn_blocking(move || kimquy_net::dht::find_pow(&public_key))
+    .await
+    .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+  fs::write(path, nonce.to_string())?;
+  Ok(nonce)
+}
