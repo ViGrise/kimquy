@@ -16,7 +16,7 @@ use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_sources::{HttpSource, Source};
+use kimquy_sources::{HttpSource, PluginSource, Source};
 use kimquy_store::Store;
 use kimquy_wire::Wire;
 use tokio::sync::Notify;
@@ -122,7 +122,7 @@ impl Node {
       standing: Mutex::new(Standing::default()),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
-      sources: vec![Arc::new(HttpSource::new())],
+      sources: start_sources(folder, &config).await?,
       _wire: wire,
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
@@ -361,6 +361,31 @@ impl Node {
     self.network.shutdown().await?;
     Ok(())
   }
+}
+
+/// The built-in sources, then the source plugins the configuration names,
+/// each started and asked for its schemes. Plugins write ranges to `tmp`.
+async fn start_sources(
+  folder: &Path,
+  config: &NodeConfig,
+) -> Result<Vec<Arc<dyn Source>>, NodeError> {
+  let mut sources: Vec<Arc<dyn Source>> = vec![Arc::new(HttpSource::new())];
+  for plugin in config.plugins()? {
+    let scratch = folder.join("tmp");
+    let started = tokio::task::spawn_blocking(move || {
+      PluginSource::start(
+        &plugin.name,
+        &plugin.command,
+        plugin.exposes_address,
+        &scratch,
+      )
+      .map_err(|e| NodeError::Config(format!("sources.{}.command: {e}", plugin.name)))
+    })
+    .await
+    .map_err(|e| NodeError::Unavailable(e.to_string()))??;
+    sources.push(Arc::new(started));
+  }
+  Ok(sources)
 }
 
 fn now() -> u64 {

@@ -1,11 +1,9 @@
-//! A node reads a file from holders, and from the file's external source
-//! once no holder is left.
+//! A node reads a file from holders, and from the file's external source,
+//! served by a source plugin, once no holder is left.
 
 use std::error::Error;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
 use kimquy_catalog::{License, PublisherParams, SourceRef};
 use kimquy_content::ContentId;
@@ -14,45 +12,32 @@ use kimquy_node::{FileInfo, Node, NodeConfig};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// Serves `body` over HTTP, honoring one `Range: bytes=a-b` header.
-fn serve(body: Vec<u8>) -> Result<String, Box<dyn Error>> {
-  let listener = TcpListener::bind("127.0.0.1:0")?;
-  let address = listener.local_addr()?;
-  let body = Arc::new(body);
-  std::thread::spawn(move || {
-    for stream in listener.incoming().flatten() {
-      let body = Arc::clone(&body);
-      std::thread::spawn(move || {
-        let mut reader = BufReader::new(&stream);
-        let mut range = None;
-        let mut line = String::new();
-        while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
-          if let Some(value) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
-            let (a, b) = value.trim().split_once('-').unwrap_or(("0", "0"));
-            range = Some((
-              a.parse::<usize>().unwrap_or(0),
-              b.parse::<usize>().unwrap_or(0) + 1,
-            ));
-          }
-          line.clear();
-        }
-        let (status, part) = match range {
-          Some((a, b)) => ("206 Partial Content", &body[a..b.min(body.len())]),
-          None => ("200 OK", &body[..]),
-        };
-        let mut stream = &stream;
-        let _ = write!(
-          stream,
-          "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-          part.len()
-        );
-        let _ = stream.write_all(part);
-      });
-    }
-  });
-  Ok(format!("http://{address}/archive/file.bin"))
+/// A source plugin whose identifiers are paths of local files.
+#[cfg(unix)]
+fn file_plugin(folder: &Path) -> Result<PathBuf, Box<dyn Error>> {
+  use std::os::unix::fs::PermissionsExt;
+  let script = r#"#!/bin/sh
+field() { printf '%s\n' "$1" | sed -n "s/.*\"$2\":\"\{0,1\}\([^\",}]*\).*/\1/p"; }
+while IFS= read -r line; do
+  id=$(field "$line" id)
+  case $(field "$line" op) in
+    hello) echo '{"version":1,"schemes":["x-file"],"ranges":true}' ;;
+    length) echo "{\"length\":$(wc -c < "$id" | tr -d ' ')}" ;;
+    read)
+      start=$(field "$line" start); end=$(field "$line" end)
+      tail -c +$((start + 1)) "$id" | head -c $((end - start)) > "$(field "$line" path)"
+      echo '{"ok":true}' ;;
+    *) echo '{"error":"unknown request"}' ;;
+  esac
+done
+"#;
+  let path = folder.join("kimquy-source-file");
+  fs::write(&path, script)?;
+  fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+  Ok(path)
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult {
   let publisher_folder = tempfile::tempdir()?;
@@ -86,8 +71,8 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
       license: License::Spdx("CC0-1.0".into()),
       attribution: None,
       sources: vec![SourceRef {
-        scheme: "http".into(),
-        id: serve(text.clone())?,
+        scheme: "x-file".into(),
+        id: path.to_str().ok_or("path")?.into(),
       }],
     },
   )?;
@@ -97,8 +82,9 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
   let reader = Node::start(
     reader_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
-      publisher.network().invite()?
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources.x-file]\ncommand = {:?}\nenabled = true\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      publisher.network().invite()?,
+      file_plugin(work.path())?,
     ))?,
   )
   .await?;

@@ -78,7 +78,8 @@ enum Kind {
 
 /// A declared option.
 pub struct OptionSpec {
-  /// Its name, as written in the file.
+  /// Its name, as written in the file. `<plugin>` stands for the name of a
+  /// source plugin, which starts with `x-`.
   pub name: &'static str,
   kind: Kind,
   catalog: bool,
@@ -166,6 +167,27 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::None,
   },
+  // Source plugins are programs the operator names; each is off until
+  // enabled, and is assumed to show the node's address until the operator
+  // states otherwise.
+  OptionSpec {
+    name: "sources.<plugin>.command",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.<plugin>.exposes_address",
+    kind: Kind::Flag,
+    catalog: false,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(false),
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,
@@ -173,6 +195,20 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Flag(true),
   },
 ];
+
+/// The placeholder for a plugin's name in [`OptionSpec::name`].
+const PLUGIN: &str = "<plugin>";
+
+/// A source plugin from `sources.<plugin>.command`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugin {
+  /// Its name, such as `x-example`.
+  pub name: String,
+  /// Its program.
+  pub command: std::path::PathBuf,
+  /// Whether its program shows the node's address to a third party.
+  pub exposes_address: bool,
+}
 
 /// A pluggable transport from `network.transport`.
 #[derive(Debug, Clone)]
@@ -185,21 +221,44 @@ pub struct Transport {
   pub bridges: Vec<kimquy_wire::Bridge>,
 }
 
-/// Options of built-in sources that show the node's address.
-const EXPOSING_SOURCES: [&str; 1] = ["sources.http.enabled"];
+/// Built-in sources that show the node's address.
+const EXPOSING_SOURCES: [&str; 1] = ["http"];
 
 /// The `licenses.allow` entry for every SPDX license and public domain.
 const OPEN_LICENSES: &str = "open";
 
 fn spec(name: &str) -> Option<&'static OptionSpec> {
-  OPTIONS.iter().find(|o| o.name == name)
+  OPTIONS.iter().find(|o| match o.name.split_once(PLUGIN) {
+    Some((prefix, suffix)) => name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_suffix(suffix))
+      .is_some_and(is_plugin_name),
+    None => o.name == name,
+  })
+}
+
+/// Whether `name` names a source plugin: `x-` and lowercase letters, digits
+/// and hyphens.
+fn is_plugin_name(name: &str) -> bool {
+  name.strip_prefix("x-").is_some_and(|rest| {
+    !rest.is_empty()
+      && rest
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+  })
+}
+
+/// The plugin a `sources.<plugin>.<option>` name belongs to.
+fn plugin_of(name: &str) -> Option<&str> {
+  let plugin = name.strip_prefix("sources.")?.split('.').next()?;
+  is_plugin_name(plugin).then_some(plugin)
 }
 
 /// A loaded configuration file.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
-  global: BTreeMap<&'static str, Value>,
-  catalogs: BTreeMap<CatalogId, BTreeMap<&'static str, Value>>,
+  global: BTreeMap<String, Value>,
+  catalogs: BTreeMap<CatalogId, BTreeMap<String, Value>>,
 }
 
 impl NodeConfig {
@@ -230,6 +289,7 @@ impl NodeConfig {
       }
     }
     config.net_config([0; 32])?.validate()?;
+    config.check_plugins()?;
     config.check_sources()?;
     config.transport()?;
     Ok(config)
@@ -239,11 +299,11 @@ impl NodeConfig {
   pub fn get(&self, name: &str, scope: Scope) -> Result<(Value, Origin), NodeError> {
     let spec = spec(name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
     if let Scope::Catalog(id) = scope
-      && let Some(value) = self.catalogs.get(&id).and_then(|c| c.get(spec.name))
+      && let Some(value) = self.catalogs.get(&id).and_then(|c| c.get(name))
     {
       return Ok((value.clone(), Origin::Catalog));
     }
-    match self.global.get(spec.name) {
+    match self.global.get(name) {
       Some(value) => Ok((value.clone(), Origin::Global)),
       None => Ok(((spec.default)(), Origin::Default)),
     }
@@ -338,19 +398,72 @@ impl NodeConfig {
     Ok(matches!(self.get("network.address", Scope::Global)?.0, Value::Text(w) if w == "relay-only"))
   }
 
+  /// The source plugins the operator named, with their programs.
+  pub fn plugins(&self) -> Result<Vec<Plugin>, NodeError> {
+    let mut plugins = Vec::new();
+    for (name, value) in &self.global {
+      let (Some(plugin), Value::Text(command)) = (plugin_of(name), value) else {
+        continue;
+      };
+      if name != &format!("sources.{plugin}.command") {
+        continue;
+      }
+      let exposes_address = match self
+        .get(&format!("sources.{plugin}.exposes_address"), Scope::Global)?
+        .0
+      {
+        Value::Flag(on) => on,
+        _ => true,
+      };
+      plugins.push(Plugin {
+        name: plugin.into(),
+        command: command.into(),
+        exposes_address,
+      });
+    }
+    Ok(plugins)
+  }
+
+  /// Refuses options of a plugin that has no program.
+  fn check_plugins(&self) -> Result<(), NodeError> {
+    let named = self.plugins()?;
+    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    for name in scopes.flat_map(|values| values.keys()) {
+      if let Some(plugin) = plugin_of(name)
+        && !named.iter().any(|p| p.name == plugin)
+      {
+        return Err(config_error(format!(
+          "{name} needs sources.{plugin}.command, the plugin's program"
+        )));
+      }
+    }
+    Ok(())
+  }
+
   /// Refuses a source that shows the node's address when the node runs relay-only.
   fn check_sources(&self) -> Result<(), NodeError> {
     if !self.relay_only()? {
       return Ok(());
     }
+    let plugins = self.plugins()?;
+    let exposes = |source: &str| {
+      EXPOSING_SOURCES.contains(&source)
+        || plugins
+          .iter()
+          .any(|p| p.name == source && p.exposes_address)
+    };
     let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
-    for values in scopes {
-      for name in EXPOSING_SOURCES {
-        if values.get(name) == Some(&Value::Flag(true)) {
-          return Err(config_error(format!(
-            "{name} = true shows the node's address to third parties, which network.address = \"relay-only\" forbids"
-          )));
-        }
+    for (name, value) in scopes.flatten() {
+      let source = name
+        .strip_prefix("sources.")
+        .and_then(|rest| rest.strip_suffix(".enabled"));
+      if let Some(source) = source
+        && value == &Value::Flag(true)
+        && exposes(source)
+      {
+        return Err(config_error(format!(
+          "{name} = true shows the node's address to third parties, which network.address = \"relay-only\" forbids"
+        )));
       }
     }
     Ok(())
@@ -385,16 +498,28 @@ impl NodeConfig {
 
   /// Every option with the value in effect in `scope` and where it came from,
   /// as `kimquy config show` prints them.
-  pub fn show(&self, scope: Scope) -> Result<Vec<(&'static str, Value, Origin)>, NodeError> {
-    OPTIONS
+  /// Options of a plugin are shown for each plugin the operator named.
+  pub fn show(&self, scope: Scope) -> Result<Vec<(String, Value, Origin)>, NodeError> {
+    let plugins = self.plugins()?;
+    let mut shown = Vec::new();
+    for option in OPTIONS
       .iter()
       .filter(|o| o.catalog || scope == Scope::Global)
-      .map(|o| {
-        self
-          .get(o.name, scope)
-          .map(|(value, origin)| (o.name, value, origin))
-      })
-      .collect()
+    {
+      let names = if option.name.contains(PLUGIN) {
+        plugins
+          .iter()
+          .map(|p| option.name.replace(PLUGIN, &p.name))
+          .collect()
+      } else {
+        vec![option.name.to_string()]
+      };
+      for name in names {
+        let (value, origin) = self.get(&name, scope)?;
+        shown.push((name, value, origin));
+      }
+    }
+    Ok(shown)
   }
 
   /// The network options for a node with `secret_key`.
@@ -428,7 +553,7 @@ impl NodeConfig {
 /// Reads the options of `table`, whose keys may be nested (`[storage] quota`
 /// or `storage.quota`), into `values`.
 fn read_options(
-  values: &mut BTreeMap<&'static str, Value>,
+  values: &mut BTreeMap<String, Value>,
   prefix: &str,
   table: Table,
   in_catalog: bool,
@@ -449,15 +574,15 @@ fn read_options(
         "{name} is set for the whole node, not per catalog"
       )));
     }
-    values.insert(spec.name, read_value(spec, value)?);
+    let value = read_value(&name, spec.kind, value)?;
+    values.insert(name, value);
   }
   Ok(())
 }
 
-fn read_value(spec: &OptionSpec, value: Toml) -> Result<Value, NodeError> {
-  let name = spec.name;
+fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
   let wrong = |expected: &str| config_error(format!("{name} must be {expected}"));
-  Ok(match (spec.kind, value) {
+  Ok(match (kind, value) {
     (Kind::Word(words), Toml::String(word)) if words.contains(&word.as_str()) => Value::Text(word),
     (Kind::Word(words), _) => return Err(wrong(&format!("one of {words:?}"))),
     (Kind::SocketAddr, Toml::String(addr)) if addr.parse::<SocketAddr>().is_ok() => {
@@ -531,6 +656,35 @@ mod tests {
       "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
     ));
     assert!(refused.is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn a_plugin_is_off_until_enabled_and_needs_a_program() -> Result<(), NodeError> {
+    let catalog: CatalogId = CATALOG.parse()?;
+    let command = "[sources.x-archive]\ncommand = \"/usr/local/bin/kimquy-source-archive\"\n";
+    let config = NodeConfig::parse(command)?;
+    assert_eq!(config.plugins()?.len(), 1);
+    assert!(!config.source_enabled("x-archive", catalog)?);
+    let enabled = format!("{command}\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n");
+    assert!(NodeConfig::parse(&enabled)?.source_enabled("x-archive", catalog)?);
+
+    let relay_only =
+      "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
+    assert!(NodeConfig::parse(&format!("{relay_only}{enabled}")).is_err());
+    let hidden = format!(
+      "{relay_only}{command}exposes_address = false\n\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"
+    );
+    assert!(NodeConfig::parse(&hidden)?.source_enabled("x-archive", catalog)?);
+
+    let refused = [
+      format!("[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"),
+      "[sources.archive]\ncommand = \"/bin/archive\"\n".to_string(),
+      format!("[catalog.\"{CATALOG}\"]\nsources.x-archive.command = \"/bin/archive\"\n"),
+    ];
+    for text in refused {
+      assert!(NodeConfig::parse(&text).is_err(), "accepted:\n{text}");
+    }
     Ok(())
   }
 
