@@ -35,6 +35,11 @@ pub enum Command {
     #[command(subcommand)]
     command: ConfigCommand,
   },
+  /// Reports on the publish folders the configuration file names.
+  Folder {
+    #[command(subcommand)]
+    command: FolderCommand,
+  },
   /// Creates and lists catalogs.
   Catalog {
     #[command(subcommand)]
@@ -71,6 +76,13 @@ pub enum Command {
     #[arg(long)]
     note: Option<String>,
   },
+}
+
+#[derive(Subcommand)]
+pub enum FolderCommand {
+  /// Shows, for each publish folder, its published files, the files pending
+  /// a license, the files that left it, and those its next scan checks.
+  Status,
 }
 
 #[derive(Subcommand)]

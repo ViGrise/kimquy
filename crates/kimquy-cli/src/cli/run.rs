@@ -26,6 +26,11 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
     };
     node
       .run_until(Duration::from_secs(interval.max(1)), stop, |report| {
+        for folder in &report.folders {
+          if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
+            super::folder::print_report(folder);
+          }
+        }
         for alert in &report.alerts {
           eprintln!(
             "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",

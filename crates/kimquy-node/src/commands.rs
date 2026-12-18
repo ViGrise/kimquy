@@ -6,22 +6,24 @@ use std::sync::Arc;
 
 use kimquy_store::Store;
 
-use crate::{Catalogs, Importer, NodeConfig, NodeError, Publisher, Reply, Request};
+use crate::{Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request};
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
-/// through an [`Importer`].
+/// through an [`Importer`], reporting on [`PublishFolders`].
 #[derive(Clone)]
 pub struct Commands {
   publisher: Publisher,
   importer: Importer,
+  folders: PublishFolders,
 }
 
 impl Commands {
-  /// Commands for `publisher` and `importer`.
-  pub fn new(publisher: Publisher, importer: Importer) -> Self {
+  /// Commands for `publisher`, `importer` and `folders`.
+  pub fn new(publisher: Publisher, importer: Importer, folders: PublishFolders) -> Self {
     Self {
       publisher,
       importer,
+      folders,
     }
   }
 
@@ -35,9 +37,17 @@ impl Commands {
         folder.display()
       ))
     })?);
+    let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone());
+    let folders = PublishFolders::new(
+      config.folders().to_vec(),
+      folder,
+      Arc::clone(&store),
+      publisher.clone(),
+    );
     Ok(Self::new(
-      Publisher::new(folder, Arc::clone(&store), catalogs.clone()),
+      publisher,
       Importer::new(folder, store, catalogs, config),
+      folders,
     ))
   }
 
@@ -69,6 +79,7 @@ impl Commands {
         .unpublish_file(catalog, content, reason, note)
         .map(|()| Reply::Removed),
       Request::Import { folder } => self.importer.import(&folder).map(Reply::Imported),
+      Request::FolderStatus => self.folders.scan(false).map(Reply::Folders),
       Request::Read { .. } => Err(NodeError::Unavailable(
         "reading a file needs the network, which only a running node has".into(),
       )),

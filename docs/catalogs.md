@@ -99,7 +99,7 @@ The records and tombstones trees of each branch are Merkle search trees keyed by
 
 Every record states its license. Publishing a file needs one.
 
-- **Folder default:** `default_license` in a publish folder's config applies to every file in it; a per-file `.kimquy.toml` sidecar overrides it.
+- **Folder default:** `default_license` in a publish folder's `[[folder]]` table applies to every file in it; a per-file `.kimquy.toml` sidecar overrides it ([publish folders](production.md#publish-folders)).
 - **Autofill from sources:** imports from arXiv, Project Gutenberg or Wikimedia take the license from source metadata.
 - **Own work:** `LicenseRef-own-work` for people sharing their own writing without choosing an open license yet.
 - **Unclear license:** `unknown` can still be published, but by default only the publisher's own node keeps it. Other nodes do not auto-replicate it unless their operator opts in.

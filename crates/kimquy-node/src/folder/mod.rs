@@ -1,0 +1,323 @@
+//! Publish folders: the node publishes the files under each folder into a
+//! catalog it publishes, signed and licensed, and serves them from where
+//! they are (design rule 7). A scan runs every upkeep round; a file is
+//! hashed again only when its size or modification time changed.
+
+mod settings;
+mod walk;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use kimquy_catalog::{Branch, CatalogId, RemovalReason};
+use kimquy_content::ContentId;
+use kimquy_store::{LinkedFile, Owner, Store};
+
+pub(crate) use settings::read_folders;
+pub use settings::{FileSettings, OnDelete, PublishFolder, SIDECAR_SUFFIX};
+pub use walk::IGNORE_FILE;
+
+use crate::node::MAX_LISTED;
+use crate::{FileInfo, NodeError, Placing, Publisher, lock};
+
+/// File names in a report: how many there are, and the first
+/// [`MAX_LISTED`] of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Names {
+  /// How many files.
+  pub total: u64,
+  /// The first of them, as paths relative to the folder.
+  pub first: Vec<String>,
+}
+
+impl Names {
+  fn push(&mut self, name: String) {
+    self.total += 1;
+    if self.first.len() < MAX_LISTED {
+      self.first.push(name);
+    }
+  }
+}
+
+/// What a scan of one publish folder found or did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderReport {
+  /// The folder.
+  pub path: PathBuf,
+  /// The catalog its files enter.
+  pub catalog: CatalogId,
+  /// Why the folder was not scanned, such as a folder that is missing or a
+  /// catalog this node does not publish.
+  pub error: Option<String>,
+  /// Files published as they are.
+  pub unchanged: u64,
+  /// Files published or updated by this scan.
+  pub published: Names,
+  /// New or changed files, checked at the node's next upkeep round.
+  pub waiting: Names,
+  /// Files without a license, which stay unpublished.
+  pub pending: Names,
+  /// Published files that left the folder; removed from the catalog when
+  /// the folder's `on_delete` is `unpublish`.
+  pub left: Names,
+  /// Files left out, each with the reason: the same content as another
+  /// file, removed with `kimquy unpublish`, still being written, or a
+  /// sidecar that does not parse.
+  pub skipped: Names,
+}
+
+/// The size and modification time of a file, and its ContentID then.
+type Hashed = ((u64, u64), ContentId);
+
+/// The publish folders of a node.
+#[derive(Clone)]
+pub struct PublishFolders {
+  folders: Vec<PublishFolder>,
+  store_folder: PathBuf,
+  store: Arc<Store>,
+  publisher: Publisher,
+  hashes: Arc<Mutex<HashMap<PathBuf, Hashed>>>,
+}
+
+impl PublishFolders {
+  /// The publish folders `folders` of the node whose store folder is
+  /// `store_folder`.
+  pub fn new(
+    folders: Vec<PublishFolder>,
+    store_folder: &Path,
+    store: Arc<Store>,
+    publisher: Publisher,
+  ) -> Self {
+    Self {
+      folders,
+      store_folder: store_folder.to_path_buf(),
+      store,
+      publisher,
+      hashes: Arc::default(),
+    }
+  }
+
+  /// Scans every folder. With `apply`, publishes new and changed files that
+  /// have a license, and handles files that left; without it, only reports.
+  /// A folder that cannot be scanned reports why and changes nothing.
+  pub fn scan(&self, apply: bool) -> Result<Vec<FolderReport>, NodeError> {
+    let linked = self
+      .store
+      .linked_files()
+      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    let mut reports = Vec::new();
+    for folder in &self.folders {
+      let mut report = FolderReport {
+        path: folder.path.clone(),
+        catalog: folder.catalog,
+        error: None,
+        unchanged: 0,
+        published: Names::default(),
+        waiting: Names::default(),
+        pending: Names::default(),
+        left: Names::default(),
+        skipped: Names::default(),
+      };
+      if let Err(e) = self.scan_folder(folder, &linked, apply, &mut report) {
+        report.error = Some(e.to_string());
+      }
+      reports.push(report);
+    }
+    Ok(reports)
+  }
+
+  fn scan_folder(
+    &self,
+    folder: &PublishFolder,
+    linked: &[LinkedFile],
+    apply: bool,
+    report: &mut FolderReport,
+  ) -> Result<(), NodeError> {
+    // A missing folder, such as an unmounted drive, must not read as every
+    // file having left it.
+    if !folder.path.is_dir() {
+      return Err(NodeError::Unavailable(format!(
+        "{} is not a folder",
+        folder.path.display()
+      )));
+    }
+    // Linked files are kept under their canonical paths.
+    let root = std::fs::canonicalize(&folder.path)?;
+    let branch = self.publisher.branch(folder.catalog)?;
+    let here: HashMap<&Path, &LinkedFile> = linked
+      .iter()
+      .filter(|l| l.path.starts_with(&root))
+      .map(|l| (l.path.as_path(), l))
+      .collect();
+    let files = walk::files(&root, &self.store_folder)?;
+    let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    // ContentIDs that a file of this folder serves, to the file.
+    let mut claimed: HashMap<ContentId, String> = HashMap::new();
+    for file in &files {
+      let name = relative_name(&root, file);
+      let settings = match settings::read_sidecar(file) {
+        Ok(sidecar) => sidecar.over(&folder.defaults),
+        Err(e) => {
+          report.skipped.push(format!("{name}: {e}"));
+          continue;
+        }
+      };
+      let Some(license) = settings.license()? else {
+        report.pending.push(name);
+        continue;
+      };
+      let stamp = stamp(file)?;
+      let link = here.get(file.as_path());
+      let info = FileInfo {
+        path: name.clone(),
+        title: settings.title.clone().unwrap_or_else(|| file_name(file)),
+        media_type: None,
+        license,
+        attribution: settings.attribution.clone(),
+        sources: settings.sources()?,
+      };
+      if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
+        claimed.insert(link.content, name.clone());
+        if described(&branch, link.content, &info) {
+          report.unchanged += 1;
+          continue;
+        }
+      }
+      if !apply {
+        report.waiting.push(name);
+        continue;
+      }
+      let Some(content) = self.hash(file, stamp)? else {
+        report.skipped.push(format!("{name}: still being written"));
+        continue;
+      };
+      if let Some(other) = claimed.get(&content).filter(|other| **other != name) {
+        report
+          .skipped
+          .push(format!("{name}: the same content as {other}"));
+        continue;
+      }
+      if removed(&branch, content) {
+        report.skipped.push(format!(
+          "{name}: removed from the catalog with kimquy unpublish"
+        ));
+        continue;
+      }
+      let old = link.map(|l| l.content).filter(|old| *old != content);
+      self.publisher.publish(
+        folder.catalog,
+        file,
+        info,
+        &Placing {
+          encoding: settings.encoding.clone(),
+          link: true,
+          replaces: old,
+        },
+      )?;
+      if let Some(old) = old {
+        self.release(folder.catalog, old)?;
+      }
+      claimed.insert(content, name.clone());
+      report.published.push(name);
+    }
+    for (path, link) in &here {
+      if seen.contains(path) || claimed.contains_key(&link.content) {
+        continue;
+      }
+      report.left.push(relative_name(&root, path));
+      if apply {
+        self.release(folder.catalog, link.content)?;
+        if folder.on_delete == OnDelete::Unpublish {
+          self.publisher.unpublish_file(
+            folder.catalog,
+            link.content,
+            RemovalReason::Other,
+            Some("removed from the publish folder".into()),
+          )?;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// The ContentID of `file`, from the cache while its size and
+  /// modification time match. `None` when the file changed while it was
+  /// read.
+  fn hash(&self, file: &Path, stamp: (u64, u64)) -> Result<Option<ContentId>, NodeError> {
+    if let Some((at, content)) = lock(&self.hashes).get(file)
+      && *at == stamp
+    {
+      return Ok(Some(*content));
+    }
+    let content = ContentId::of_file(file).map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    if self::stamp(file)? != stamp {
+      return Ok(None);
+    }
+    lock(&self.hashes).insert(file.to_path_buf(), (stamp, content));
+    Ok(Some(content))
+  }
+
+  /// Stops serving `content` from the folder. The catalog's other holders
+  /// keep their shards, and this node holds its own like any holder.
+  fn release(&self, catalog: CatalogId, content: ContentId) -> Result<(), NodeError> {
+    self
+      .store
+      .release(Owner(catalog.0), content)
+      .map(drop)
+      .map_err(|e| NodeError::Unavailable(e.to_string()))
+  }
+}
+
+/// Whether the branch already lists `content` with `info`.
+fn described(branch: &Branch, content: ContentId, info: &FileInfo) -> bool {
+  branch.entries().get(&content.0).is_some_and(|record| {
+    record.path == info.path
+      && record.title == info.title
+      && record.license == info.license
+      && record.attribution == info.attribution
+      && record.sources == info.sources
+  })
+}
+
+/// Whether a tombstone other than a superseded version removed `content`
+/// after its last record, so the folder does not publish it again.
+fn removed(branch: &Branch, content: ContentId) -> bool {
+  let Some(tombstone) = branch.tombstones().get(&content.0) else {
+    return false;
+  };
+  tombstone.reason != RemovalReason::Superseded
+    && branch
+      .entries()
+      .get(&content.0)
+      .is_none_or(|record| record.time <= tombstone.time)
+}
+
+/// Size and modification time in nanoseconds, as the store records them.
+fn stamp(path: &Path) -> Result<(u64, u64), NodeError> {
+  let meta = std::fs::metadata(path)?;
+  let mtime = meta
+    .modified()?
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+  Ok((meta.len(), mtime))
+}
+
+/// A file's path in its folder, with `/` between names, which is also its
+/// path in the catalog.
+fn relative_name(folder: &Path, file: &Path) -> String {
+  file
+    .strip_prefix(folder)
+    .unwrap_or(file)
+    .components()
+    .map(|c| c.as_os_str().to_string_lossy())
+    .collect::<Vec<_>>()
+    .join("/")
+}
+
+fn file_name(file: &Path) -> String {
+  file
+    .file_name()
+    .map(|n| n.to_string_lossy().into_owned())
+    .unwrap_or_default()
+}

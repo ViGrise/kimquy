@@ -9,7 +9,9 @@ mod catalogs;
 mod commands;
 mod config;
 mod control;
+mod folder;
 mod import;
+mod license;
 pub mod locate;
 mod node;
 mod provider;
@@ -21,13 +23,18 @@ pub use catalogs::Catalogs;
 pub use commands::Commands;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
+pub use folder::{
+  FileSettings, FolderReport, IGNORE_FILE, Names, OnDelete, PublishFolder, PublishFolders,
+  SIDECAR_SUFFIX,
+};
 pub use import::{Imported, Importer};
+pub use license::{parse_license, parse_source};
 pub use node::{
   ALERT_EVERY, Alert, Audits, CatalogStatus, ESTABLISHED_AFTER, FileStatus, HolderStanding,
   HolderStatus, MAX_LISTED, Need, Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep,
 };
 pub use provider::NodeProvider;
-pub use publish::{FileInfo, Publisher, Reply, Request};
+pub use publish::{FileInfo, Placing, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {

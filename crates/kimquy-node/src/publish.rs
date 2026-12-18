@@ -18,6 +18,19 @@ use kimquy_store::{Owner, Store};
 
 use crate::{Catalogs, NodeError, lock};
 
+/// How a published file is encoded and kept, and which earlier version it
+/// replaces.
+#[derive(Debug, Clone, Default)]
+pub struct Placing {
+  /// Coding and compression parameters that lie over the catalog's.
+  pub encoding: PublisherParams,
+  /// Serve the file from where it is, such as a publish folder, instead of
+  /// keeping a copy in the store.
+  pub link: bool,
+  /// The earlier version of the file, which a tombstone removes.
+  pub replaces: Option<ContentId>,
+}
+
 /// What a published file is called and how it may be used.
 #[derive(Debug, Clone)]
 pub struct FileInfo {
@@ -87,6 +100,9 @@ pub enum Request {
   /// Lists catalogs with fewer holders than shards per group; see
   /// [`crate::Node::needs`]. Only a running node answers it.
   Needs,
+  /// Reports what each publish folder holds and what its next scan does;
+  /// see [`crate::PublishFolders::scan`].
+  FolderStatus,
   /// Takes files from a folder; see [`crate::Importer::import`].
   Import {
     /// The folder.
@@ -111,6 +127,8 @@ pub enum Reply {
   Status(crate::CatalogStatus),
   /// Catalogs that need holders.
   Needs(Vec<crate::Need>),
+  /// The state of each publish folder.
+  Folders(Vec<crate::FolderReport>),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at
@@ -157,14 +175,27 @@ impl Publisher {
   }
 
   /// Publishes `file` in `catalog`: computes its layout with the coding and
-  /// compression parameters of the catalog's header, keeps one whole copy in the store, from which the
-  /// node serves its shards, and signs a new version of the node's branch
-  /// with the record. Returns the file's ContentID.
+  /// compression parameters of the catalog's header, keeps one whole copy in
+  /// the store, from which the node serves its shards, and signs a new
+  /// version of the node's branch with the record. Returns the file's
+  /// ContentID.
   pub fn publish_file(
     &self,
     catalog: CatalogId,
     file: &Path,
     info: FileInfo,
+  ) -> Result<ContentId, NodeError> {
+    self.publish(catalog, file, info, &Placing::default())
+  }
+
+  /// Publishes `file` as [`Publisher::publish_file`] does, placed as
+  /// `placing` says.
+  pub fn publish(
+    &self,
+    catalog: CatalogId,
+    file: &Path,
+    info: FileInfo,
+    placing: &Placing,
   ) -> Result<ContentId, NodeError> {
     let _changing = lock(&self.changing);
     publish_file(
@@ -174,7 +205,24 @@ impl Publisher {
       catalog,
       file,
       info,
+      placing,
     )
+  }
+
+  /// The current branch of the node's signer in `catalog`, which holds what
+  /// this node published there.
+  pub fn branch(&self, catalog: CatalogId) -> Result<Branch, NodeError> {
+    let signer = read_key(&owner_key_path(&self.folder, &catalog))?;
+    let head = self
+      .catalogs
+      .head(&catalog)?
+      .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
+    let (_, roots) = head.verify()?;
+    let key = PublicKey::of(&signer);
+    match roots.iter().find(|r| r.signer == key) {
+      Some(root) => Ok(Branch::load(&self.catalogs.nodes(), root)?),
+      None => Ok(Branch::new()),
+    }
   }
 
   /// Removes a file from `catalog` with a signed tombstone.
@@ -299,6 +347,7 @@ fn publish_file(
   catalog: CatalogId,
   file: &Path,
   info: FileInfo,
+  placing: &Placing,
 ) -> Result<ContentId, NodeError> {
   let signer = read_key(&owner_key_path(store_folder, &catalog))?;
   let scratch = store_folder.join("tmp");
@@ -307,7 +356,7 @@ fn publish_file(
   let head = catalogs
     .head(&catalog)?
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
-  let options = encode_options(&head.verify()?.0.header.defaults);
+  let options = encode_options(&placing.encoding.over(&head.verify()?.0.header.defaults));
   let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
   let _ = fs::remove_file(&stored_path);
   let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
@@ -315,9 +364,15 @@ fn publish_file(
   let content_id = layout.content_id();
   let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
   let layout_id = store.put_layout(&layout).map_err(store_error)?;
-  store
-    .pin_whole_file(Owner(catalog.0), content_id, file, Path::new(&info.path))
-    .map_err(store_error)?;
+  if placing.link {
+    store
+      .link_whole_file(Owner(catalog.0), content_id, file)
+      .map_err(store_error)?;
+  } else {
+    store
+      .pin_whole_file(Owner(catalog.0), content_id, file, Path::new(&info.path))
+      .map_err(store_error)?;
+  }
 
   let media_type = info
     .media_type
@@ -338,7 +393,7 @@ fn publish_file(
     license: info.license,
     attribution: info.attribution,
     replication: PublisherParams::default(),
-    replaces: None,
+    replaces: placing.replaces.filter(|old| *old != content_id),
     added: 0,
     time: 0,
     extensions: vec![],
@@ -350,7 +405,18 @@ fn publish_file(
       .entries()
       .get(&content_id.0)
       .map_or(record.time, |old| old.added);
-    branch.add(record)
+    let replaced = record.replaces;
+    branch.add(record)?;
+    if let Some(old) = replaced {
+      branch.remove(Tombstone {
+        key: old.0,
+        reason: RemovalReason::Superseded,
+        note: None,
+        time: change_time(branch, &old.0),
+        extensions: vec![],
+      })?;
+    }
+    Ok(())
   })?;
   Ok(content_id)
 }

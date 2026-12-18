@@ -18,6 +18,7 @@ use kimquy_net::{AddressMode, NetConfig, ServeLimits};
 use toml::{Table, Value as Toml};
 
 use crate::NodeError;
+use crate::folder::{PublishFolder, read_folders};
 
 mod options;
 mod parse;
@@ -119,6 +120,7 @@ pub(super) const OPEN_LICENSES: &str = "open";
 pub struct NodeConfig {
   global: BTreeMap<String, Value>,
   catalogs: BTreeMap<CatalogId, BTreeMap<String, Value>>,
+  folders: Vec<PublishFolder>,
 }
 
 impl NodeConfig {
@@ -142,6 +144,8 @@ impl NodeConfig {
           read_options(&mut values, "", options, true)?;
           config.catalogs.insert(catalog, values);
         }
+      } else if section == "folder" {
+        config.folders = read_folders(value)?;
       } else {
         let mut one = Table::new();
         one.insert(section, value);
@@ -268,6 +272,11 @@ impl NodeConfig {
       path("ip_data.country_file")?.as_deref(),
       path("ip_data.network_file")?.as_deref(),
     )
+  }
+
+  /// The publish folders, from the `[[folder]]` tables.
+  pub fn folders(&self) -> &[PublishFolder] {
+    &self.folders
   }
 
   /// The ContentIDs in `blocklist.local`.

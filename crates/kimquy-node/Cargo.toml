@@ -22,6 +22,7 @@ kimquy-bittorrent.workspace = true
 kimquy-wire.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+ignore.workspace = true
 ciborium.workspace = true
 blake3.workspace = true
 n0-future.workspace = true

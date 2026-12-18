@@ -10,8 +10,8 @@ use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical
 
 use crate::locate::Location;
 use crate::{
-  CatalogStatus, FileInfo, FileStatus, HolderStanding, HolderStatus, Imported, Need, NodeError,
-  ReadReport, Reply, Request,
+  CatalogStatus, FileInfo, FileStatus, FolderReport, HolderStanding, HolderStatus, Imported, Names,
+  Need, NodeError, ReadReport, Reply, Request,
 };
 
 /// Version of the control protocol, sent with every request.
@@ -93,6 +93,7 @@ pub(super) fn encode_request(
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
     Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
     Request::Needs => map.text("op", "needs"),
+    Request::FolderStatus => map.text("op", "folder_status"),
     Request::Unpublish {
       catalog,
       content,
@@ -173,6 +174,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       out: absolute(fields.text("out").map_err(cbor)?)?,
     },
     "needs" => Request::Needs,
+    "folder_status" => Request::FolderStatus,
     "status" => Request::Status {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
     },
@@ -224,9 +226,66 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
           .collect(),
       ),
     ),
+    Ok(Reply::Folders(folders)) => MapBuilder::new().value(
+      "folders",
+      Value::Array(folders.iter().map(encode_folder).collect()),
+    ),
     Err(message) => MapBuilder::new().text("error", message),
   };
   canonical_bytes(map.build()).map_err(|e| invalid(e.0))
+}
+
+fn encode_names(names: &Names) -> Value {
+  MapBuilder::new()
+    .uint("total", names.total)
+    .value(
+      "first",
+      Value::Array(names.first.iter().map(|n| Value::Text(n.clone())).collect()),
+    )
+    .build()
+}
+
+fn encode_folder(report: &FolderReport) -> Value {
+  MapBuilder::new()
+    .text("path", &report.path.to_string_lossy())
+    .bytes("catalog", &report.catalog.0)
+    .opt("error", report.error.clone().map(Value::Text))
+    .uint("unchanged", report.unchanged)
+    .value("published", encode_names(&report.published))
+    .value("waiting", encode_names(&report.waiting))
+    .value("pending", encode_names(&report.pending))
+    .value("left", encode_names(&report.left))
+    .value("skipped", encode_names(&report.skipped))
+    .build()
+}
+
+fn decode_names(value: Value) -> Result<Names, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let total = fields.uint("total").map_err(cbor)?;
+  let first = fields
+    .array("first")
+    .map_err(cbor)?
+    .into_iter()
+    .map(|name| kimquy_content::cbor::as_text(name, "a file name").map_err(cbor))
+    .collect::<Result<_, _>>()?;
+  Ok(Names { total, first })
+}
+
+fn decode_folder(value: Value) -> Result<FolderReport, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  Ok(FolderReport {
+    path: fields.text("path").map_err(cbor)?.into(),
+    catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    error: fields.text_opt("error").map_err(cbor)?,
+    unchanged: fields.uint("unchanged").map_err(cbor)?,
+    published: decode_names(fields.take("published").map_err(cbor)?)?,
+    waiting: decode_names(fields.take("waiting").map_err(cbor)?)?,
+    pending: decode_names(fields.take("pending").map_err(cbor)?)?,
+    left: decode_names(fields.take("left").map_err(cbor)?)?,
+    skipped: decode_names(fields.take("skipped").map_err(cbor)?)?,
+  })
 }
 
 pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
@@ -269,6 +328,14 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(status) = fields.take_opt("status") {
     return Ok(Reply::Status(decode_status(status)?));
+  }
+  if let Some(folders) = fields.array_opt("folders").map_err(cbor)? {
+    return Ok(Reply::Folders(
+      folders
+        .into_iter()
+        .map(decode_folder)
+        .collect::<Result<_, _>>()?,
+    ));
   }
   if let Some(imported) = fields.take_opt("imported") {
     let mut counts = Fields::new(imported).map_err(cbor)?;

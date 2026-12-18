@@ -3,6 +3,7 @@
 mod args;
 mod catalog;
 mod config;
+mod folder;
 mod follow;
 mod get;
 mod import;
@@ -29,6 +30,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
     Command::Run { interval } => run::run(&store, &config_path, interval),
     Command::Search(args) => search::search(&store, args),
     Command::Config { command } => config::config(&config_path, command),
+    Command::Folder { command } => folder::folder(&store, &config_path, command),
     Command::Catalog { command } => catalog::catalog(&store, &config_path, command),
     Command::Publish(args) => publish::publish(&store, &config_path, args),
     Command::Unpublish {

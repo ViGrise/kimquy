@@ -1,0 +1,138 @@
+//! A publish folder: the node publishes licensed files from where they are,
+//! keeps unlicensed and ignored files out, publishes edits as new versions,
+//! and leaves the operator's files alone.
+
+mod common;
+
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
+use kimquy_erasure::CodingParams;
+use kimquy_node::{FolderReport, Node, NodeConfig};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+fn config(folder: &Path, catalog: CatalogId, seeds: &str) -> Result<NodeConfig, Box<dyn Error>> {
+  Ok(NodeConfig::parse(&format!(
+    "[network]\nbind = \"127.0.0.1:0\"\nseeds = [{seeds}]\n\n[storage]\nquota = \"1 GiB\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\n",
+    folder.display()
+  ))?)
+}
+
+fn report(folders: &[FolderReport]) -> Result<&FolderReport, Box<dyn Error>> {
+  let report = folders.first().ok_or("no folder report")?;
+  assert_eq!(report.error, None);
+  Ok(report)
+}
+
+fn licensed(path: &Path, text: &str) -> Result<(), Box<dyn Error>> {
+  fs::write(path, text)?;
+  let mut sidecar = path.as_os_str().to_owned();
+  sidecar.push(".kimquy.toml");
+  fs::write(sidecar, "license = \"CC0-1.0\"\ntitle = \"Truyện Kiều\"\n")?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let data = work.path().join("data");
+  fs::create_dir_all(data.join("poems"))?;
+  let store = tempfile::tempdir()?;
+
+  // The catalog exists before the folder names it.
+  let catalog = {
+    let node = Node::start(
+      store.path(),
+      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    )
+    .await?;
+    let catalog = node.publisher().create_catalog(
+      "Thơ",
+      "takedown@example.org",
+      PublisherParams {
+        coding: Some(CodingParams::new(2, 2)?),
+        ..PublisherParams::default()
+      },
+      &work.path().join("recovery.key"),
+    )?;
+    node.shutdown().await?;
+    catalog
+  };
+  let kieu = data.join("poems/kieu.txt");
+  licensed(&kieu, &"Trăm năm trong cõi người ta,\n".repeat(4_000))?;
+  licensed(&data.join("scratch.tmp"), "half written")?;
+  fs::write(data.join(".kimquyignore"), "*.tmp\n")?;
+  fs::write(data.join("unlicensed.txt"), "no license yet")?;
+  let publisher = Node::start(store.path(), config(&data, catalog, "")?).await?;
+
+  let first = publisher.upkeep().await?;
+  let folder = report(&first.folders)?;
+  assert_eq!(folder.published.first, ["poems/kieu.txt"]);
+  assert_eq!(folder.pending.first, ["unlicensed.txt"]);
+  let view = common::view(publisher.catalogs(), &catalog)?;
+  let record = view
+    .iter()
+    .map(|(_, v)| v.entry.clone())
+    .find(|r| r.path == "poems/kieu.txt")
+    .ok_or("kieu.txt is not listed")?;
+  assert_eq!(record.license, License::Spdx("CC0-1.0".into()));
+  assert_eq!(record.title, "Truyện Kiều");
+  assert_eq!(
+    view.iter().count(),
+    1,
+    "ignored and unlicensed files stay out"
+  );
+  assert!(
+    !store.path().join("files/poems/kieu.txt").exists(),
+    "the node serves the file from the folder without a copy"
+  );
+
+  // Another node reads the file from the publisher, which serves it from the folder.
+  let reader_folder = tempfile::tempdir()?;
+  let reader = Node::start(
+    reader_folder.path(),
+    NodeConfig::parse(&format!(
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      publisher.network().invite()?
+    ))?,
+  )
+  .await?;
+  reader.upkeep().await?;
+  let out = work.path().join("read.txt");
+  reader.read(record.content_id, &out).await?;
+  assert_eq!(fs::read(&out)?, fs::read(&kieu)?);
+
+  // An edit is published as a new version that replaces the old one.
+  let second = publisher.upkeep().await?;
+  assert_eq!(report(&second.folders)?.unchanged, 1);
+  fs::write(&kieu, "Chữ tâm kia mới bằng ba chữ tài.\n".repeat(4_000))?;
+  publisher.upkeep().await?;
+  let view = common::view(publisher.catalogs(), &catalog)?;
+  let edited = view
+    .iter()
+    .map(|(_, v)| v.entry.clone())
+    .find(|r| r.path == "poems/kieu.txt")
+    .ok_or("the edit is not listed")?;
+  assert_eq!(edited.replaces, Some(record.content_id));
+  assert!(view.get(&record.content_id.0).is_none());
+
+  // A file removed with unpublish stays in the folder and is not published again.
+  publisher.publisher().unpublish_file(
+    catalog,
+    edited.content_id,
+    RemovalReason::Copyright,
+    None,
+  )?;
+  let after = publisher.upkeep().await?;
+  assert!(kieu.exists(), "the node never deletes a file in the folder");
+  assert_eq!(report(&after.folders)?.skipped.total, 1);
+  let view = common::view(publisher.catalogs(), &catalog)?;
+  assert!(view.get(&edited.content_id.0).is_none());
+
+  reader.shutdown().await?;
+  publisher.shutdown().await?;
+  Ok(())
+}

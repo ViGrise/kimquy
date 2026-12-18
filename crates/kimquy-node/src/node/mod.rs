@@ -37,8 +37,8 @@ pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LI
 use crate::control::ControlServer;
 use crate::locate::{IpData, Location};
 use crate::{
-  Blocklist, Catalogs, Commands, Importer, NodeConfig, NodeError, NodeProvider, Publisher, lock,
-  publish_catalog, sync_catalog,
+  Blocklist, Catalogs, Commands, FolderReport, Importer, NodeConfig, NodeError, NodeProvider,
+  PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
 };
 
 const KEY_FILE: &str = "node.key";
@@ -64,6 +64,8 @@ pub struct Upkeep {
   pub replicated: Vec<(CatalogId, Replication)>,
   /// What the audits of each catalog's holders found.
   pub audits: Vec<(CatalogId, Audits)>,
+  /// What the scan of each publish folder found or published.
+  pub folders: Vec<FolderReport>,
   /// Catalogs that failed to sync or publish, with the reason. A failure
   /// leaves the other catalogs and later rounds unaffected.
   pub failed: Vec<(CatalogId, String)>,
@@ -103,6 +105,8 @@ pub struct Node {
   catalogs: Catalogs,
   store: Arc<Store>,
   publisher: Publisher,
+  /// The publish folders, scanned every upkeep round.
+  folders: PublishFolders,
   /// Audit results of other holders, from this node's own audits.
   standing: Arc<Mutex<Standing>>,
   /// Layout records of files this node holds no shard of.
@@ -166,8 +170,15 @@ impl Node {
     network.join(&cached, &net_config.seed_records()?).await;
     let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone());
     Ok(Self {
-      publisher: Publisher::new(folder, Arc::clone(&store), catalogs.clone()),
+      folders: PublishFolders::new(
+        config.folders().to_vec(),
+        folder,
+        Arc::clone(&store),
+        publisher.clone(),
+      ),
+      publisher,
       standing,
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
@@ -204,7 +215,8 @@ impl Node {
     &self.store
   }
 
-  /// Applies the requests commands send: publishing and importing.
+  /// Applies the requests commands send: publishing, importing and
+  /// reporting on publish folders.
   pub fn commands(&self) -> Commands {
     Commands::new(
       self.publisher.clone(),
@@ -214,6 +226,7 @@ impl Node {
         self.catalogs.clone(),
         self.config.clone(),
       ),
+      self.folders.clone(),
     )
   }
 
@@ -233,6 +246,10 @@ impl Node {
   /// saves the peer cache.
   pub async fn upkeep(&self) -> Result<Upkeep, NodeError> {
     let mut report = Upkeep::default();
+    let folders = self.folders.clone();
+    report.folders = tokio::task::spawn_blocking(move || folders.scan(true))
+      .await
+      .map_err(|e| NodeError::Unavailable(e.to_string()))??;
     self.network.join(&[], &[]).await;
     let _ = self.network.dht().publish_address().await;
     let mut followed = self.config.subscriptions();

@@ -1,13 +1,13 @@
-//! The `publish` and `unpublish` commands and license parsing.
+//! The `publish` and `unpublish` commands.
 
 use std::path::Path;
 
-use kimquy_catalog::{CatalogId, Jurisdictions, License, RemovalReason, SourceRef};
+use kimquy_catalog::{CatalogId, RemovalReason};
 use kimquy_content::ContentId;
-use kimquy_node::{FileInfo, Reply, Request};
+use kimquy_node::{FileInfo, Reply, Request, parse_license, parse_source};
 
 use super::args::PublishArgs;
-use super::{absolute, change};
+use super::{absolute, change, error};
 
 pub fn publish(store: &Path, config_path: &Path, args: PublishArgs) -> Result<(), String> {
   let PublishArgs {
@@ -22,18 +22,10 @@ pub fn publish(store: &Path, config_path: &Path, args: PublishArgs) -> Result<()
     media_type,
     sources,
   } = args;
-  let license = parse_license(&license, basis, jurisdictions)?;
+  let license = parse_license(&license, basis, jurisdictions).map_err(error)?;
   let sources = sources
     .iter()
-    .map(|s| {
-      let (scheme, id) = s
-        .split_once('=')
-        .ok_or_else(|| format!("--source {s}: expected scheme=identifier"))?;
-      Ok(SourceRef {
-        scheme: scheme.into(),
-        id: id.into(),
-      })
-    })
+    .map(|s| parse_source(s).map_err(error))
     .collect::<Result<Vec<_>, String>>()?;
   let file_name = file
     .file_name()
@@ -81,34 +73,4 @@ pub fn unpublish(
     },
   )
   .map(|_| ())
-}
-
-fn parse_license(
-  id: &str,
-  basis: Option<String>,
-  jurisdictions: Vec<String>,
-) -> Result<License, String> {
-  Ok(match id {
-    "public-domain" => {
-      let basis = basis.ok_or("a public-domain license needs --basis")?;
-      let jurisdictions = if jurisdictions.is_empty() {
-        return Err(
-          "a public-domain license needs --jurisdiction (a country code, or * for everywhere)"
-            .into(),
-        );
-      } else if jurisdictions == ["*"] {
-        Jurisdictions::everywhere()
-      } else {
-        Jurisdictions::countries(jurisdictions)
-          .ok_or("jurisdictions are ISO 3166 codes such as US or VN")?
-      };
-      License::PublicDomain {
-        basis,
-        jurisdictions,
-      }
-    }
-    "LicenseRef-own-work" => License::OwnWork,
-    "unknown" => License::Unknown,
-    spdx => License::Spdx(spdx.into()),
-  })
 }

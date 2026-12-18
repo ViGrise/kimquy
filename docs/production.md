@@ -9,22 +9,27 @@ This page covers what an operator or publisher does on a machine: publishing, re
 | Publish folder (e.g. `~/Kimquy/data`) | The user's own files to share | The user: files go into a catalog they sign |
 | Store folder (e.g. `~/Kimquy/store`) | Shards and whole files of subscribed catalogs ([store folder](storage.md#store-folder)) | The node, within the quota the user sets |
 
-Files enter a catalog one at a time through the publish API (`kimquy publish`), which needs a license, keeps one whole copy in the store and signs a new branch version, and leave it through `kimquy unpublish`, which signs a tombstone. `kimquy import <folder>` takes the files a catalog lists from a folder or drive without the network.
+Files enter a catalog through a publish folder, or one at a time through the publish API (`kimquy publish`), which needs a license, keeps one whole copy in the store and signs a new branch version. They leave it through `kimquy unpublish`, which signs a tombstone. `kimquy import <folder>` takes the files a catalog lists from a folder or drive without the network.
 
-Publish folders are designed and not built yet. A publish folder is declared in the configuration file:
+### Publish folders
+
+A publish folder is declared in the configuration file and names a catalog the node publishes:
 
 ```toml
 [[folder]]
 path = "~/Kimquy/data"
-mode = "publish"
+catalog = "<catalog-id>"
 default_license = "CC-BY-4.0"
+on_delete = "keep"
 ```
 
-- Watched with the `notify` crate; new or changed files are chunked, hashed and get a ContentID.
-- No copy: the node indexes hashes in `redb` and serves from the original file; rehash when size or mtime changes. Changed content means a new ContentID and a new catalog version.
-- Files without any license (including the folder default) stay pending and are not published.
-- Deleting a file asks whether to issue a tombstone.
-- Only files inside the folder are shared; symlinks leading outside are not followed; `.kimquyignore` excludes temp files.
+- **Scan:** the node scans each folder at the start of every upkeep round, and after each command that reaches it. A file is hashed when it is new or its size or modification time changed; a file that changes while it is hashed waits for the next round.
+- **No copy:** the node links the file where it is and serves its shards from it, so a published file takes no disk in the store. The node only reads files in the folder; it never moves, changes or deletes them.
+- **Licenses and settings:** `default_license`, `basis`, `jurisdictions`, `attribution`, and the `coding` and `compression` tables of the folder apply to every file in it. A sidecar `<file>.kimquy.toml` beside a file sets the same keys with `license` in place of `default_license`, plus `title` and `sources` (`scheme=identifier`), and wins over the folder. A file without a license stays pending and is not published.
+- **Edits:** a file whose content changes is published as a new version whose record replaces the old one, and a tombstone removes the old version.
+- **Removed files:** a published file that leaves the folder stays in the catalog with `on_delete = "keep"`, the default, and is removed by a tombstone with `on_delete = "unpublish"`; either way the node stops serving it from the folder and holds its shards like any other holder. A file removed with `kimquy unpublish` is not published again while its content stays the same. A missing folder, such as an unmounted drive, is reported and changes nothing.
+- **What is shared:** regular files inside the folder, under their paths in it. Symbolic links are not followed, hidden names (starting with `.`) and the store folder are left out, and `.kimquyignore` at the root of the folder excludes files in `.gitignore` syntax. Two publish folders may not overlap.
+- **Status:** `kimquy folder status` lists, per folder, the published files, the files pending a license, the files that left it, the files skipped with the reason, and the files the next scan checks. `kimquy run` prints a folder's state when a scan publishes, a file leaves, or the folder cannot be scanned.
 
 ### Creating a catalog and the recovery key
 
@@ -86,5 +91,5 @@ Browsing is always read-only. Adding or changing content goes through the publis
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, how long each has passed this node's audits, and the files below their durability target ([durability target](replication.md#durability-target)).
 - `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many holders have passed this node's audits for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
 - A node checks each catalog it publishes once a day, and `kimquy run` prints an alert when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
-- `kimquy folder status`, designed with publish folders and not built yet, shows published files and files pending a license.
+- `kimquy folder status` shows the state of each publish folder ([publish folders](#publish-folders)).
 - `kimquy config show` prints the value in effect for each option and the scope that set it.
