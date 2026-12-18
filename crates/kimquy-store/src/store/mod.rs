@@ -179,10 +179,10 @@ impl Store {
   /// the file's layout, the shard must match it.
   pub fn put_shard(&self, owner: Owner, id: ShardId, shard: &[u8]) -> Result<(), StoreError> {
     let hash = *blake3::hash(shard).as_bytes();
-    if let Some(layout) = self.layout(id.content_id)? {
-      if layout.shard_hash(id.group as usize, usize::from(id.index)) != Some(&hash) {
-        return Err(StoreError::Mismatch(id));
-      }
+    if let Some(layout) = self.layout(id.content_id)?
+      && layout.shard_hash(id.group as usize, usize::from(id.index)) != Some(&hash)
+    {
+      return Err(StoreError::Mismatch(id));
     }
     if self.whole_entry(id.content_id)?.is_some() {
       return self.add_owner(owner, id.content_id);

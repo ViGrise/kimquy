@@ -64,10 +64,11 @@ impl FrameTable {
     let ends_len = count.checked_mul(8)?;
     let ends = bytes.get(4..4 + ends_len)?;
     let frame_ends = ends
-      .chunks_exact(8)
-      .map(|c| c.try_into().map(u64::from_le_bytes))
-      .collect::<Result<_, _>>()
-      .ok()?;
+      .as_chunks::<8>()
+      .0
+      .iter()
+      .map(|c| u64::from_le_bytes(*c))
+      .collect();
     Some(Self {
       frame_ends,
       seek_table: bytes[4 + ends_len..].to_vec(),

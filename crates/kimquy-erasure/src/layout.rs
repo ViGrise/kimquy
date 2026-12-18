@@ -193,10 +193,7 @@ impl LayoutRecord {
         "shard hashes are not whole hashes".into(),
       ));
     }
-    let shard_hashes = hashes
-      .chunks_exact(HASH_LEN)
-      .map(|c| c.try_into().unwrap_or([0; HASH_LEN]))
-      .collect();
+    let shard_hashes = hashes.as_chunks::<HASH_LEN>().0.to_vec();
     let mut layout = Self::new(
       content_id,
       original_len,
