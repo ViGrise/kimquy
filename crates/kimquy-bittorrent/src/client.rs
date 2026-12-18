@@ -1,0 +1,98 @@
+//! The node's BitTorrent client: one session, with one peer ID and one DHT
+//! node, that reads `btih` sources and seeds the node's whole files.
+
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use kimquy_sources::SourceError;
+use librqbit::limits::LimitsConfig;
+use librqbit::{ListenerOptions, Session, SessionOptions};
+use tokio::runtime::Handle;
+use tokio::sync::OnceCell;
+
+/// How the BitTorrent client reaches peers.
+#[derive(Debug, Clone)]
+pub struct BitTorrentOptions {
+  /// Where downloaded pieces are kept until their range is read.
+  pub folder: PathBuf,
+  /// Whether peers are found through the Mainline DHT.
+  pub dht: bool,
+  /// Peers to ask first for every torrent, besides those the DHT and the
+  /// trackers name.
+  pub peers: Vec<SocketAddr>,
+  /// The address the client accepts peers on; seeding needs one. `None`
+  /// makes only outgoing connections.
+  pub listen: Option<SocketAddr>,
+  /// Bytes per second the client uploads; 0 for no limit.
+  pub upload_rate: u64,
+  /// Bytes per second the client downloads; 0 for no limit.
+  pub download_rate: u64,
+}
+
+/// A BitTorrent client whose session starts on first use.
+pub struct BitTorrentClient {
+  pub(crate) options: BitTorrentOptions,
+  pub(crate) runtime: Handle,
+  session: OnceCell<Arc<Session>>,
+  /// Infohashes the client seeds, apart from torrents it reads from.
+  seeded: Mutex<HashSet<[u8; 20]>>,
+}
+
+pub(crate) fn unavailable(e: impl std::fmt::Display) -> SourceError {
+  SourceError::Unavailable(e.to_string())
+}
+
+fn rate(bytes_per_second: u64) -> Option<NonZeroU32> {
+  NonZeroU32::new(u32::try_from(bytes_per_second).unwrap_or(u32::MAX))
+}
+
+impl BitTorrentClient {
+  /// A client that starts its session on `runtime` when first used.
+  pub fn new(options: BitTorrentOptions, runtime: Handle) -> Self {
+    Self {
+      options,
+      runtime,
+      session: OnceCell::new(),
+      seeded: Mutex::default(),
+    }
+  }
+
+  pub(crate) fn seeded(&self) -> MutexGuard<'_, HashSet<[u8; 20]>> {
+    self.seeded.lock().unwrap_or_else(|p| p.into_inner())
+  }
+
+  pub(crate) async fn session(&self) -> Result<&Arc<Session>, SourceError> {
+    self
+      .session
+      .get_or_try_init(|| async {
+        std::fs::create_dir_all(&self.options.folder)?;
+        let options = SessionOptions {
+          dht: self.options.dht.then(Default::default),
+          persistence: None,
+          listen: self.options.listen.map(|listen_addr| ListenerOptions {
+            listen_addr,
+            enable_upnp_port_forwarding: false,
+            ..Default::default()
+          }),
+          ratelimits: LimitsConfig {
+            upload_bps: rate(self.options.upload_rate),
+            download_bps: rate(self.options.download_rate),
+          },
+          disable_local_service_discovery: true,
+          ..Default::default()
+        };
+        Session::new_with_opts(self.options.folder.clone(), options)
+          .await
+          .map_err(unavailable)
+      })
+      .await
+  }
+
+  /// The address the client accepts peers on, once its session runs.
+  pub fn listen_addr(&self) -> Option<SocketAddr> {
+    self.session.get().and_then(|s| s.listen_addr())
+  }
+}

@@ -1,9 +1,7 @@
-//! The BitTorrent source and its client options.
+//! The BitTorrent source: reading ranges of `btih` sources.
 
 use std::io::{self, Write};
-use std::net::SocketAddr;
 use std::ops::Range;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,12 +9,11 @@ use kimquy_sources::{Source, SourceError};
 
 use crate::identifier::{Identifier, identifier};
 use librqbit::api::TorrentIdOrHash;
-use librqbit::{
-  AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent, Session, SessionOptions,
-};
+use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent, Session};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio::runtime::Handle;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
+
+use crate::client::{BitTorrentClient, unavailable};
 
 /// How long finding peers and the torrent's metadata may take.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -24,67 +21,33 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long the swarm may go without delivering the next bytes of a range.
 const STALL: Duration = Duration::from_secs(120);
 
-/// How the BitTorrent client reaches peers.
-#[derive(Debug, Clone)]
-pub struct BitTorrentOptions {
-  /// Where downloaded pieces are kept until their range is read.
-  pub folder: PathBuf,
-  /// Whether peers are found through the Mainline DHT.
-  pub dht: bool,
-  /// Peers to ask first for every torrent, besides those the DHT and the
-  /// trackers name.
-  pub peers: Vec<SocketAddr>,
-}
-
 /// Reads files from BitTorrent swarms.
 pub struct BitTorrentSource {
-  options: BitTorrentOptions,
-  runtime: Handle,
-  session: OnceCell<Arc<Session>>,
+  client: Arc<BitTorrentClient>,
   /// One torrent is open at a time, so a read never removes a torrent
   /// another read is using.
   reading: Mutex<()>,
 }
 
-fn unavailable(e: impl std::fmt::Display) -> SourceError {
-  SourceError::Unavailable(e.to_string())
-}
-
 impl BitTorrentSource {
-  /// A source that starts its client on `runtime` when first used. Its
-  /// methods block, so they are called from blocking threads.
-  pub fn new(options: BitTorrentOptions, runtime: Handle) -> Self {
+  /// A source that reads through `client`. Its methods block, so they are
+  /// called from blocking threads.
+  pub fn new(client: Arc<BitTorrentClient>) -> Self {
     Self {
-      options,
-      runtime,
-      session: OnceCell::new(),
+      client,
       reading: Mutex::new(()),
     }
   }
 
   async fn session(&self) -> Result<&Arc<Session>, SourceError> {
-    self
-      .session
-      .get_or_try_init(|| async {
-        std::fs::create_dir_all(&self.options.folder)?;
-        let options = SessionOptions {
-          dht: self.options.dht.then(Default::default),
-          persistence: None,
-          listen: None,
-          disable_local_service_discovery: true,
-          ..Default::default()
-        };
-        Session::new_with_opts(self.options.folder.clone(), options)
-          .await
-          .map_err(unavailable)
-      })
-      .await
+    self.client.session().await
   }
 
   fn add_options(&self) -> AddTorrentOptions {
     AddTorrentOptions {
       overwrite: true,
-      initial_peers: (!self.options.peers.is_empty()).then(|| self.options.peers.clone()),
+      initial_peers: (!self.client.options.peers.is_empty())
+        .then(|| self.client.options.peers.clone()),
       ..Default::default()
     }
   }
@@ -156,6 +119,7 @@ impl BitTorrentSource {
           only_files: Some(vec![index]),
           output_folder: Some(
             self
+              .client
               .options
               .folder
               .join(&id.infohash)
@@ -172,7 +136,7 @@ impl BitTorrentSource {
     };
     let result = stream_range(&handle, index, range, out).await;
     let _ = session.delete(TorrentIdOrHash::Id(handle.id()), true).await;
-    let _ = std::fs::remove_dir_all(self.options.folder.join(&id.infohash));
+    let _ = std::fs::remove_dir_all(self.client.options.folder.join(&id.infohash));
     result
   }
 }
@@ -235,7 +199,7 @@ impl Source for BitTorrentSource {
 
   fn length(&self, identifier_text: &str) -> Result<u64, SourceError> {
     let id = identifier(identifier_text)?;
-    self.runtime.block_on(async {
+    self.client.runtime.block_on(async {
       let _one_at_a_time = self.reading.lock().await;
       let (_, _, len) = self.resolve(&id).await?;
       Ok(len)
@@ -252,6 +216,9 @@ impl Source for BitTorrentSource {
       return Ok(());
     }
     let id = identifier(identifier_text)?;
-    self.runtime.block_on(self.read_range(&id, range, out))
+    self
+      .client
+      .runtime
+      .block_on(self.read_range(&id, range, out))
   }
 }

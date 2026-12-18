@@ -1,17 +1,21 @@
-//! BitTorrent source for Kimquy.
+//! BitTorrent for Kimquy: a client that reads `btih` sources and seeds the
+//! node's whole files, and the torrent a publisher creates for each file.
 //!
-//! Implements the external source contract of `kimquy-sources` for `btih`
-//! identifiers with `librqbit`: an infohash in hexadecimal, followed by
-//! `/` and the file's path inside the torrent when the torrent holds more
-//! than one file. The client starts on first use, finds peers through the
-//! Mainline DHT and the torrent's trackers, downloads only the pieces of
-//! the requested range, and removes the torrent when the range is read, so
-//! a node never seeds what it did not choose. Every piece is checked
-//! against the torrent's SHA-1 hashes, and shared verification checks the
-//! bytes again against the layout record. Relay-fronted nodes never use it.
-//! See `docs/design.md`, section 6.
+//! Reading implements the external source contract of `kimquy-sources`:
+//! the client finds peers through the Mainline DHT and the torrent's
+//! trackers, downloads only the pieces of the requested range, and removes
+//! the torrent when the range is read. Every piece is checked against the
+//! torrent's SHA-1 hashes, and shared verification checks the bytes again
+//! against the layout record. Seeding serves only torrents the node names,
+//! read from files it keeps. Relay-fronted nodes use neither. See
+//! `docs/sources.md`.
 
+mod client;
 mod identifier;
+mod seed;
 mod source;
+mod torrent;
 
-pub use source::{BitTorrentOptions, BitTorrentSource};
+pub use client::{BitTorrentClient, BitTorrentOptions};
+pub use source::BitTorrentSource;
+pub use torrent::{PIECE_LEN, Torrent, torrent_of_file};

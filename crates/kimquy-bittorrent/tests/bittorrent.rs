@@ -1,5 +1,6 @@
-//! Shards rebuilt from a BitTorrent swarm of one local seeder, reached
-//! without the DHT, and an identifier for a path the torrent lacks refused.
+//! A file seeded from where it is and read as shards from a swarm of that
+//! one local seeder, reached without the DHT, and an identifier for a path
+//! the torrent lacks refused.
 
 use std::error::Error;
 use std::fs;
@@ -7,15 +8,14 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
 
-use kimquy_bittorrent::{BitTorrentOptions, BitTorrentSource};
+use kimquy_bittorrent::{
+  BitTorrentClient, BitTorrentOptions, BitTorrentSource, PIECE_LEN, torrent_of_file,
+};
 use kimquy_content::{CodecChoice, CompressionOptions};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_sources::{Source, group_shards};
 use librqbit::spawn_utils::BlockingSpawner;
-use librqbit::{
-  AddTorrent, AddTorrentOptions, CreateTorrentOptions, ListenerOptions, Session, SessionOptions,
-  create_torrent,
-};
+use librqbit::{CreateTorrentOptions, create_torrent};
 
 type TestResult = Result<(), Box<dyn Error>>;
 type Shards = Vec<Vec<u8>>;
@@ -49,7 +49,7 @@ fn encode(file: &Path, stored: &Path) -> Result<(LayoutRecord, Shards), Box<dyn 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn shards_from_a_swarm_match_the_layout() -> TestResult {
+async fn a_seeded_file_is_read_from_the_swarm_as_shards() -> TestResult {
   let seed = tempfile::tempdir()?;
   let work = tempfile::tempdir()?;
   let mut noise = vec![0; 5 * 1024 * 1024 + 77];
@@ -58,57 +58,48 @@ async fn shards_from_a_swarm_match_the_layout() -> TestResult {
   fs::write(&path, &noise)?;
   let (layout, expected) = encode(&path, &work.path().join("noise.stored"))?;
 
-  let torrent = create_torrent(
+  // The torrent a publisher creates is the one any BitTorrent tool makes
+  // from the same file, name and piece length.
+  let torrent = torrent_of_file(&path, "noise.bin")?;
+  let reference = create_torrent(
     &path,
     CreateTorrentOptions {
-      piece_length: Some(1 << 20),
+      name: Some("noise.bin"),
+      piece_length: Some(PIECE_LEN as u32),
       ..Default::default()
     },
     &BlockingSpawner::new(1),
   )
   .await
   .map_err(|e| e.to_string())?;
-  let infohash = torrent.info_hash().as_string();
-  let seeder = Session::new_with_opts(
-    seed.path().into(),
-    SessionOptions {
-      dht: None,
-      persistence: None,
-      listen: Some(ListenerOptions {
-        listen_addr: (Ipv4Addr::LOCALHOST, 0).into(),
-        ..Default::default()
-      }),
-      ..Default::default()
+  let infohash = torrent.btih();
+  assert_eq!(infohash, reference.info_hash().as_string());
+
+  let seeder = BitTorrentClient::new(
+    BitTorrentOptions {
+      folder: seed.path().join("client"),
+      dht: false,
+      peers: vec![],
+      listen: Some((Ipv4Addr::LOCALHOST, 0).into()),
+      upload_rate: 0,
+      download_rate: 0,
     },
-  )
-  .await
-  .map_err(|e| e.to_string())?;
-  seeder
-    .add_torrent(
-      AddTorrent::from_bytes(torrent.as_bytes().map_err(|e| e.to_string())?),
-      Some(AddTorrentOptions {
-        output_folder: Some(seed.path().to_string_lossy().into_owned()),
-        overwrite: true,
-        ..Default::default()
-      }),
-    )
-    .await
-    .map_err(|e| e.to_string())?
-    .into_handle()
-    .ok_or("no seeding handle")?
-    .wait_until_completed()
-    .await
-    .map_err(|e| e.to_string())?;
+    tokio::runtime::Handle::current(),
+  );
+  seeder.seed(&torrent, &path).await?;
   let peer = seeder.listen_addr().ok_or("the seeder does not listen")?;
 
-  let source = Arc::new(BitTorrentSource::new(
+  let source = Arc::new(BitTorrentSource::new(Arc::new(BitTorrentClient::new(
     BitTorrentOptions {
       folder: work.path().join("bittorrent"),
       dht: false,
       peers: vec![peer],
+      listen: None,
+      upload_rate: 0,
+      download_rate: 0,
     },
     tokio::runtime::Handle::current(),
-  ));
+  ))));
   let scratch = work.path().join("scratch");
   let folder = work.path().join("bittorrent");
   let (length, shards, missing) = tokio::task::spawn_blocking(move || {
@@ -126,6 +117,7 @@ async fn shards_from_a_swarm_match_the_layout() -> TestResult {
     fs::read_dir(&folder)?.next().is_none(),
     "downloaded pieces are removed after the read"
   );
-  seeder.stop().await;
+  seeder.stop_seeding(torrent.infohash).await?;
+  assert_eq!(fs::read(&path)?, noise, "seeding never changes the file");
   Ok(())
 }
