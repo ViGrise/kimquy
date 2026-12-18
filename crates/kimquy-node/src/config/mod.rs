@@ -1,0 +1,469 @@
+//! The node's configuration file: operator options with scopes.
+//!
+//! Every option is declared once in [`OPTIONS`] with the scopes it may be
+//! set in and its built-in default. An option set in a narrower scope wins;
+//! an option set nowhere takes its default. A name that is not declared, a
+//! value of the wrong type, an option in a scope it does not allow, or a
+//! combination that breaks a guarantee is refused when the file loads, so
+//! nothing is ignored or overridden silently (`docs/design.md`,
+//! "Configuration").
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::net::SocketAddr;
+
+use kimquy_catalog::{CatalogId, License};
+use kimquy_net::{AddressMode, NetConfig};
+use toml::{Table, Value as Toml};
+
+use crate::NodeError;
+
+mod options;
+mod parse;
+#[cfg(test)]
+mod tests;
+
+pub use options::{OPTIONS, OptionSpec};
+pub use parse::parse_size;
+
+use options::{PLUGIN, plugin_of, spec};
+use parse::{config_error, read_options};
+
+/// Where an option is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scope {
+  /// The whole node.
+  Global,
+  /// One catalog, in a `[catalog."<CatalogID>"]` table.
+  Catalog(CatalogId),
+}
+
+/// Where the value in effect came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+  /// The built-in default.
+  Default,
+  /// The global section.
+  Global,
+  /// The catalog's table.
+  Catalog,
+}
+
+/// An option value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+  /// Text, or one of a fixed set of words.
+  Text(String),
+  /// A list of text.
+  List(Vec<String>),
+  /// A whole number, or a size in bytes.
+  Number(u64),
+  /// On or off.
+  Flag(bool),
+  /// Unset, for an option whose default is to have no value.
+  None,
+}
+
+impl fmt::Display for Value {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Value::Text(t) => write!(f, "{t:?}"),
+      Value::List(items) => write!(f, "{items:?}"),
+      Value::Number(n) => write!(f, "{n}"),
+      Value::Flag(on) => write!(f, "{on}"),
+      Value::None => write!(f, "(none)"),
+    }
+  }
+}
+
+/// Why an external source is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourcePurpose {
+  /// For a reader of a file.
+  Reading,
+  /// To rebuild a group below its healing threshold.
+  Healing,
+}
+
+/// A source plugin from `sources.<plugin>.command`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugin {
+  /// Its name, such as `x-example`.
+  pub name: String,
+  /// Its program.
+  pub command: std::path::PathBuf,
+  /// Whether its program shows the node's address to a third party.
+  pub exposes_address: bool,
+}
+
+/// A pluggable transport from `network.transport`.
+#[derive(Debug, Clone)]
+pub struct Transport {
+  /// The transport, such as `obfs4`.
+  pub name: String,
+  /// Its program.
+  pub command: std::path::PathBuf,
+  /// The bridges it reaches relays through.
+  pub bridges: Vec<kimquy_wire::Bridge>,
+}
+
+/// Built-in sources that show the node's address.
+const EXPOSING_SOURCES: [&str; 3] = ["http", "iroh-blobs", "bittorrent"];
+
+/// The `licenses.allow` entry for every SPDX license and public domain.
+pub(super) const OPEN_LICENSES: &str = "open";
+
+/// A loaded configuration file.
+#[derive(Debug, Clone, Default)]
+pub struct NodeConfig {
+  global: BTreeMap<String, Value>,
+  catalogs: BTreeMap<CatalogId, BTreeMap<String, Value>>,
+}
+
+impl NodeConfig {
+  /// Reads and checks a configuration file's text.
+  pub fn parse(text: &str) -> Result<Self, NodeError> {
+    let table: Table = text.parse().map_err(|e| config_error(format!("{e}")))?;
+    let mut config = Self::default();
+    for (section, value) in table {
+      if section == "catalog" {
+        let Toml::Table(catalogs) = value else {
+          return Err(config_error(
+            "[catalog] holds one table per CatalogID".into(),
+          ));
+        };
+        for (id, options) in catalogs {
+          let catalog: CatalogId = id.parse()?;
+          let Toml::Table(options) = options else {
+            return Err(config_error(format!("catalog.\"{id}\" must be a table")));
+          };
+          let mut values = BTreeMap::new();
+          read_options(&mut values, "", options, true)?;
+          config.catalogs.insert(catalog, values);
+        }
+      } else {
+        let mut one = Table::new();
+        one.insert(section, value);
+        read_options(&mut config.global, "", one, false)?;
+      }
+    }
+    config.net_config([0; 32])?.validate()?;
+    config.check_plugins()?;
+    config.check_sources()?;
+    config.transport()?;
+    Ok(config)
+  }
+
+  /// The value in effect for `name` in `scope`, and where it came from.
+  pub fn get(&self, name: &str, scope: Scope) -> Result<(Value, Origin), NodeError> {
+    let spec = spec(name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
+    if let Scope::Catalog(id) = scope
+      && let Some(value) = self.catalogs.get(&id).and_then(|c| c.get(name))
+    {
+      return Ok((value.clone(), Origin::Catalog));
+    }
+    match self.global.get(name) {
+      Some(value) => Ok((value.clone(), Origin::Global)),
+      None => Ok(((spec.default)(), Origin::Default)),
+    }
+  }
+
+  fn number(&self, name: &str, scope: Scope) -> Result<u64, NodeError> {
+    match self.get(name, scope)?.0 {
+      Value::Number(n) => Ok(n),
+      other => Err(config_error(format!(
+        "{name} is {other}, expected a number"
+      ))),
+    }
+  }
+
+  fn list(&self, name: &str) -> Result<Vec<String>, NodeError> {
+    self.list_in(name, Scope::Global)
+  }
+
+  fn list_in(&self, name: &str, scope: Scope) -> Result<Vec<String>, NodeError> {
+    match self.get(name, scope)?.0 {
+      Value::List(items) => Ok(items),
+      other => Err(config_error(format!("{name} is {other}, expected a list"))),
+    }
+  }
+
+  /// `storage.quota` for `catalog`: bytes the node gives it; 0 keeps the
+  /// catalog searchable and readable without holding its content.
+  pub fn quota(&self, catalog: CatalogId) -> Result<u64, NodeError> {
+    self.number("storage.quota", Scope::Catalog(catalog))
+  }
+
+  /// Whether the on-off option `name` is on for `catalog`.
+  pub fn enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
+    match self.get(name, Scope::Catalog(catalog))?.0 {
+      Value::Flag(on) => Ok(on),
+      other => Err(config_error(format!(
+        "{name} is {other}, expected true or false"
+      ))),
+    }
+  }
+
+  /// The pluggable transport the node's relay connections go through, with
+  /// its program and bridges; `None` for direct connections. Refuses a
+  /// transport without bridges or program, on a node that is not
+  /// relay-only, or with a relay no bridge leads to.
+  pub fn transport(&self) -> Result<Option<Transport>, NodeError> {
+    let name = match self.get("network.transport", Scope::Global)?.0 {
+      Value::Text(name) if name != "direct" => name,
+      _ => return Ok(None),
+    };
+    let command = match self.get("network.transport_command", Scope::Global)?.0 {
+      Value::Text(path) => std::path::PathBuf::from(path),
+      _ => {
+        return Err(config_error(format!(
+          "network.transport = \"{name}\" needs network.transport_command, the transport's program"
+        )));
+      }
+    };
+    if !self.relay_only()? {
+      return Err(config_error(format!(
+        "network.transport = \"{name}\" needs network.address = \"relay-only\", so no direct path bypasses the transport"
+      )));
+    }
+    let bridges = self
+      .list("network.bridges")?
+      .iter()
+      .map(|line| line.parse::<kimquy_wire::Bridge>())
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| config_error(format!("network.bridges: {e}")))?;
+    if bridges.is_empty() {
+      return Err(config_error(format!(
+        "network.transport = \"{name}\" needs at least one entry in network.bridges"
+      )));
+    }
+    for relay in self.list("network.relays")? {
+      let bridged = kimquy_wire::bridge::relay_endpoint(&relay)
+        .is_ok_and(|(host, port)| bridges.iter().any(|b| b.leads_to(&host, port)));
+      if !bridged {
+        return Err(config_error(format!(
+          "network.relays: no bridge in network.bridges leads to {relay}"
+        )));
+      }
+    }
+    Ok(Some(Transport {
+      name,
+      command,
+      bridges,
+    }))
+  }
+
+  /// The IP data files from `ip_data.country_file` and `ip_data.network_file`, opened.
+  pub fn ip_data(&self) -> Result<crate::locate::IpData, NodeError> {
+    let path = |name: &str| -> Result<Option<std::path::PathBuf>, NodeError> {
+      Ok(match self.get(name, Scope::Global)?.0 {
+        Value::Text(path) => Some(path.into()),
+        _ => None,
+      })
+    };
+    crate::locate::IpData::open(
+      path("ip_data.country_file")?.as_deref(),
+      path("ip_data.network_file")?.as_deref(),
+    )
+  }
+
+  fn relay_only(&self) -> Result<bool, NodeError> {
+    Ok(matches!(self.get("network.address", Scope::Global)?.0, Value::Text(w) if w == "relay-only"))
+  }
+
+  /// The source plugins the operator named, with their programs.
+  pub fn plugins(&self) -> Result<Vec<Plugin>, NodeError> {
+    let mut plugins = Vec::new();
+    for (name, value) in &self.global {
+      let (Some(plugin), Value::Text(command)) = (plugin_of(name), value) else {
+        continue;
+      };
+      if name != &format!("sources.{plugin}.command") {
+        continue;
+      }
+      let exposes_address = match self
+        .get(&format!("sources.{plugin}.exposes_address"), Scope::Global)?
+        .0
+      {
+        Value::Flag(on) => on,
+        _ => true,
+      };
+      plugins.push(Plugin {
+        name: plugin.into(),
+        command: command.into(),
+        exposes_address,
+      });
+    }
+    Ok(plugins)
+  }
+
+  /// Refuses options of a plugin that has no program.
+  fn check_plugins(&self) -> Result<(), NodeError> {
+    let named = self.plugins()?;
+    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    for name in scopes.flat_map(|values| values.keys()) {
+      if let Some(plugin) = plugin_of(name)
+        && !named.iter().any(|p| p.name == plugin)
+      {
+        return Err(config_error(format!(
+          "{name} needs sources.{plugin}.command, the plugin's program"
+        )));
+      }
+    }
+    Ok(())
+  }
+
+  /// Refuses a source that shows the node's address when the node runs relay-only.
+  fn check_sources(&self) -> Result<(), NodeError> {
+    if !self.relay_only()? {
+      return Ok(());
+    }
+    let plugins = self.plugins()?;
+    let exposes = |source: &str| {
+      EXPOSING_SOURCES.contains(&source)
+        || plugins
+          .iter()
+          .any(|p| p.name == source && p.exposes_address)
+    };
+    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    for (name, value) in scopes.flatten() {
+      let source = name
+        .strip_prefix("sources.")
+        .and_then(|rest| rest.strip_suffix(".enabled"));
+      if let Some(source) = source
+        && value == &Value::Flag(true)
+        && exposes(source)
+      {
+        return Err(config_error(format!(
+          "{name} = true shows the node's address to third parties, which network.address = \"relay-only\" forbids"
+        )));
+      }
+    }
+    Ok(())
+  }
+
+  /// Whether the external source `name` may be used for `catalog`:
+  /// `sources.<name>.enabled`, or by default whether the node has a public
+  /// address.
+  pub fn source_enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
+    match self
+      .get(&format!("sources.{name}.enabled"), Scope::Catalog(catalog))?
+      .0
+    {
+      Value::Flag(on) => Ok(on),
+      _ => Ok(!self.relay_only()?),
+    }
+  }
+
+  /// Whether the external source `name` may be used for `catalog` and
+  /// `purpose`: it is enabled, and `sources.<name>.fetch_for_readers` or
+  /// `.fetch_for_healing` is on.
+  pub fn source_used(
+    &self,
+    name: &str,
+    catalog: CatalogId,
+    purpose: SourcePurpose,
+  ) -> Result<bool, NodeError> {
+    let flag = match purpose {
+      SourcePurpose::Reading => "fetch_for_readers",
+      SourcePurpose::Healing => "fetch_for_healing",
+    };
+    Ok(
+      self.source_enabled(name, catalog)?
+        && self.enabled(&format!("sources.{name}.{flag}"), catalog)?,
+    )
+  }
+
+  /// How long a reader of `catalog` waits for `bytes` from holders before
+  /// it reads them from sources: `sources.reader_wait` plus the time the
+  /// bytes take at `sources.reader_min_rate`. `None` with a rate of 0.
+  pub fn reader_patience(
+    &self,
+    catalog: CatalogId,
+    bytes: u64,
+  ) -> Result<Option<std::time::Duration>, NodeError> {
+    let scope = Scope::Catalog(catalog);
+    let rate = self.number("sources.reader_min_rate", scope)?;
+    if rate == 0 {
+      return Ok(None);
+    }
+    let wait = self.number("sources.reader_wait", scope)?;
+    Ok(Some(
+      std::time::Duration::from_secs(wait)
+        + std::time::Duration::from_secs_f64(bytes as f64 / rate as f64),
+    ))
+  }
+
+  /// `healing.bandwidth` for `catalog`: bytes per second its replication
+  /// may fetch, or 0 for no limit.
+  pub fn healing_bandwidth(&self, catalog: CatalogId) -> Result<u64, NodeError> {
+    self.number("healing.bandwidth", Scope::Catalog(catalog))
+  }
+
+  /// Whether the node replicates content of `catalog` under `license`
+  /// (`licenses.allow`).
+  pub fn allows(&self, catalog: CatalogId, license: &License) -> Result<bool, NodeError> {
+    let allowed = self.list_in("licenses.allow", Scope::Catalog(catalog))?;
+    Ok(allowed.iter().any(|entry| {
+      entry == license.id() || (entry == OPEN_LICENSES && license.auto_replicates_by_default())
+    }))
+  }
+
+  /// Catalogs the node subscribes to: each `[catalog."<CatalogID>"]` table.
+  pub fn subscriptions(&self) -> Vec<CatalogId> {
+    self.catalogs.keys().copied().collect()
+  }
+
+  /// Every option with the value in effect in `scope` and where it came from,
+  /// as `kimquy config show` prints them.
+  /// Options of a plugin are shown for each plugin the operator named.
+  pub fn show(&self, scope: Scope) -> Result<Vec<(String, Value, Origin)>, NodeError> {
+    let plugins = self.plugins()?;
+    let mut shown = Vec::new();
+    for option in OPTIONS
+      .iter()
+      .filter(|o| o.catalog || scope == Scope::Global)
+    {
+      let names = if option.name.contains(PLUGIN) {
+        plugins
+          .iter()
+          .map(|p| option.name.replace(PLUGIN, &p.name))
+          .collect()
+      } else {
+        vec![option.name.to_string()]
+      };
+      for name in names {
+        let (value, origin) = self.get(&name, scope)?;
+        shown.push((name, value, origin));
+      }
+    }
+    Ok(shown)
+  }
+
+  /// The network options for a node with `secret_key`.
+  pub fn net_config(&self, secret_key: [u8; 32]) -> Result<NetConfig, NodeError> {
+    let address = match self.get("network.address", Scope::Global)?.0 {
+      Value::Text(word) if word == "relay-only" => AddressMode::RelayOnly,
+      _ => AddressMode::Public,
+    };
+    let bind = match self.get("network.bind", Scope::Global)?.0 {
+      Value::Text(addr) => Some(
+        addr
+          .parse::<SocketAddr>()
+          .map_err(|e| config_error(format!("network.bind: {e}")))?,
+      ),
+      _ => None,
+    };
+    Ok(NetConfig {
+      secret_key,
+      address,
+      relays: self.list("network.relays")?,
+      bind,
+      pow_nonce: None,
+      dht_per_range: usize::try_from(self.number("network.dht_per_range", Scope::Global)?)
+        .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
+      seeds: self.list("network.seeds")?,
+      proxy: None,
+    })
+  }
+}

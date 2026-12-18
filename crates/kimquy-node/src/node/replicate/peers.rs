@@ -1,0 +1,97 @@
+//! Connections to holders and their claims, kept for the length of one round.
+
+use std::collections::{HashMap, HashSet};
+
+use kimquy_content::ContentId;
+use kimquy_erasure::ShardId;
+use kimquy_net::Peer;
+
+use super::PEER_TIMEOUT;
+use crate::node::Node;
+
+/// The `(group, index)` of the shards of a file a holder says it holds.
+type Claims = Vec<(u32, u16)>;
+
+/// Connections opened during one round; `None` for a holder that could not
+/// be reached in time.
+pub(in crate::node) struct Peers<'a> {
+  node: &'a Node,
+  open: HashMap<[u8; 32], Option<Peer>>,
+  held: HashMap<([u8; 32], ContentId), Option<Claims>>,
+  /// Holders whose location this round already looked up.
+  observed: HashSet<[u8; 32]>,
+}
+
+impl<'a> Peers<'a> {
+  pub(in crate::node) fn new(node: &'a Node) -> Self {
+    Self {
+      node,
+      open: HashMap::new(),
+      held: HashMap::new(),
+      observed: HashSet::new(),
+    }
+  }
+
+  pub(super) async fn get(&mut self, key: [u8; 32]) -> Option<&Peer> {
+    if !self.open.contains_key(&key) {
+      let peer = match iroh::PublicKey::from_bytes(&key) {
+        Ok(public_key) => tokio::time::timeout(PEER_TIMEOUT, self.node.network.connect(public_key))
+          .await
+          .ok()
+          .and_then(Result::ok),
+        Err(_) => None,
+      };
+      self.open.insert(key, peer);
+    }
+    self.open.get(&key).and_then(Option::as_ref)
+  }
+
+  /// Whether the holder `key` was reached this round, once it was tried.
+  pub(in crate::node) fn reached(&self, key: &[u8; 32]) -> Option<bool> {
+    self.open.get(key).map(Option::is_some)
+  }
+
+  /// The shards of `content` the holder `key` says it holds, or `None` when
+  /// it does not answer.
+  pub(in crate::node) async fn held(
+    &mut self,
+    key: [u8; 32],
+    content: ContentId,
+  ) -> Option<&[(u32, u16)]> {
+    if !self.held.contains_key(&(key, content)) {
+      let node = self.node;
+      let first = self.observed.insert(key);
+      let answer = match self.get(key).await {
+        Some(peer) => {
+          let answer = tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
+            .await
+            .ok()
+            .and_then(Result::ok);
+          // After an exchange, when a direct path has had time to open.
+          if first {
+            node.observe(key, peer).await;
+          }
+          answer
+        }
+        None => None,
+      };
+      self.held.insert((key, content), answer);
+    }
+    self.held.get(&(key, content)).and_then(Option::as_deref)
+  }
+
+  /// Shard `id` from the holder `key`, when it matches `hash`.
+  pub(in crate::node) async fn shard(
+    &mut self,
+    key: [u8; 32],
+    id: ShardId,
+    hash: &[u8; 32],
+  ) -> Option<Vec<u8>> {
+    let peer = self.get(key).await?;
+    let bytes = tokio::time::timeout(PEER_TIMEOUT, peer.shard(id))
+      .await
+      .ok()?
+      .ok()??;
+    (blake3::hash(&bytes).as_bytes() == hash).then_some(bytes)
+  }
+}

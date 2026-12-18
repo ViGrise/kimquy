@@ -1,0 +1,131 @@
+use super::*;
+
+const CATALOG: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+#[test]
+fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeError> {
+  let catalog: CatalogId = CATALOG.parse()?;
+  let relay_only =
+    "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
+  assert!(!NodeConfig::parse(relay_only)?.source_enabled("http", catalog)?);
+  assert!(NodeConfig::parse("")?.source_enabled("http", catalog)?);
+  let refused = NodeConfig::parse(&format!(
+    "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
+  ));
+  assert!(refused.is_err());
+  Ok(())
+}
+
+#[test]
+fn a_plugin_is_off_until_enabled_and_needs_a_program() -> Result<(), NodeError> {
+  let catalog: CatalogId = CATALOG.parse()?;
+  let command = "[sources.x-archive]\ncommand = \"/usr/local/bin/kimquy-source-archive\"\n";
+  let config = NodeConfig::parse(command)?;
+  assert_eq!(config.plugins()?.len(), 1);
+  assert!(!config.source_enabled("x-archive", catalog)?);
+  let enabled = format!("{command}\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n");
+  assert!(NodeConfig::parse(&enabled)?.source_enabled("x-archive", catalog)?);
+
+  let relay_only =
+    "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
+  assert!(NodeConfig::parse(&format!("{relay_only}{enabled}")).is_err());
+  let hidden = format!(
+    "{relay_only}{command}exposes_address = false\n\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"
+  );
+  assert!(NodeConfig::parse(&hidden)?.source_enabled("x-archive", catalog)?);
+
+  let refused = [
+    format!("[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"),
+    "[sources.archive]\ncommand = \"/bin/archive\"\n".to_string(),
+    format!("[catalog.\"{CATALOG}\"]\nsources.x-archive.command = \"/bin/archive\"\n"),
+  ];
+  for text in refused {
+    assert!(NodeConfig::parse(&text).is_err(), "accepted:\n{text}");
+  }
+  Ok(())
+}
+
+#[test]
+fn a_transport_needs_relay_only_a_program_and_a_bridge_for_every_relay() -> Result<(), NodeError> {
+  let config = |address: &str, relays: &str, bridges: &str, command: &str| {
+    NodeConfig::parse(&format!(
+      "[network]\naddress = \"{address}\"\nrelays = [{relays}]\ntransport = \"obfs4\"\nbridges = [{bridges}]\n{command}"
+    ))
+  };
+  let relay = "\"https://relay.example.org\"";
+  let bridge = "\"obfs4 192.0.2.3:443 https://relay.example.org cert=Ab iat-mode=0\"";
+  let program = "transport_command = \"/usr/bin/lyrebird\"\n";
+  let transport = config("relay-only", relay, bridge, program)?
+    .transport()?
+    .ok_or("no transport")
+    .map_err(|e| config_error(e.into()))?;
+  assert_eq!(transport.name, "obfs4");
+  assert_eq!(transport.bridges.len(), 1);
+  assert!(config("public", relay, bridge, program).is_err());
+  assert!(config("relay-only", relay, "", program).is_err());
+  assert!(config("relay-only", relay, bridge, "").is_err());
+  let other_relay = "\"https://relay.example.org\", \"https://other.example.org\"";
+  assert!(config("relay-only", other_relay, bridge, program).is_err());
+  assert!(NodeConfig::parse("")?.transport()?.is_none());
+  Ok(())
+}
+
+#[test]
+fn only_open_licenses_replicate_unless_the_operator_opts_in() -> Result<(), NodeError> {
+  let config = NodeConfig::parse(&format!(
+    "[catalog.\"{CATALOG}\"]\nlicenses.allow = [\"open\", \"LicenseRef-own-work\"]\n"
+  ))?;
+  let opted: CatalogId = CATALOG.parse()?;
+  let other = CatalogId([2; 32]);
+  let open = License::Spdx("CC-BY-4.0".into());
+  assert!(config.allows(other, &open)?);
+  assert!(!config.allows(other, &License::OwnWork)?);
+  assert!(!config.allows(other, &License::Unknown)?);
+  assert!(config.allows(opted, &License::OwnWork)?);
+  assert!(!config.allows(opted, &License::Unknown)?);
+  assert!(NodeConfig::parse("[audits]\nenabled = \"no\"\n").is_err());
+  Ok(())
+}
+
+#[test]
+fn the_narrowest_scope_that_sets_an_option_wins() -> Result<(), NodeError> {
+  let config = NodeConfig::parse(&format!(
+    "[network]\naddress = \"public\"\n\n[storage]\nquota = \"500 GiB\"\n\n[catalog.\"{CATALOG}\"]\nstorage.quota = \"200 GiB\"\n"
+  ))?;
+  let catalog: CatalogId = CATALOG.parse()?;
+  assert_eq!(config.quota(catalog)?, 200 << 30);
+  assert_eq!(
+    config.get("storage.quota", Scope::Global)?,
+    (Value::Number(500 << 30), Origin::Global)
+  );
+  assert_eq!(
+    config.get("network.dht_per_range", Scope::Global)?.1,
+    Origin::Default
+  );
+  assert_eq!(config.subscriptions(), vec![catalog]);
+  Ok(())
+}
+
+#[test]
+fn mistakes_are_refused_when_the_file_loads() {
+  let refused = [
+    "[network]\nadress = \"public\"\n".to_string(),
+    "[network]\naddress = \"hidden\"\n".to_string(),
+    "[storage]\nquota = \"lots\"\n".to_string(),
+    format!("[catalog.\"{CATALOG}\"]\nnetwork.address = \"relay-only\"\n"),
+    "[catalog.\"not-an-id\"]\nstorage.quota = 0\n".to_string(),
+    "[network]\naddress = \"relay-only\"\n".to_string(),
+    "[network]\nseeds = [\"kimquy1:broken\"]\n".to_string(),
+  ];
+  for text in refused {
+    assert!(NodeConfig::parse(&text).is_err(), "accepted:\n{text}");
+  }
+}
+
+#[test]
+fn sizes_read_both_unit_systems() {
+  assert_eq!(parse_size("500 GiB"), Some(500 << 30));
+  assert_eq!(parse_size("2TB"), Some(2_000_000_000_000));
+  assert_eq!(parse_size("1048576"), Some(1 << 20));
+  assert_eq!(parse_size("5 GiG"), None);
+}

@@ -1,0 +1,219 @@
+//! Replication on a node: holding the shards placement assigns it,
+//! rebuilding shards no holder has, handing over shards placement moved,
+//! and auditing the other holders (`docs/design.md`, section 5).
+
+mod audit;
+mod group;
+mod holders;
+mod peers;
+
+pub(in crate::node) use holders::Holders;
+pub(in crate::node) use peers::Peers;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kimquy_catalog::{CatalogId, MergedView, Record};
+use kimquy_erasure::{LayoutRecord, ShardId, shard_size};
+use kimquy_store::{Owner, StoreError};
+
+use crate::NodeError;
+use crate::node::pace::Pace;
+use crate::node::{Node, lock};
+use group::GroupRound;
+
+/// How long a holder may take to connect, send a shard or answer an audit.
+/// It allows for one relay hop.
+const PEER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What one replication round did for a catalog.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Replication {
+  /// Shards fetched from another holder.
+  pub fetched: usize,
+  /// Shards rebuilt from other shards of their group.
+  pub rebuilt: usize,
+  /// Shards dropped after the holder placement assigns them proved it has them.
+  pub handed_over: usize,
+  /// Files released because the catalog no longer lists them.
+  pub released: usize,
+  /// Assigned shards that could be neither fetched nor rebuilt.
+  pub missing: usize,
+  /// Assigned shards left out because the catalog's quota is used up.
+  pub over_quota: usize,
+  /// Assigned shards rebuilt from an external source, because too few
+  /// shards of their group were left on holders.
+  pub from_sources: usize,
+  /// Assigned shards left for later: the group has enough live shards, or
+  /// another holder rebuilds it.
+  pub waiting: usize,
+}
+
+/// What one audit round found for a catalog.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Audits {
+  /// Holders whose audit passed.
+  pub passed: usize,
+  /// Holders whose audit failed.
+  pub failed: usize,
+  /// Holders that lost standing in this round.
+  pub lost: usize,
+}
+
+fn store_error(e: StoreError) -> NodeError {
+  NodeError::Unavailable(e.to_string())
+}
+
+impl Node {
+  /// Bytes of shards the store keeps for `owner`.
+  fn used(&self, owner: Owner) -> Result<u64, NodeError> {
+    let mut used = 0;
+    for content in self.store.owned_by(owner).map_err(store_error)? {
+      if self
+        .store
+        .whole_file_path(content)
+        .map_err(store_error)?
+        .is_some()
+      {
+        continue;
+      }
+      let Some(layout) = self.store.layout(content).map_err(store_error)? else {
+        continue;
+      };
+      for id in self.store.shards_of(content).map_err(store_error)? {
+        let group_len = layout.group_len(id.group as usize).unwrap_or(0);
+        used += shard_size(group_len, layout.params()) as u64;
+      }
+    }
+    Ok(used)
+  }
+
+  /// The layout record of `record`'s file: from the store, the round's
+  /// cache, or a holder, checked against the record.
+  pub(super) async fn layout(
+    &self,
+    peers: &mut Peers<'_>,
+    holders: &Holders,
+    record: &Record,
+  ) -> Result<Option<Arc<LayoutRecord>>, NodeError> {
+    if let Some(layout) = self.store.layout(record.content_id).map_err(store_error)? {
+      return Ok(Some(layout));
+    }
+    if let Some(layout) = lock(&self.layouts).get(&record.layout_id) {
+      return Ok(Some(Arc::clone(layout)));
+    }
+    for &key in &holders.keys[1..] {
+      let Some(peer) = peers.get(key).await else {
+        continue;
+      };
+      let fetched = tokio::time::timeout(PEER_TIMEOUT, peer.object(&record.layout_id.0)).await;
+      let Ok(Ok(Some(bytes))) = fetched else {
+        continue;
+      };
+      let Ok(layout) = LayoutRecord::decode(&bytes) else {
+        continue;
+      };
+      if layout.content_id() == record.content_id && layout.id().ok() == Some(record.layout_id) {
+        let layout = Arc::new(layout);
+        lock(&self.layouts).insert(record.layout_id, Arc::clone(&layout));
+        return Ok(Some(layout));
+      }
+    }
+    Ok(None)
+  }
+
+  /// One replication round for `catalog` with `quota` bytes: releases files
+  /// the catalog no longer lists (design rule 4), then, for every file with
+  /// a license `licenses.allow` accepts (design rule 3), fetches or
+  /// rebuilds the shards placement assigns this node and hands over the
+  /// ones it assigns elsewhere.
+  async fn replicate(
+    &self,
+    catalog: CatalogId,
+    quota: u64,
+    view: &MergedView<Record>,
+    holders: &Holders,
+  ) -> Result<Replication, NodeError> {
+    let mut report = Replication::default();
+    let owner = Owner(catalog.0);
+    for content in self.store.owned_by(owner).map_err(store_error)? {
+      if view.get(&content.0).is_none() {
+        self.store.release(owner, content).map_err(store_error)?;
+        report.released += 1;
+      }
+    }
+    let mut peers = Peers::new(self);
+    let mut used = self.used(owner)?;
+    let mut pace = Pace::new(self.config.healing_bandwidth(catalog)?);
+    for (_, visible) in view.iter() {
+      let record = &visible.entry;
+      let content = record.content_id;
+      let whole = self
+        .store
+        .whole_file_path(content)
+        .map_err(store_error)?
+        .is_some();
+      if whole || !self.config.allows(catalog, &record.license)? {
+        continue;
+      }
+      let Some(layout) = self.layout(&mut peers, holders, record).await? else {
+        report.missing += 1;
+        continue;
+      };
+      let held: HashSet<ShardId> = self
+        .store
+        .shards_of(content)
+        .map_err(store_error)?
+        .into_iter()
+        .collect();
+      for group in 0..layout.group_count() {
+        let mut round = GroupRound {
+          node: self,
+          peers: &mut peers,
+          holders,
+          layout: &layout,
+          record,
+          group,
+          owner,
+          quota,
+          used: &mut used,
+          held: &held,
+          healing: self.config.enabled("healing.enabled", catalog)?,
+          pace: &mut pace,
+          report: &mut report,
+        };
+        round.run().await?;
+      }
+    }
+    Ok(report)
+  }
+
+  /// One round of replication and audits for `catalog` with `quota` bytes,
+  /// from one view of its holders. Replication runs when `replicate` is
+  /// set; audits reach every holder when `every` is set.
+  pub(crate) async fn maintain(
+    &self,
+    catalog: CatalogId,
+    quota: u64,
+    replicate: bool,
+    every: bool,
+  ) -> Result<(Replication, Audits), NodeError> {
+    let Some((verified, view)) = self.catalogs.view::<Record>(&catalog)? else {
+      return Ok(Default::default());
+    };
+    let params = &verified.header.defaults;
+    let holders = self.holders(catalog, quota, params).await;
+    let replication = if replicate {
+      self.replicate(catalog, quota, &view, &holders).await?
+    } else {
+      Replication::default()
+    };
+    let audits = if self.config.enabled("audits.enabled", catalog)? {
+      self.audit(catalog, params, &view, &holders, every).await?
+    } else {
+      Audits::default()
+    };
+    Ok((replication, audits))
+  }
+}

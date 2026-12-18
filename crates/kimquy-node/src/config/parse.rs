@@ -1,0 +1,101 @@
+//! Reading option values from the parsed TOML of a configuration file.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+
+use toml::{Table, Value as Toml};
+
+use super::Value;
+use super::options::{Kind, spec};
+use crate::NodeError;
+
+/// Reads the options of `table`, whose keys may be nested (`[storage] quota`
+/// or `storage.quota`), into `values`.
+pub(super) fn read_options(
+  values: &mut BTreeMap<String, Value>,
+  prefix: &str,
+  table: Table,
+  in_catalog: bool,
+) -> Result<(), NodeError> {
+  for (key, value) in table {
+    let name = if prefix.is_empty() {
+      key
+    } else {
+      format!("{prefix}.{key}")
+    };
+    if let Toml::Table(inner) = value {
+      read_options(values, &name, inner, in_catalog)?;
+      continue;
+    }
+    let spec = spec(&name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
+    if in_catalog && !spec.catalog {
+      return Err(config_error(format!(
+        "{name} is set for the whole node, not per catalog"
+      )));
+    }
+    let value = read_value(&name, spec.kind, value)?;
+    values.insert(name, value);
+  }
+  Ok(())
+}
+
+fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
+  let wrong = |expected: &str| config_error(format!("{name} must be {expected}"));
+  Ok(match (kind, value) {
+    (Kind::Word(words), Toml::String(word)) if words.contains(&word.as_str()) => Value::Text(word),
+    (Kind::Word(words), _) => return Err(wrong(&format!("one of {words:?}"))),
+    (Kind::SocketAddr, Toml::String(addr)) if addr.parse::<SocketAddr>().is_ok() => {
+      Value::Text(addr)
+    }
+    (Kind::SocketAddr, _) => return Err(wrong("an address and port, such as \"0.0.0.0:4433\"")),
+    (Kind::List, Toml::Array(items)) => Value::List(
+      items
+        .into_iter()
+        .map(|item| match item {
+          Toml::String(text) => Ok(text),
+          _ => Err(wrong("a list of text")),
+        })
+        .collect::<Result<_, _>>()?,
+    ),
+    (Kind::List, _) => return Err(wrong("a list of text")),
+    (Kind::Count, Toml::Integer(n)) if n >= 1 => Value::Number(n as u64),
+    (Kind::Count, _) => return Err(wrong("a whole number of at least 1")),
+    (Kind::Size, Toml::Integer(n)) if n >= 0 => Value::Number(n as u64),
+    (Kind::Size, Toml::String(text)) => {
+      Value::Number(parse_size(&text).ok_or_else(|| wrong("a size, such as \"500 GiB\""))?)
+    }
+    (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
+    (Kind::Seconds, Toml::Integer(n)) if n >= 0 => Value::Number(n as u64),
+    (Kind::Seconds, _) => return Err(wrong("a whole number of seconds")),
+    (Kind::Path, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
+    (Kind::Path, _) => return Err(wrong("a file path")),
+    (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
+    (Kind::Flag, _) => return Err(wrong("true or false")),
+  })
+}
+
+/// Reads a size such as `500 GiB`, `2 TB` or `1048576`.
+pub fn parse_size(text: &str) -> Option<u64> {
+  let text = text.trim();
+  let split = text
+    .find(|c: char| !c.is_ascii_digit())
+    .unwrap_or(text.len());
+  let number: u64 = text[..split].parse().ok()?;
+  let unit: u64 = match text[split..].trim() {
+    "" | "B" => 1,
+    "KB" => 1000,
+    "MB" => 1000_u64.pow(2),
+    "GB" => 1000_u64.pow(3),
+    "TB" => 1000_u64.pow(4),
+    "KiB" => 1 << 10,
+    "MiB" => 1 << 20,
+    "GiB" => 1 << 30,
+    "TiB" => 1 << 40,
+    _ => return None,
+  };
+  number.checked_mul(unit)
+}
+
+pub(super) fn config_error(message: String) -> NodeError {
+  NodeError::Config(message)
+}

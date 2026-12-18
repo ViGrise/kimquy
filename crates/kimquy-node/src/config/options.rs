@@ -1,0 +1,261 @@
+//! The table of declared options and the matching of option names.
+
+use super::{OPEN_LICENSES, Value};
+
+#[derive(Clone, Copy)]
+pub(super) enum Kind {
+  Word(&'static [&'static str]),
+  SocketAddr,
+  List,
+  Count,
+  Size,
+  Seconds,
+  Flag,
+  Path,
+}
+
+/// A declared option.
+pub struct OptionSpec {
+  /// Its name, as written in the file. `<plugin>` stands for the name of a
+  /// source plugin, which starts with `x-`.
+  pub name: &'static str,
+  pub(super) kind: Kind,
+  pub(super) catalog: bool,
+  pub(super) default: fn() -> Value,
+}
+
+/// Every operator option this node understands.
+pub const OPTIONS: &[OptionSpec] = &[
+  OptionSpec {
+    name: "network.address",
+    kind: Kind::Word(&["public", "relay-only"]),
+    catalog: false,
+    default: || Value::Text("public".into()),
+  },
+  OptionSpec {
+    name: "network.relays",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "network.seeds",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "network.bind",
+    kind: Kind::SocketAddr,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "network.transport",
+    kind: Kind::Word(&["direct", "obfs4", "snowflake"]),
+    catalog: false,
+    default: || Value::Text("direct".into()),
+  },
+  // Bridge lines: `<transport> <ip:port> <relay URL> [key=value ...]`.
+  OptionSpec {
+    name: "network.bridges",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  // The pluggable transport program, such as lyrebird for obfs4.
+  OptionSpec {
+    name: "network.transport_command",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  // IP data files in the MaxMind DB format, such as DB-IP's IP to Country
+  // Lite and IP to ASN Lite, to check where holders are.
+  OptionSpec {
+    name: "ip_data.country_file",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "ip_data.network_file",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "network.dht_per_range",
+    kind: Kind::Count,
+    catalog: false,
+    default: || Value::Number(kimquy_net::DEFAULT_DHT_PER_RANGE as u64),
+  },
+  // Nothing is stored for others unless the operator gives space.
+  OptionSpec {
+    name: "storage.quota",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+  // `open` stands for every SPDX license and public domain; `unknown` and
+  // `LicenseRef-own-work` replicate only when listed (design rule 3).
+  OptionSpec {
+    name: "licenses.allow",
+    kind: Kind::List,
+    catalog: true,
+    default: || Value::List(vec![OPEN_LICENSES.into()]),
+  },
+  OptionSpec {
+    name: "audits.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  // Built-in sources are on with a public address and off in relay-only
+  // mode, where they would show the node's address to third parties.
+  OptionSpec {
+    name: "sources.http.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.http.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.http.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.bittorrent.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.bittorrent.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.bittorrent.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  // A reader waits `reader_wait` seconds for a group from holders, plus the
+  // time the group takes at `reader_min_rate` bytes per second, then reads
+  // it from the file's sources. A rate of 0 waits for holders.
+  OptionSpec {
+    name: "sources.reader_wait",
+    kind: Kind::Seconds,
+    catalog: true,
+    default: || Value::Number(5),
+  },
+  OptionSpec {
+    name: "sources.reader_min_rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(256 << 10),
+  },
+  // Source plugins are programs the operator names; each is off until
+  // enabled, and is assumed to show the node's address until the operator
+  // states otherwise.
+  OptionSpec {
+    name: "sources.<plugin>.command",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.<plugin>.exposes_address",
+    kind: Kind::Flag,
+    catalog: false,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(false),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "healing.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  // Bytes per second each catalog's replication may fetch; 0 for no limit.
+  OptionSpec {
+    name: "healing.bandwidth",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+];
+
+/// The placeholder for a plugin's name in [`OptionSpec::name`].
+pub(super) const PLUGIN: &str = "<plugin>";
+
+pub(super) fn spec(name: &str) -> Option<&'static OptionSpec> {
+  OPTIONS.iter().find(|o| match o.name.split_once(PLUGIN) {
+    Some((prefix, suffix)) => name
+      .strip_prefix(prefix)
+      .and_then(|rest| rest.strip_suffix(suffix))
+      .is_some_and(is_plugin_name),
+    None => o.name == name,
+  })
+}
+
+/// Whether `name` names a source plugin: `x-` and lowercase letters, digits
+/// and hyphens.
+fn is_plugin_name(name: &str) -> bool {
+  name.strip_prefix("x-").is_some_and(|rest| {
+    !rest.is_empty()
+      && rest
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+  })
+}
+
+/// The plugin a `sources.<plugin>.<option>` name belongs to.
+pub(super) fn plugin_of(name: &str) -> Option<&str> {
+  let plugin = name.strip_prefix("sources.")?.split('.').next()?;
+  is_plugin_name(plugin).then_some(plugin)
+}
