@@ -5,7 +5,7 @@ Each node subscribes to the catalogs it chooses and holds shards of them within 
 ## Subscriptions
 
 - **Subscriptions:** a node follows a CatalogID (a university's catalog, an open data archive). New catalog versions bring new content lists. A subscription with a zero quota is metadata only: searchable and readable, with no shards held ([search](catalogs.md#search)).
-- **Storage policy:** per-catalog quota and priority. Groups with the fewest live shards are filled first.
+- **Storage policy:** each catalog has its own quota; the node takes no more shards of a catalog once its quota is used up, and reports them as over quota.
 
 ## Durability target
 

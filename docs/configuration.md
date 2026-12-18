@@ -44,7 +44,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `network.address` (`public`, `relay-only`) | global | `public` |
-| `network.relays`; `network.home_relay` *(not built yet)* | global | Kimquy seed list |
+| `network.relays` (the node's home relay is the one it reaches fastest) | global | Kimquy seed list |
 | `network.transport` (`direct`, `obfs4`, `snowflake`), `network.bridges`, `network.transport_command` (the transport program) | global | `direct` |
 | `network.seeds` (invite strings) | global | Kimquy seed list |
 | `network.bind` (local address and port for direct connections) | global | any |
@@ -61,7 +61,6 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `storage.quota` (0 for a metadata-only catalog; shards, and pinned and imported whole files, count against it) | global, catalog | 0 |
-| `storage.priority` *(not built yet)* | catalog | 0 |
 | `storage.pin` (`none`, `full`: keep every file whole under `store/files/`, within the quota) | global, catalog | `none` |
 | `storage.count_published` (whether the whole files of a catalog this node publishes count against its quota) | global, catalog | off: the quota holds shards and pins for the network |
 

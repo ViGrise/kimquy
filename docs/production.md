@@ -42,7 +42,7 @@ Commands that change catalogs reach a running node through its control channel: 
 
 ## Relay-only operation
 
-To keep a node's address private, set `network.address = "relay-only"` and choose the relays with `network.relays` and `network.home_relay`. [Relay-fronted storage nodes](network.md#relay-fronted-storage-nodes) describes what the node does and what the relay sees, and [validation](configuration.md#validation) describes how the configuration is checked.
+To keep a node's address private, set `network.address = "relay-only"` and choose the relays with `network.relays`; the node uses the one it reaches fastest as its home relay. [Relay-fronted storage nodes](network.md#relay-fronted-storage-nodes) describes what the node does and what the relay sees, and [validation](configuration.md#validation) describes how the configuration is checked.
 
 ## Pluggable transports and bridges
 
