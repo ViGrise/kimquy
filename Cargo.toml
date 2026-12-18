@@ -69,6 +69,8 @@ tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "l
 iroh-blobs = { version = "0.105.0", default-features = false }
 # The verified leaves of an iroh-blobs response.
 bao-tree = { version = "0.17.0", default-features = false }
+# BitTorrent v1 client: fetches byte ranges of files from swarms; rustls with ring.
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 # Reads DB-IP Lite country and ASN files (MaxMind DB format); no memory mapping.
 maxminddb = { version = "0.34.0", default-features = false }
 
