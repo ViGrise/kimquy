@@ -1,0 +1,23 @@
+[package]
+name = "kimquy-erasure"
+description = "Reed-Solomon shard encoding and reconstruction for Kimquy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kimquy-content.workspace = true
+blake3.workspace = true
+reed-solomon-simd.workspace = true
+ciborium.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

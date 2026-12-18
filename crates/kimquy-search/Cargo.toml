@@ -1,0 +1,15 @@
+[package]
+name = "kimquy-search"
+description = "Local full-text index over Kimquy catalogs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kimquy-catalog.workspace = true
+
+[lints]
+workspace = true

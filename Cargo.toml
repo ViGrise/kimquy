@@ -1,0 +1,79 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/kimquy-content",
+  "crates/kimquy-erasure",
+  "crates/kimquy-store",
+  "crates/kimquy-catalog",
+  "crates/kimquy-search",
+  "crates/kimquy-net",
+  "crates/kimquy-sources",
+  "crates/kimquy-bittorrent",
+  "crates/kimquy-wire",
+  "crates/kimquy-replicate",
+  "crates/kimquy-node",
+  "crates/kimquy-cli",
+]
+default-members = ["crates/kimquy-cli"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/ViGrise/kimquy"
+homepage = "https://github.com/ViGrise/kimquy"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+kimquy-content = { path = "crates/kimquy-content" }
+kimquy-erasure = { path = "crates/kimquy-erasure" }
+kimquy-store = { path = "crates/kimquy-store" }
+kimquy-catalog = { path = "crates/kimquy-catalog" }
+kimquy-search = { path = "crates/kimquy-search" }
+kimquy-net = { path = "crates/kimquy-net" }
+kimquy-sources = { path = "crates/kimquy-sources" }
+kimquy-bittorrent = { path = "crates/kimquy-bittorrent" }
+kimquy-wire = { path = "crates/kimquy-wire" }
+kimquy-replicate = { path = "crates/kimquy-replicate" }
+kimquy-node = { path = "crates/kimquy-node" }
+
+# External crates, pinned to the release current when first used.
+blake3 = { version = "1.8.9", features = ["std"] }
+reed-solomon-simd = "3.1.0"
+# Builds the bundled libzstd source; never links a system copy, so the encoder version is pinned.
+zstd = { version = "0.14.5", default-features = false }
+zeekstd = "0.6.3"
+redb = "5.0.1"
+ciborium = "0.2.2"
+thiserror = "2.0.21"
+tempfile = "3.27.0"
+serde_json = "1.0.157"
+
+# External crates are added here when first used, pinned to the latest
+# release at that time. Planned (see docs/design.md, "Crates"):
+#   blake3, bao, zstd, zeekstd -> kimquy-content (zstd builds bundled C libzstd)
+#   reed-solomon-simd      -> kimquy-erasure
+#   redb                   -> kimquy-store
+#   ed25519-dalek, ciborium, serde -> kimquy-catalog
+#   tantivy                -> kimquy-search
+#   iroh                   -> kimquy-net
+#   reqwest                -> kimquy-sources
+#   librqbit               -> kimquy-bittorrent
+#   snow, quinn, rustls    -> kimquy-wire (custom Wire only)
+#   tokio, tracing, thiserror, notify -> shared
+#   clap                   -> kimquy-cli
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

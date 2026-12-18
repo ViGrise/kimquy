@@ -1,0 +1,16 @@
+[package]
+name = "kimquy-replicate"
+description = "Replication policy, audits and self-healing for Kimquy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kimquy-catalog.workspace = true
+kimquy-erasure.workspace = true
+
+[lints]
+workspace = true

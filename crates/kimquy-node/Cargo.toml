@@ -1,0 +1,21 @@
+[package]
+name = "kimquy-node"
+description = "Kimquy node daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kimquy-content.workspace = true
+kimquy-erasure.workspace = true
+kimquy-store.workspace = true
+kimquy-catalog.workspace = true
+kimquy-search.workspace = true
+kimquy-net.workspace = true
+kimquy-replicate.workspace = true
+
+[lints]
+workspace = true

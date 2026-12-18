@@ -1,0 +1,13 @@
+/target
+**/*.rs.bk
+*.pdb
+
+# Local node data created during development
+/data
+/store
+*.redb
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

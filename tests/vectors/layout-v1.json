@@ -1,0 +1,39 @@
+[
+  {
+    "name": "noise-3-groups",
+    "input": {
+      "kind": "blake3-xof",
+      "seed": "kimquy layout vector 1",
+      "len": 20971525
+    },
+    "expected": {
+      "content_id": "3dad04af28f77c8410944736ea7d26f4fe866773817548a1360b7ae47854f867",
+      "stored_len": 20971525,
+      "layout_id": "a5e10d1044a7c47da582c2eefcc3a5df63990f92a17c353d2e604166b43c3f90",
+      "shards": {
+        "0/0": "38fca89fa23739cc39c43040fcdcdda790885de702d54eb8bad7e810ebff8caf",
+        "0/39": "cd827d155b8b3ff90b8c3ddc6626bd30c1b37a8e7d2a03ac925733a9a2e96052",
+        "2/0": "14dac61fd7b717f70417823bb15c663d810fa0be114b691ea6e2b6462ac8a47d",
+        "2/12": "1339c342fd9deeecfea93b2ccb3c7c308c992082c7d83c37e1fffd171ff661a5"
+      }
+    }
+  },
+  {
+    "name": "text-zstd",
+    "input": {
+      "kind": "repeat",
+      "text": "Kim Quy carries the steles of the Temple of Literature.\n",
+      "len": 3145728
+    },
+    "expected": {
+      "content_id": "0942c7c6e3b05f620317abf72390e6c9ffede06e3fe61bb6a88f9875f4974743",
+      "stored_len": 484,
+      "layout_id": "6ee32f528d3f05efc7d749dd0a20762b2ecdb7b49b652c1059d968edce74b5c8",
+      "shards": {
+        "0/0": "24707e703f4615f643920acd94abdea35a3486a753374f691083fd6246d45bc2",
+        "0/10": "edfa40245f0bb781a724cf2ee84c17241265470a8adbb0a7f8610f7a54840430",
+        "0/39": "b283859e6f8c64d95dbec1c80b5acfcd3c3424c0b7fa3f6263ed2cf87e297e07"
+      }
+    }
+  }
+]

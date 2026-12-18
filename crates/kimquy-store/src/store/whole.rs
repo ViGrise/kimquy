@@ -1,0 +1,220 @@
+//! Whole files: ordinary files under `files/` that also serve their shards.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use kimquy_content::{
+  Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, group_ranges,
+  prepare_stored_stream, read_stored_range,
+};
+use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId};
+use redb::{ReadableDatabase, ReadableTable};
+
+use super::{BLOBS, Owner};
+use super::{
+  FRAMES, OWNERS, SHARDS, Store, StoreError, WHOLE, WholeEntry, content_range, decrement,
+  remove_if_present,
+};
+
+impl Store {
+  /// Keeps a whole copy of a file at `files/<path>` on behalf of `owner`,
+  /// copied from `source`, and drops the shards of it the store held: the
+  /// whole file serves them from then on. The store must hold the file's
+  /// layout, and `source` must hash to its ContentID.
+  pub fn pin_whole_file(
+    &self,
+    owner: Owner,
+    content: ContentId,
+    source: &Path,
+    path: &Path,
+  ) -> Result<PathBuf, StoreError> {
+    let relative = safe_relative(path)?;
+    let layout = self.layout(content)?.ok_or(StoreError::NoLayout(content))?;
+    let dest = self.root.join("files").join(&relative);
+    if let Some(dir) = dest.parent() {
+      fs::create_dir_all(dir)?;
+    }
+    let tmp = dest.with_extension("kimquy-tmp");
+    if copy_hashing(source, &tmp)? != content {
+      remove_if_present(&tmp)?;
+      return Err(StoreError::WholeFileMismatch(content));
+    }
+    let frames = match frame_table(&tmp, &layout) {
+      Ok(frames) => frames,
+      Err(e) => {
+        remove_if_present(&tmp)?;
+        return Err(e);
+      }
+    };
+    fs::rename(&tmp, &dest)?;
+    self.record_whole(owner, content, &relative, &dest, frames.as_ref())?;
+    Ok(dest)
+  }
+
+  /// Indexes a whole file already in place and drops the shards it replaces.
+  pub(super) fn record_whole(
+    &self,
+    owner: Owner,
+    content: ContentId,
+    relative: &Path,
+    dest: &Path,
+    frames: Option<&FrameTable>,
+  ) -> Result<(), StoreError> {
+    let (size, mtime) = stamp(dest)?;
+    let relative = relative
+      .to_str()
+      .ok_or_else(|| StoreError::UnsafePath(relative.display().to_string()))?;
+    let txn = self.db.begin_write()?;
+    let mut released = Vec::new();
+    {
+      txn
+        .open_table(WHOLE)?
+        .insert(content.0, (relative, size, mtime))?;
+      if let Some(frames) = frames {
+        txn
+          .open_table(FRAMES)?
+          .insert(content.0, frames.to_bytes().as_slice())?;
+      }
+      txn.open_table(OWNERS)?.insert((content.0, owner.0), ())?;
+      let mut shards = txn.open_table(SHARDS)?;
+      let mut blobs = txn.open_table(BLOBS)?;
+      let hashes: Vec<_> = shards
+        .extract_if(content_range(content), |_, _| true)?
+        .map(|e| e.map(|(_, v)| v.value()))
+        .collect::<Result<_, _>>()?;
+      for hash in hashes {
+        released.extend(decrement(&txn, &mut blobs, hash)?);
+      }
+    }
+    txn.commit()?;
+    for hash in released {
+      self.remove_blob_file(Some(hash))?;
+    }
+    self.write_owners(content)
+  }
+
+  /// The path of a file's whole copy, if the store keeps one.
+  pub fn whole_file_path(&self, content: ContentId) -> Result<Option<PathBuf>, StoreError> {
+    Ok(self.whole_entry(content)?.map(|e| e.path))
+  }
+
+  /// Computes shard `id` from a whole file. A file whose size or modification
+  /// time changed, or whose bytes no longer give the layout's shard, is corrupt.
+  pub(super) fn shard_from_whole(
+    &self,
+    id: ShardId,
+    entry: &WholeEntry,
+  ) -> Result<Vec<u8>, StoreError> {
+    let corrupt = || StoreError::Corrupt(id);
+    if stamp(&entry.path).ok() != Some((entry.size, entry.mtime)) {
+      return Err(corrupt());
+    }
+    let layout = self
+      .layout(id.content_id)?
+      .ok_or(StoreError::NoLayout(id.content_id))?;
+    let expected = *layout
+      .shard_hash(id.group as usize, usize::from(id.index))
+      .ok_or_else(corrupt)?;
+    let range = group_ranges(layout.stored_len(), layout.params().data())
+      .nth(id.group as usize)
+      .ok_or_else(corrupt)?;
+    let frames = self.frames(id.content_id)?;
+    let group = read_stored_range(&entry.path, layout.codec(), frames.as_ref(), range)?;
+    let mut shard = None;
+    GroupEncoder::new(layout.params()).encode(&group, |index, bytes| {
+      if index == usize::from(id.index) {
+        shard = Some(bytes.to_vec());
+      }
+      Ok(())
+    })?;
+    let shard = shard.ok_or_else(corrupt)?;
+    if blake3::hash(&shard).as_bytes() != &expected {
+      return Err(corrupt());
+    }
+    Ok(shard)
+  }
+
+  fn frames(&self, content: ContentId) -> Result<Option<FrameTable>, StoreError> {
+    let txn = self.db.begin_read()?;
+    let table = txn.open_table(FRAMES)?;
+    Ok(
+      table
+        .get(content.0)?
+        .and_then(|v| FrameTable::from_bytes(v.value())),
+    )
+  }
+}
+
+/// Builds the frame table of a whole file's compressed stored stream by
+/// compressing it again, and checks that the result is the stream its layout
+/// describes. Returns `None` for a file stored without compression.
+pub(super) fn frame_table(
+  original: &Path,
+  layout: &LayoutRecord,
+) -> Result<Option<FrameTable>, StoreError> {
+  let Codec::ZstdSeekable { level, .. } = layout.codec() else {
+    return Ok(None);
+  };
+  let compressed = original.with_extension("kimquy-frames");
+  let options = CompressionOptions {
+    choice: CodecChoice::Zstd,
+    level: *level,
+    ..Default::default()
+  };
+  let result = prepare_stored_stream(original, &compressed, &options)
+    .map_err(StoreError::from)
+    .and_then(|stream| {
+      if stream.len != layout.stored_len() || stream.codec != *layout.codec() {
+        return Err(StoreError::WholeFileMismatch(layout.content_id()));
+      }
+      Ok(FrameTable::from_stored_stream(&compressed)?)
+    });
+  remove_if_present(&compressed)?;
+  result.map(Some)
+}
+
+/// Accepts only a relative path made of ordinary names, so a catalog record
+/// cannot place a file outside the `files` folder.
+pub(super) fn safe_relative(path: &Path) -> Result<PathBuf, StoreError> {
+  let unsafe_path = || StoreError::UnsafePath(path.display().to_string());
+  let mut clean = PathBuf::new();
+  for component in path.components() {
+    match component {
+      Component::Normal(name) => clean.push(name),
+      _ => return Err(unsafe_path()),
+    }
+  }
+  if clean.as_os_str().is_empty() {
+    return Err(unsafe_path());
+  }
+  Ok(clean)
+}
+
+/// Size and modification time in nanoseconds of a file.
+pub(super) fn stamp(path: &Path) -> io::Result<(u64, u64)> {
+  let meta = fs::metadata(path)?;
+  let mtime = meta
+    .modified()?
+    .duration_since(UNIX_EPOCH)
+    .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+  Ok((meta.len(), mtime))
+}
+
+fn copy_hashing(source: &Path, dest: &Path) -> Result<ContentId, StoreError> {
+  let mut input = File::open(source)?;
+  let mut output = io::BufWriter::new(File::create(dest)?);
+  let mut hasher = blake3::Hasher::new();
+  let mut buf = vec![0u8; 1 << 20];
+  loop {
+    let n = input.read(&mut buf)?;
+    if n == 0 {
+      break;
+    }
+    hasher.update(&buf[..n]);
+    output.write_all(&buf[..n])?;
+  }
+  output.flush()?;
+  Ok(ContentId(*hasher.finalize().as_bytes()))
+}

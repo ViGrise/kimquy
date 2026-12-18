@@ -1,0 +1,16 @@
+[package]
+name = "kimquy-bittorrent"
+description = "BitTorrent seeding and fetching of subscribed content for Kimquy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kimquy-content.workspace = true
+kimquy-sources.workspace = true
+
+[lints]
+workspace = true
