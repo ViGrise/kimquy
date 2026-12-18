@@ -32,15 +32,15 @@ Sources are used only for content listed in the catalogs the node subscribes to,
 
 ## Configuration
 
-Each source has its own options ([configuration](configuration.md#sources)): enabled, fetch for readers, fetch for healing, rate limit and order, set globally and overridable per catalog and per file.
+Each source has its own options ([configuration](configuration.md#sources)): enabled, fetch for readers and fetch for healing, set globally and overridable per catalog. A rate limit and an order per source, and the file scope, are designed and not built yet.
 
-Relay-only mode rejects any source that shows the node's address, unless its traffic goes through the configured pluggable transport ([relay-fronted storage nodes](network.md#relay-fronted-storage-nodes)).
+Relay-only mode rejects any source that shows the node's address ([relay-fronted storage nodes](network.md#relay-fronted-storage-nodes)). Sources whose traffic goes through the configured pluggable transport, which relay-only mode would accept, are designed and not built yet.
 
 ## Built-in sources
 
 | Source | Scheme | Ranges | Notes |
 | --- | --- | --- | --- |
-| BitTorrent | `btih` | yes | Also seeds; see below |
+| BitTorrent | `btih` | yes | Seeding is designed; see below |
 | HTTP(S) | `http` | yes, with Range requests | Original archives and mirrors such as Internet Archive, Project Gutenberg, Zenodo and Wikimedia Commons; BitTorrent web seeds |
 | iroh-blobs | `iroh-blobs` | yes, with `bao` | The identifier is a blob ticket, which names a provider and the hash; the hash is the ContentID, and every range arrives with its `bao` proof. The node connects through its own Iroh endpoint, which shows its address to the provider |
 | Offline import | none needed | not applicable | `kimquy import <dir>` reads a folder or drive without following links, hashes the files whose size matches a listed file, and keeps as whole files those that a catalog the node holds with a quota lists under a license it accepts. A layout record the node lacks is computed from the catalog's parameters and kept only when it matches the record's LayoutID, so import needs no network |
@@ -65,7 +65,7 @@ enabled = true
 
 ## BitTorrent
 
-Kimquy nodes can be BitTorrent peers for the content they hold, which also puts Kimquy content in front of every BitTorrent client. Seeding is its own option ([configuration](configuration.md#bittorrent)) and follows the same defaults as fetching.
+Kimquy nodes can be BitTorrent peers for the content they hold, which also puts Kimquy content in front of every BitTorrent client. Seeding is its own option ([configuration](configuration.md#bittorrent)) and follows the same defaults as fetching. The node reads `btih` sources; torrent creation at publish, seeding and rate limits are designed and not built yet.
 
 - **Torrent identifiers:** a catalog record may carry a `btih` source: the infohash in hexadecimal, followed by `/` and the file's path inside the torrent when the torrent holds more than one file; the file's offset follows from the torrent's metadata. The publisher's node creates a single-file torrent when it publishes a file, with 1 MiB pieces and the ContentID in hexadecimal as the name, so anyone with the file computes the same infohash. A record may also point at a torrent that already exists, for example one an archive publishes. The infohash is signed with the record, so the piece hashes in the torrent's info dictionary are trusted as far as the publisher is.
 - **Scope:** the BitTorrent client of a node handles only infohashes listed in the catalogs the node subscribes to, and only for content its license rules let it hold. It never downloads or seeds any other torrent. It uses the Mainline DHT and the trackers in the torrent to find peers. The client starts on the first `btih` read; as a source it fetches the torrent's metadata, downloads only the pieces of the requested range, and removes the torrent and its pieces once the range is read. Tombstones and the local blocklist stop seeding at once. The operator sets upload and download rate limits.
