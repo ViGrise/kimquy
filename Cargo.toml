@@ -59,6 +59,7 @@ tokio = "1.54.2"
 n0-future = "0.3.2"
 data-encoding = "2.11.1"
 toml = "1.2.3"
+clap = { version = "4.6.10", features = ["derive"] }
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 
 # External crates are added here when first used, pinned to the latest

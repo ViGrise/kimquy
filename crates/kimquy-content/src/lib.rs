@@ -66,6 +66,28 @@ impl fmt::Debug for ContentId {
   }
 }
 
+/// Reads a 32-byte hash written as 64 hexadecimal digits.
+pub fn read_hex(text: &str) -> Option<[u8; HASH_LEN]> {
+  if text.len() != 2 * HASH_LEN || !text.is_ascii() {
+    return None;
+  }
+  let mut bytes = [0; HASH_LEN];
+  for (i, byte) in bytes.iter_mut().enumerate() {
+    *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
+  }
+  Some(bytes)
+}
+
+impl std::str::FromStr for ContentId {
+  type Err = String;
+
+  fn from_str(text: &str) -> Result<Self, String> {
+    read_hex(text)
+      .map(Self)
+      .ok_or_else(|| format!("{text:?} is not a ContentID"))
+  }
+}
+
 /// Writes `bytes` as lowercase hexadecimal.
 pub fn write_hex(f: &mut impl fmt::Write, bytes: &[u8]) -> fmt::Result {
   for b in bytes {

@@ -52,9 +52,30 @@ scripts/build.sh
 cargo run -p kimquy-cli -- --help
 ```
 
+Publish a file and run a node (the store defaults to `~/Kimquy/store`, the configuration to `~/Kimquy/kimquy.toml`):
+
+```bash
+kimquy catalog create --name "My library" --contact takedown@example.org --recovery-key-out /media/usb/recovery.key
+kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attribution "Jane Doe"
+kimquy run
+```
+
+`kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change the store run while the node is stopped.
+
 ## Configuration
 
-Options are set globally, per catalog or per file. Publisher parameters, such as coding and healing thresholds, are signed into catalogs. See [configuration](docs/design.md#configuration) in the design.
+Options are set globally, per catalog or per file. Publisher parameters, such as coding and healing thresholds, are signed into catalogs. Each `[catalog."<id>"]` table subscribes the node to that catalog. `kimquy config show` prints the value in effect for each option and the scope that set it. See [configuration](docs/design.md#configuration) in the design.
+
+```toml
+[network]
+seeds = ["kimquy1:..."]
+
+[storage]
+quota = "500 GiB"
+
+[catalog."<catalog-id>"]
+storage.quota = 0   # searchable and readable, nothing held
+```
 
 ## Documentation
 
@@ -66,7 +87,7 @@ Options are set globally, per catalog or per file. Publisher parameters, such as
 
 ## Project status
 
-Kimquy is in design and early development. Content addressing, compression, erasure coding and the local shard store work and are tested; catalogs, search, networking and replication are designed but not built. See the [roadmap](docs/design.md#roadmap).
+Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync and publishing work and are tested on local networks; replication, audits and censorship-resistant transports are designed but not built. See the [roadmap](docs/design.md#roadmap).
 
 ## Contributing
 

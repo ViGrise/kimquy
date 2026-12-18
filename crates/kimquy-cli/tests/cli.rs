@@ -1,0 +1,151 @@
+//! The `kimquy` command, run as a user would.
+
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+fn kimquy(store: &Path, config: &Path, args: &[&str]) -> Result<Output, Box<dyn Error>> {
+  let output = Command::new(env!("CARGO_BIN_EXE_kimquy"))
+    .arg("--store")
+    .arg(store)
+    .arg("--config")
+    .arg(config)
+    .args(args)
+    .output()?;
+  Ok(output)
+}
+
+fn stdout(output: &Output) -> Result<String, Box<dyn Error>> {
+  if !output.status.success() {
+    return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+  }
+  Ok(String::from_utf8(output.stdout.clone())?)
+}
+
+#[test]
+fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let store = home.path().join("store");
+  let config = home.path().join("kimquy.toml");
+  let recovery = home.path().join("offline").join("recovery.key");
+
+  let created = stdout(&kimquy(
+    &store,
+    &config,
+    &[
+      "catalog",
+      "create",
+      "--name",
+      "Ca dao",
+      "--contact",
+      "takedown@example.org",
+      "--recovery-key-out",
+      recovery.to_str().ok_or("path")?,
+    ],
+  )?)?;
+  let catalog = created.trim().to_string();
+  assert_eq!(catalog.len(), 64);
+  assert!(recovery.exists() && !recovery.starts_with(&store));
+
+  let poem = home.path().join("ca-dao.txt");
+  fs::write(&poem, "Công cha như núi Thái Sơn\n".repeat(1000))?;
+  let refused = kimquy(
+    &store,
+    &config,
+    &[
+      "publish",
+      poem.to_str().ok_or("path")?,
+      "--catalog",
+      &catalog,
+      "--license",
+      "public-domain",
+    ],
+  )?;
+  assert!(
+    !refused.status.success(),
+    "public domain without a basis is refused"
+  );
+
+  let published = stdout(&kimquy(
+    &store,
+    &config,
+    &[
+      "publish",
+      poem.to_str().ok_or("path")?,
+      "--catalog",
+      &catalog,
+      "--license",
+      "public-domain",
+      "--basis",
+      "folk poetry, no known author",
+      "--jurisdiction",
+      "*",
+      "--title",
+      "Ca dao",
+    ],
+  )?)?;
+  let content_id = published.trim().to_string();
+
+  let files = stdout(&kimquy(&store, &config, &["catalog", "files", &catalog])?)?;
+  assert!(
+    files.contains(&content_id) && files.contains("ca-dao.txt") && files.contains("public-domain"),
+    "{files}"
+  );
+  let list = stdout(&kimquy(&store, &config, &["catalog", "list"])?)?;
+  assert!(
+    list.contains("Ca dao") && list.contains("1 files"),
+    "{list}"
+  );
+
+  stdout(&kimquy(
+    &store,
+    &config,
+    &[
+      "unpublish",
+      &content_id,
+      "--catalog",
+      &catalog,
+      "--reason",
+      "error",
+    ],
+  )?)?;
+  let files = stdout(&kimquy(&store, &config, &["catalog", "files", &catalog])?)?;
+  assert!(files.trim().is_empty(), "{files}");
+  Ok(())
+}
+
+#[test]
+fn config_show_names_the_scope_of_each_value() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let config = home.path().join("kimquy.toml");
+  let catalog = "22".repeat(32);
+  fs::write(
+    &config,
+    format!("[storage]\nquota = \"10 GiB\"\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n"),
+  )?;
+
+  let global = stdout(&kimquy(home.path(), &config, &["config", "show"])?)?;
+  assert!(
+    global.contains("storage.quota = 10737418240  (global)"),
+    "{global}"
+  );
+  assert!(
+    global.contains("network.address = \"public\"  (default)"),
+    "{global}"
+  );
+  let scoped = stdout(&kimquy(
+    home.path(),
+    &config,
+    &["config", "show", "--catalog", &catalog],
+  )?)?;
+  assert!(scoped.contains("storage.quota = 0  (catalog)"), "{scoped}");
+
+  fs::write(&config, "[network]\naddress = \"relay-only\"\n")?;
+  let refused = kimquy(home.path(), &config, &["config", "show"])?;
+  assert!(!refused.status.success());
+  assert!(String::from_utf8_lossy(&refused.stderr).contains("network.relays"));
+  Ok(())
+}

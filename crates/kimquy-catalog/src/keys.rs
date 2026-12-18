@@ -5,7 +5,7 @@ use std::fmt;
 use ciborium::Value;
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
 use kimquy_content::cbor::canonical_bytes;
-use kimquy_content::{HASH_LEN, write_hex};
+use kimquy_content::{HASH_LEN, read_hex, write_hex};
 
 use crate::CatalogError;
 
@@ -25,15 +25,9 @@ impl std::str::FromStr for CatalogId {
 
   /// Reads a CatalogID written as 64 hexadecimal digits.
   fn from_str(text: &str) -> Result<Self, CatalogError> {
-    let bad = || CatalogError::Invalid(format!("{text:?} is not a CatalogID"));
-    if text.len() != 2 * HASH_LEN || !text.is_ascii() {
-      return Err(bad());
-    }
-    let mut id = [0; HASH_LEN];
-    for (i, byte) in id.iter_mut().enumerate() {
-      *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| bad())?;
-    }
-    Ok(Self(id))
+    read_hex(text)
+      .map(Self)
+      .ok_or_else(|| CatalogError::Invalid(format!("{text:?} is not a CatalogID")))
   }
 }
 
