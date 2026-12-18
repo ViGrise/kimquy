@@ -203,6 +203,45 @@ pub const OPTIONS: &[OptionSpec] = &[
   // A reader waits `reader_wait` seconds for a group from holders, plus the
   // time the group takes at `reader_min_rate` bytes per second, then reads
   // it from the file's sources. A rate of 0 waits for holders.
+  // Bytes per second each source may deliver; 0 for no limit.
+  OptionSpec {
+    name: "sources.http.rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "sources.bittorrent.rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
+  // The order sources are tried in after the catalog's holders; sources it
+  // leaves out come after, in the order the record lists them.
+  OptionSpec {
+    name: "sources.order",
+    kind: Kind::List,
+    catalog: true,
+    default: || {
+      Value::List(vec![
+        "iroh-blobs".into(),
+        "bittorrent".into(),
+        "http".into(),
+      ])
+    },
+  },
   OptionSpec {
     name: "sources.reader_wait",
     kind: Kind::Seconds,

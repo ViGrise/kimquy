@@ -32,7 +32,7 @@ Sources are used only for content listed in the catalogs the node subscribes to,
 
 ## Configuration
 
-Each source has its own options ([configuration](configuration.md#sources)): enabled, fetch for readers and fetch for healing, set globally and overridable per catalog. A rate limit and an order per source, and the file scope, are designed and not built yet.
+Each source has its own options ([configuration](configuration.md#sources)): enabled, fetch for readers, fetch for healing and a rate limit, set globally and overridable per catalog, and `sources.order` sets the order sources are tried in after Kimquy holders. The file scope is designed and not built yet.
 
 Relay-only mode rejects any source that shows the node's address ([relay-fronted storage nodes](network.md#relay-fronted-storage-nodes)). Sources whose traffic goes through the configured pluggable transport, which relay-only mode would accept, are designed and not built yet.
 

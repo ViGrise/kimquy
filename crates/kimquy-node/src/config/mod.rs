@@ -158,6 +158,7 @@ impl NodeConfig {
     config.blocklist_local()?;
     config.blocklist_feeds()?;
     config.check_sources()?;
+    config.check_source_order()?;
     config.transport()?;
     Ok(config)
   }
@@ -378,6 +379,25 @@ impl NodeConfig {
   }
 
   /// Refuses a source that shows the node's address when the node runs relay-only.
+  /// Refuses a `sources.order` that names a source the node does not have.
+  fn check_source_order(&self) -> Result<(), NodeError> {
+    let plugins = self.plugins()?;
+    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    for value in scopes.filter_map(|values| values.get("sources.order")) {
+      let Value::List(names) = value else { continue };
+      for name in names {
+        let known =
+          EXPOSING_SOURCES.contains(&name.as_str()) || plugins.iter().any(|p| &p.name == name);
+        if !known {
+          return Err(config_error(format!(
+            "sources.order names {name}, which is no built-in source or configured plugin"
+          )));
+        }
+      }
+    }
+    Ok(())
+  }
+
   fn check_sources(&self) -> Result<(), NodeError> {
     if !self.relay_only()? {
       return Ok(());
@@ -441,6 +461,16 @@ impl NodeConfig {
       self.source_enabled(name, catalog)?
         && self.enabled(&format!("sources.{name}.{flag}"), catalog)?,
     )
+  }
+
+  /// `sources.order` for `catalog`.
+  pub fn source_order(&self, catalog: CatalogId) -> Result<Vec<String>, NodeError> {
+    self.list_in("sources.order", Scope::Catalog(catalog))
+  }
+
+  /// `sources.<name>.rate` for `catalog`: bytes per second; 0 for no limit.
+  pub fn source_rate(&self, name: &str, catalog: CatalogId) -> Result<u64, NodeError> {
+    self.number(&format!("sources.{name}.rate"), Scope::Catalog(catalog))
   }
 
   /// How long a reader of `catalog` waits for `bytes` from holders before

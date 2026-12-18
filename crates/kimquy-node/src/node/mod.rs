@@ -131,6 +131,9 @@ pub struct Node {
   /// Sources and identifiers that returned bytes failing the layout
   /// record, with when they did; skipped for [`kimquy_replicate::standing::LOST_FOR`].
   bad_sources: Mutex<HashMap<(String, String), u64>>,
+  /// When each external source may start its next group, to keep it to its
+  /// `sources.<name>.rate`.
+  source_pace: Mutex<HashMap<String, std::time::Instant>>,
   /// Where this node saw each holder, from the addresses it was reached at.
   seen: Mutex<HashMap<[u8; 32], Location>>,
   /// Locations of relays by URL, with when they were looked up.
@@ -196,6 +199,7 @@ impl Node {
       ip_data: config.ip_data()?,
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),
+      source_pace: Mutex::new(HashMap::new()),
       checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),

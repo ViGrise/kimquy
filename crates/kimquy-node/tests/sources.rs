@@ -148,3 +148,76 @@ async fn a_lost_group_is_rebuilt_from_its_http_source() -> TestResult {
   }
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_source_is_read_at_its_rate() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let mut bytes = vec![0; 5 << 20];
+  blake3::Hasher::new().finalize_xof().fill(&mut bytes);
+  let path = work.path().join("file.bin");
+  fs::write(&path, &bytes)?;
+  let url = serve(bytes.clone())?;
+  let publisher_folder = tempfile::tempdir()?;
+  let publisher = Node::start(publisher_folder.path(), config(&[], None)?).await?;
+  let catalog = publisher.publisher().create_catalog(
+    "Lưu trữ",
+    "takedown@example.org",
+    PublisherParams {
+      coding: Some(CodingParams::new(2, 2)?),
+      create_torrent: Some(false),
+      ..PublisherParams::default()
+    },
+    &work.path().join("recovery.key"),
+  )?;
+  let content = publisher.publisher().publish_file(
+    catalog,
+    &path,
+    FileInfo {
+      path: "file.bin".into(),
+      title: "File".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![SourceRef {
+        scheme: "http".into(),
+        id: url,
+      }],
+    },
+  )?;
+  publisher.upkeep().await?;
+
+  // Two readers that keep nothing sync the catalog; one limits the archive
+  // to 2 MiB/s. The file is three groups of 2, 2 and 1 MiB.
+  let seed = publisher.network().invite()?;
+  let mut readers = Vec::new();
+  for extra in ["", "sources.http.rate = \"2 MiB\"\n"] {
+    let folder = tempfile::tempdir()?;
+    let reader = Node::start(
+      folder.path(),
+      NodeConfig::parse(&format!(
+        "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{extra}"
+      ))?,
+    )
+    .await?;
+    reader.upkeep().await?;
+    readers.push((folder, reader));
+  }
+  publisher.shutdown().await?;
+
+  let mut times = Vec::new();
+  for (folder, reader) in &readers {
+    let out = folder.path().join("out.bin");
+    let start = std::time::Instant::now();
+    reader.read(content, &out).await?;
+    times.push(start.elapsed());
+    assert_eq!(fs::read(&out)?, bytes);
+  }
+  assert!(
+    times[1] >= times[0] + std::time::Duration::from_millis(1500),
+    "{times:?}"
+  );
+  for (_, reader) in readers {
+    reader.shutdown().await?;
+  }
+  Ok(())
+}

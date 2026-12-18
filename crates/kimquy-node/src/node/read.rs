@@ -257,7 +257,8 @@ impl Node {
 
   /// Every shard of a group, from the first external source of `record`
   /// that `catalog` uses for `purpose` and that returns bytes matching the
-  /// layout.
+  /// layout. Sources are tried in `sources.order`, each paced to its
+  /// `sources.<name>.rate`.
   pub(super) async fn group_from_sources(
     &self,
     catalog: CatalogId,
@@ -266,14 +267,26 @@ impl Node {
     group: usize,
     purpose: SourcePurpose,
   ) -> Result<Vec<Vec<u8>>, NodeError> {
-    for reference in &record.sources {
-      let source = self
-        .sources
+    let order = self.config.source_order(catalog)?;
+    let mut candidates: Vec<_> = record
+      .sources
+      .iter()
+      .filter_map(|reference| {
+        self
+          .sources
+          .iter()
+          .find(|s| s.schemes().contains(&reference.scheme.as_str()))
+          .map(|source| (source, reference))
+      })
+      .collect();
+    // A stable sort keeps the record's order among sources `order` leaves out.
+    candidates.sort_by_key(|(source, _)| {
+      order
         .iter()
-        .find(|s| s.schemes().contains(&reference.scheme.as_str()));
-      let Some(source) = source else {
-        continue;
-      };
+        .position(|name| name == source.name())
+        .unwrap_or(order.len())
+    });
+    for (source, reference) in candidates {
       if !self.config.source_used(source.name(), catalog, purpose)? {
         continue;
       }
@@ -281,6 +294,20 @@ impl Node {
       let flagged = lock(&self.bad_sources).get(&pair).copied();
       if flagged.is_some_and(|at| now() < at + LOST_FOR) {
         continue;
+      }
+      let rate = self.config.source_rate(source.name(), catalog)?;
+      if rate > 0 {
+        let bytes = layout.group_len(group).unwrap_or(0);
+        let start = {
+          let mut next = lock(&self.source_pace);
+          let free = next
+            .entry(source.name().to_string())
+            .or_insert_with(Instant::now);
+          let start = (*free).max(Instant::now());
+          *free = start + std::time::Duration::from_secs_f64(bytes as f64 / rate as f64);
+          start
+        };
+        tokio::time::sleep_until(start.into()).await;
       }
       let (source, identifier, layout) = (Arc::clone(source), reference.id.clone(), layout.clone());
       let scratch = self.folder.join("tmp");
