@@ -22,6 +22,10 @@ pub(super) const OWNERS: TableDefinition<(Hash, Hash), ()> = TableDefinition::ne
 /// modification time in nanoseconds.
 pub(super) const WHOLE: TableDefinition<Hash, (&str, u64, u64)> = TableDefinition::new("whole");
 /// ContentID of a compressed whole file to its cached frame table.
+/// ContentID of a whole file kept outside the store, such as in a publish
+/// folder, to its absolute path, size and modification time in nanoseconds.
+/// Reindexing keeps these entries: the store folder holds no copy to find.
+pub(super) const LINKED: TableDefinition<Hash, (&str, u64, u64)> = TableDefinition::new("linked");
 pub(super) const FRAMES: TableDefinition<Hash, &[u8]> = TableDefinition::new("frames");
 
 pub(super) fn create_tables(txn: &WriteTransaction) -> Result<(), StoreError> {
@@ -33,6 +37,7 @@ pub(super) fn create_tables(txn: &WriteTransaction) -> Result<(), StoreError> {
   txn.open_table(OWNERS)?;
   txn.open_table(WHOLE)?;
   txn.open_table(FRAMES)?;
+  txn.open_table(LINKED)?;
   Ok(())
 }
 

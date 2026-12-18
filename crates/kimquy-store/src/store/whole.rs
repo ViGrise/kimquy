@@ -1,4 +1,5 @@
-//! Whole files: ordinary files under `files/` that also serve their shards.
+//! Whole files: ordinary files that also serve their shards, either kept
+//! under `files/` or linked where they are, such as a publish folder.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -12,7 +13,7 @@ use kimquy_content::{
 use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId};
 use redb::{ReadableDatabase, ReadableTable};
 
-use super::{BLOBS, Owner};
+use super::{BLOBS, LINKED, Owner};
 use super::{
   FRAMES, OWNERS, SHARDS, Store, StoreError, WHOLE, WholeEntry, content_range, decrement,
   remove_if_present,
@@ -41,7 +42,7 @@ impl Store {
       remove_if_present(&tmp)?;
       return Err(StoreError::WholeFileMismatch(content));
     }
-    let frames = match frame_table(&tmp, &layout) {
+    let frames = match frame_table(&tmp, &layout, &tmp.with_extension("kimquy-frames")) {
       Ok(frames) => frames,
       Err(e) => {
         remove_if_present(&tmp)?;
@@ -49,8 +50,60 @@ impl Store {
       }
     };
     fs::rename(&tmp, &dest)?;
-    self.record_whole(owner, content, &relative, &dest, frames.as_ref())?;
+    self.record_whole(
+      owner,
+      content,
+      Kept::InStore(&relative),
+      &dest,
+      frames.as_ref(),
+    )?;
     Ok(dest)
+  }
+
+  /// Serves a file whole from `original` where it is, on behalf of `owner`,
+  /// and drops the shards of it the store held. The store reads a linked
+  /// file but never moves or deletes it; one that changes stops serving
+  /// until it is linked again. The store must hold the file's layout, and
+  /// `original` must hash to its ContentID while it is read.
+  pub fn link_whole_file(
+    &self,
+    owner: Owner,
+    content: ContentId,
+    original: &Path,
+  ) -> Result<(), StoreError> {
+    let layout = self.layout(content)?.ok_or(StoreError::NoLayout(content))?;
+    let original = fs::canonicalize(original)?;
+    let before = stamp(&original)?;
+    if ContentId::of_file(&original)? != content || stamp(&original)? != before {
+      return Err(StoreError::WholeFileMismatch(content));
+    }
+    let scratch = self.root.join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let frames = frame_table(
+      &original,
+      &layout,
+      &scratch.join(format!("{content}.kimquy-frames")),
+    )?;
+    self.record_whole(owner, content, Kept::Linked, &original, frames.as_ref())
+  }
+
+  /// Every linked whole file, with the size and modification time it had
+  /// when it was linked.
+  pub fn linked_files(&self) -> Result<Vec<LinkedFile>, StoreError> {
+    let txn = self.db.begin_read()?;
+    let table = txn.open_table(LINKED)?;
+    let mut linked = Vec::new();
+    for entry in table.iter()? {
+      let (content, value) = entry?;
+      let (path, size, mtime) = value.value();
+      linked.push(LinkedFile {
+        content: ContentId(content.value()),
+        path: PathBuf::from(path),
+        size,
+        mtime,
+      });
+    }
+    Ok(linked)
   }
 
   /// Indexes a whole file already in place and drops the shards it replaces.
@@ -58,20 +111,24 @@ impl Store {
     &self,
     owner: Owner,
     content: ContentId,
-    relative: &Path,
+    kept: Kept<'_>,
     dest: &Path,
     frames: Option<&FrameTable>,
   ) -> Result<(), StoreError> {
     let (size, mtime) = stamp(dest)?;
-    let relative = relative
+    let (table, path) = match kept {
+      Kept::InStore(relative) => (WHOLE, relative),
+      Kept::Linked => (LINKED, dest),
+    };
+    let path = path
       .to_str()
-      .ok_or_else(|| StoreError::UnsafePath(relative.display().to_string()))?;
+      .ok_or_else(|| StoreError::UnsafePath(path.display().to_string()))?;
     let txn = self.db.begin_write()?;
     let mut released = Vec::new();
     {
       txn
-        .open_table(WHOLE)?
-        .insert(content.0, (relative, size, mtime))?;
+        .open_table(table)?
+        .insert(content.0, (path, size, mtime))?;
       if let Some(frames) = frames {
         txn
           .open_table(FRAMES)?
@@ -150,14 +207,16 @@ impl Store {
 /// Builds the frame table of a whole file's compressed stored stream by
 /// compressing it again, and checks that the result is the stream its layout
 /// describes. Returns `None` for a file stored without compression.
+/// The compressed stream goes to `scratch` while the table is built.
 pub(super) fn frame_table(
   original: &Path,
   layout: &LayoutRecord,
+  scratch: &Path,
 ) -> Result<Option<FrameTable>, StoreError> {
   let Codec::ZstdSeekable { level, .. } = layout.codec() else {
     return Ok(None);
   };
-  let compressed = original.with_extension("kimquy-frames");
+  let compressed = scratch.to_path_buf();
   let options = CompressionOptions {
     choice: CodecChoice::Zstd,
     level: *level,
@@ -173,6 +232,27 @@ pub(super) fn frame_table(
     });
   remove_if_present(&compressed)?;
   result.map(Some)
+}
+
+/// Where a whole file is kept.
+pub(super) enum Kept<'a> {
+  /// Under `files/`, at this relative path; the store deletes it on release.
+  InStore(&'a Path),
+  /// Where it is, outside the store; the store only reads it.
+  Linked,
+}
+
+/// A whole file the store serves where it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedFile {
+  /// The file's ContentID.
+  pub content: ContentId,
+  /// Its absolute path.
+  pub path: PathBuf,
+  /// Its size when it was linked.
+  pub size: u64,
+  /// Its modification time when it was linked, in nanoseconds since the Unix epoch.
+  pub mtime: u64,
 }
 
 /// Accepts only a relative path made of ordinary names, so a catalog record

@@ -235,11 +235,13 @@ impl Store {
       }
       let content = ContentId::of_file(&path)?;
       let frames = match layouts.get(&content) {
-        Some((_, layout)) => match frame_table(&path, layout) {
-          Ok(frames) => frames.map(|f| f.to_bytes()),
-          Err(StoreError::WholeFileMismatch(_)) => continue,
-          Err(e) => return Err(e),
-        },
+        Some((_, layout)) => {
+          match frame_table(&path, layout, &path.with_extension("kimquy-frames")) {
+            Ok(frames) => frames.map(|f| f.to_bytes()),
+            Err(StoreError::WholeFileMismatch(_)) => continue,
+            Err(e) => return Err(e),
+          }
+        }
         None => None,
       };
       let (size, mtime) = super::whole::stamp(&path)?;

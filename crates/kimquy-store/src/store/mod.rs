@@ -26,9 +26,10 @@ use pack::{ENTRY_HEADER, PackLocation, Packs};
 pub use reindex::ReindexReport;
 pub use sink::StoreSink;
 use tables::{
-  BLOBS, FRAMES, LAYOUTS, OWNERS, PACK_DEAD, PACKED, SHARDS, WHOLE, content_range, create_tables,
-  owner_range, shard_key,
+  BLOBS, FRAMES, LAYOUTS, LINKED, OWNERS, PACK_DEAD, PACKED, SHARDS, WHOLE, content_range,
+  create_tables, owner_range, shard_key,
 };
+pub use whole::LinkedFile;
 
 type Hash = [u8; HASH_LEN];
 
@@ -273,8 +274,9 @@ impl Store {
   }
 
   /// Records that `owner` no longer keeps a file. When no owner is left,
-  /// deletes the file's shards, whole file, layout record and owner list, and
-  /// returns how many shards were deleted.
+  /// deletes the file's shards, whole file under `files/`, layout record and
+  /// owner list, and forgets a linked whole file without touching it. Returns
+  /// how many shards were deleted.
   pub fn release(&self, owner: Owner, content: ContentId) -> Result<usize, StoreError> {
     let txn = self.db.begin_write()?;
     let mut released = Vec::new();
@@ -302,6 +304,7 @@ impl Store {
           .remove(content.0)?
           .map(|v| v.value().0.to_string());
         txn.open_table(FRAMES)?.remove(content.0)?;
+        txn.open_table(LINKED)?.remove(content.0)?;
         layout_id = txn
           .open_table(LAYOUTS)?
           .remove(content.0)?
@@ -406,15 +409,23 @@ impl Store {
 
   fn whole_entry(&self, content: ContentId) -> Result<Option<WholeEntry>, StoreError> {
     let txn = self.db.begin_read()?;
-    let entry = txn.open_table(WHOLE)?.get(content.0)?.map(|v| {
+    if let Some(v) = txn.open_table(WHOLE)?.get(content.0)? {
+      let (path, size, mtime) = v.value();
+      return Ok(Some(WholeEntry {
+        path: self.root.join("files").join(path),
+        size,
+        mtime,
+      }));
+    }
+    let linked = txn.open_table(LINKED)?.get(content.0)?.map(|v| {
       let (path, size, mtime) = v.value();
       WholeEntry {
-        path: self.root.join("files").join(path),
+        path: PathBuf::from(path),
         size,
         mtime,
       }
     });
-    Ok(entry)
+    Ok(linked)
   }
 
   fn cache(&self) -> MutexGuard<'_, HashMap<ContentId, Arc<LayoutRecord>>> {

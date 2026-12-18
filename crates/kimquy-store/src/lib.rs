@@ -13,7 +13,7 @@ mod store;
 
 use std::path::PathBuf;
 
-pub use store::{Owner, ReindexReport, Store, StoreError, StoreSink};
+pub use store::{LinkedFile, Owner, ReindexReport, Store, StoreError, StoreSink};
 
 /// Role of a folder managed by the node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
