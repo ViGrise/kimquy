@@ -145,11 +145,13 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  // BitTorrent stays off until enabled: a swarm shows every peer's address
+  // to every other peer, which a public operator may not want either.
   OptionSpec {
     name: "sources.bittorrent.enabled",
     kind: Kind::Flag,
     catalog: true,
-    default: || Value::None,
+    default: || Value::Flag(false),
   },
   OptionSpec {
     name: "sources.bittorrent.fetch_for_readers",

@@ -9,6 +9,8 @@ fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeE
     "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
   assert!(!NodeConfig::parse(relay_only)?.source_enabled("http", catalog)?);
   assert!(NodeConfig::parse("")?.source_enabled("http", catalog)?);
+  // A swarm shows every peer's address, so BitTorrent waits for the operator.
+  assert!(!NodeConfig::parse("")?.source_enabled("bittorrent", catalog)?);
   let refused = NodeConfig::parse(&format!(
     "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
   ));

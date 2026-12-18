@@ -49,6 +49,10 @@ The operator installs the transport program and names it in `network.transport_c
 
 A node with IP data checks the locations that holders declare ([diversity limit](replication.md#declared-and-checked-locations)). The operator names the country and network files in `ip_data.country_file` and `ip_data.network_file`, in the MaxMind DB format. The IP data the project recommends is DB-IP's IP to Country Lite and IP to ASN Lite (CC BY 4.0), which the operator downloads; a node never fetches it itself.
 
+## External sources and BitTorrent
+
+HTTP and iroh-blobs sources are on for a node with a public address, so readers and healing can fetch from the archives and providers that catalog records name ([external sources](sources.md)). The BitTorrent source is off until the operator sets `sources.bittorrent.enabled = true`, globally or per catalog: a BitTorrent swarm shows the address of every peer to every other peer, including parties that watch swarms for copyright claims, and an operator such as a library or university may not want its address listed there even for lawful content. While it reads a `btih` source, the node joins the Mainline DHT and the swarm, and it may upload pieces to other peers until the read ends.
+
 ## Quotas and subscriptions
 
 Each `[catalog."<catalog-id>"]` table subscribes the node to that catalog, and `storage.quota` sets the space the node gives it. A catalog with `storage.quota = 0` is metadata only: searchable and readable, with nothing held. `licenses.allow` limits which licenses the node holds, and `blocklist.feeds` and `blocklist.local` name the content it refuses ([removal and complaints](catalogs.md#removal-and-complaints)).

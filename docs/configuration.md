@@ -74,7 +74,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog | `enabled`: built-in sources on with a public address, off with `relay-only`; plugins off. `fetch_for_*`: on |
+| `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog | `enabled`: `http` and `iroh-blobs` on with a public address, off with `relay-only`; `bittorrent` and plugins off. `fetch_for_*`: on |
 | `sources.<name>.rate`, `sources.order` *(not built yet)* | global, catalog | no limit; Kimquy holders, then iroh-blobs, BitTorrent, HTTP |
 | `sources.reader_wait` (seconds), `sources.reader_min_rate` (bytes per second; 0 waits for holders) | global, catalog | 5; 256 KiB |
 | `sources.<plugin>.command`, `sources.<plugin>.exposes_address` (plugins only; `<plugin>` starts with `x-`) | global | none; true |
@@ -103,7 +103,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `blocklist.feeds`, `blocklist.local` *(not built yet)* | global | none |
+| `blocklist.local` (ContentIDs), `blocklist.feeds` (CatalogIDs of blocklist feeds) | global | none |
 
 ### `cache`
 
