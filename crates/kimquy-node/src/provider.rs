@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kimquy_catalog::tree::{NodeHash, NodeSource};
 use kimquy_catalog::{CatalogHead, CatalogId};
-use kimquy_erasure::ShardId;
+use kimquy_erasure::{LayoutId, ShardId};
 use kimquy_net::Provider;
 use kimquy_store::Store;
 
@@ -25,12 +25,18 @@ impl NodeProvider {
 }
 
 impl Provider for NodeProvider {
+  /// Catalog tree nodes, then layout records; both are named by their hash.
   fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
-    self
-      .catalogs
-      .nodes()
-      .node(&NodeHash(*hash))
-      .map_err(io::Error::other)
+    let tree_node = self.catalogs.nodes().node(&NodeHash(*hash));
+    if let Some(node) = tree_node.map_err(io::Error::other)? {
+      return Ok(Some(node));
+    }
+    match &self.store {
+      Some(store) => store
+        .layout_bytes(&LayoutId(*hash))
+        .map_err(io::Error::other),
+      None => Ok(None),
+    }
   }
 
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {

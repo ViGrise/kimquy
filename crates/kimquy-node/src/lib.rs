@@ -8,12 +8,14 @@ mod catalogs;
 mod config;
 mod node;
 mod provider;
+mod publish;
 mod sync;
 
 pub use catalogs::Catalogs;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use node::{Node, Upkeep};
 pub use provider::NodeProvider;
+pub use publish::{FileInfo, create_catalog, publish_file, unpublish_file};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
 
 /// Version of this node implementation.

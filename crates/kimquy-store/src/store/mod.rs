@@ -132,6 +132,16 @@ impl Store {
     Ok(store)
   }
 
+  /// The encoded layout record with `id`, as kept in the folder, for peers
+  /// that ask for it by hash.
+  pub fn layout_bytes(&self, id: &LayoutId) -> Result<Option<Vec<u8>>, StoreError> {
+    match fs::read(self.layout_path(&id.0)) {
+      Ok(bytes) => Ok(Some(bytes)),
+      Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+      Err(e) => Err(e.into()),
+    }
+  }
+
   /// Keeps the layout record of a file. Refuses a layout that differs from
   /// one the store already holds for the same ContentID.
   pub fn put_layout(&self, layout: &LayoutRecord) -> Result<LayoutId, StoreError> {

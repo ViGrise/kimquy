@@ -22,6 +22,7 @@ toml.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros"] }
 
 [dev-dependencies]
+kimquy-erasure.workspace = true
 blake3.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

@@ -2,12 +2,13 @@
 //! repeats while it runs.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kimquy_catalog::CatalogId;
+use kimquy_catalog::{CatalogId, RemovalReason};
+use kimquy_content::ContentId;
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_store::Store;
@@ -79,6 +80,44 @@ impl Node {
   /// The node's store.
   pub fn store(&self) -> &Store {
     &self.store
+  }
+
+  /// Creates a catalog published from this node; see [`crate::create_catalog`].
+  pub fn create_catalog(
+    &self,
+    name: &str,
+    contact: &str,
+    recovery_out: &Path,
+  ) -> Result<CatalogId, NodeError> {
+    crate::create_catalog(&self.folder, &self.catalogs, name, contact, recovery_out)
+  }
+
+  /// Publishes a file in a catalog this node publishes; see [`crate::publish_file`].
+  pub fn publish_file(
+    &self,
+    catalog: CatalogId,
+    file: &Path,
+    info: crate::FileInfo,
+  ) -> Result<ContentId, NodeError> {
+    crate::publish_file(
+      &self.folder,
+      &self.store,
+      &self.catalogs,
+      catalog,
+      file,
+      info,
+    )
+  }
+
+  /// Removes a file from a catalog this node publishes.
+  pub fn unpublish_file(
+    &self,
+    catalog: CatalogId,
+    content: ContentId,
+    reason: RemovalReason,
+    note: Option<String>,
+  ) -> Result<(), NodeError> {
+    crate::unpublish_file(&self.folder, &self.catalogs, catalog, content, reason, note)
   }
 
   /// The configuration the node runs with.
@@ -178,13 +217,7 @@ fn load_or_create_key(path: &Path) -> Result<[u8; 32], NodeError> {
       .map_err(|_| NodeError::Config(format!("{} is not a 32-byte key", path.display()))),
     Err(e) if e.kind() == io::ErrorKind::NotFound => {
       let key = iroh::SecretKey::generate().to_bytes();
-      let mut options = fs::OpenOptions::new();
-      options.write(true).create_new(true);
-      #[cfg(unix)]
-      std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-      let mut file = options.open(path)?;
-      file.write_all(&key)?;
-      file.sync_all()?;
+      crate::publish::write_secret(path, &key)?;
       Ok(key)
     }
     Err(e) => Err(e.into()),
