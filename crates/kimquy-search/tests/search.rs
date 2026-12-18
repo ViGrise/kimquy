@@ -1,0 +1,228 @@
+//! Searching the merged views of subscribed catalogs.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+
+use kimquy_catalog::{
+  Branch, CatalogId, DirectoryEntry, Jurisdictions, License, MergedView, PublicKey,
+  PublisherParams, Record, RemovalReason, SigningKey, Tombstone,
+};
+use kimquy_content::ContentId;
+use kimquy_erasure::LayoutId;
+use kimquy_search::{HitKind, Search, SearchIndex};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+fn record(n: u8, title: &str, authors: &[&str], language: &str, license: License) -> Record {
+  Record {
+    content_id: ContentId([n; 32]),
+    layout_id: LayoutId([n; 32]),
+    size: 1000 + u64::from(n),
+    media_type: "text/plain".into(),
+    path: format!("van-hoc/{title}.txt")
+      .to_lowercase()
+      .replace(' ', "-"),
+    title: title.into(),
+    authors: authors.iter().map(|a| (*a).into()).collect(),
+    date: None,
+    language: Some(language.into()),
+    description: None,
+    identifiers: BTreeMap::from([("gutenberg".into(), format!("{n}00"))]),
+    sources: Vec::new(),
+    license,
+    attribution: None,
+    replication: PublisherParams::default(),
+    replaces: None,
+    added: 100,
+    time: 100,
+    extensions: Vec::new(),
+  }
+}
+
+fn public_domain() -> License {
+  License::PublicDomain {
+    basis: "author died 1820".into(),
+    jurisdictions: Jurisdictions::everywhere(),
+  }
+}
+
+fn view<E: kimquy_catalog::Entry>(branch: &Branch<E>) -> MergedView<E> {
+  let signer = PublicKey::of(&SigningKey::from_bytes(&[1; 32]));
+  MergedView::new([(signer, branch)])
+}
+
+fn texts() -> Result<Branch, Box<dyn Error>> {
+  let mut branch = Branch::new();
+  branch.add(record(
+    1,
+    "Truyện Kiều",
+    &["Nguyễn Du"],
+    "vi",
+    public_domain(),
+  ))?;
+  branch.add(record(
+    2,
+    "Lục Vân Tiên",
+    &["Nguyễn Đình Chiểu"],
+    "vi",
+    public_domain(),
+  ))?;
+  branch.add(record(
+    3,
+    "The Tale of Kieu",
+    &["Nguyễn Du", "Huỳnh Sanh Thông"],
+    "en",
+    License::Spdx("CC-BY-4.0".into()),
+  ))?;
+  Ok(branch)
+}
+
+fn search(text: &str) -> Search {
+  Search {
+    text: text.into(),
+    ..Search::default()
+  }
+}
+
+fn titles(index: &SearchIndex, query: &Search) -> Result<Vec<String>, Box<dyn Error>> {
+  let mut titles: Vec<String> = index.search(query)?.into_iter().map(|h| h.title).collect();
+  titles.sort();
+  Ok(titles)
+}
+
+#[test]
+fn typed_words_find_files_without_accents_or_case() -> TestResult {
+  let mut index = SearchIndex::in_memory()?;
+  let catalog = CatalogId([9; 32]);
+  index.update_catalog(catalog, &view(&texts()?))?;
+
+  assert_eq!(
+    titles(&index, &search("nguyen du"))?,
+    ["The Tale of Kieu", "Truyện Kiều"]
+  );
+  assert_eq!(
+    titles(&index, &search("KIEU nguyen"))?,
+    ["The Tale of Kieu", "Truyện Kiều"]
+  );
+  // Every word must match.
+  assert_eq!(titles(&index, &search("kieu chieu"))?, Vec::<String>::new());
+  // Paths and identifiers are searched too.
+  assert_eq!(titles(&index, &search("luc-van-tien"))?, ["Lục Vân Tiên"]);
+  assert_eq!(titles(&index, &search("gutenberg 200"))?, ["Lục Vân Tiên"]);
+
+  let hits = index.search(&search("tien"))?;
+  let [hit] = hits.as_slice() else {
+    return Err(format!("{hits:?}").into());
+  };
+  assert_eq!(hit.license, "public-domain");
+  assert!(
+    matches!(&hit.kind, HitKind::File { path, size: 1002, .. } if path == "van-hoc/lục-vân-tiên.txt")
+  );
+  Ok(())
+}
+
+#[test]
+fn filters_narrow_the_results() -> TestResult {
+  let mut index = SearchIndex::in_memory()?;
+  index.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+  let mut other = Branch::new();
+  other.add(record(
+    4,
+    "Kieu notes",
+    &[],
+    "en",
+    License::Spdx("CC0-1.0".into()),
+  ))?;
+  index.update_catalog(CatalogId([8; 32]), &view(&other))?;
+
+  let english = Search {
+    language: Some("en".into()),
+    ..search("kieu")
+  };
+  assert_eq!(
+    titles(&index, &english)?,
+    ["Kieu notes", "The Tale of Kieu"]
+  );
+  let public = Search {
+    license: Some("public-domain".into()),
+    ..search("kieu")
+  };
+  assert_eq!(titles(&index, &public)?, ["Truyện Kiều"]);
+  let one_catalog = Search {
+    catalog: Some(CatalogId([8; 32])),
+    ..search("kieu")
+  };
+  assert_eq!(titles(&index, &one_catalog)?, ["Kieu notes"]);
+  Ok(())
+}
+
+#[test]
+fn an_update_drops_removed_files_and_survives_reopening() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  let catalog = CatalogId([9; 32]);
+  let other = CatalogId([8; 32]);
+  {
+    let mut index = SearchIndex::open(folder.path())?;
+    index.update_catalog(catalog, &view(&texts()?))?;
+    let mut notes = Branch::new();
+    notes.add(record(
+      4,
+      "Kieu notes",
+      &[],
+      "en",
+      License::Spdx("CC0-1.0".into()),
+    ))?;
+    index.update_catalog(other, &view(&notes))?;
+
+    let mut branch = texts()?;
+    branch.remove(Tombstone {
+      key: [3; 32],
+      reason: RemovalReason::Copyright,
+      note: None,
+      time: 200,
+      extensions: Vec::new(),
+    })?;
+    index.update_catalog(catalog, &view(&branch))?;
+  }
+  let mut index = SearchIndex::open(folder.path())?;
+  assert_eq!(
+    titles(&index, &search("kieu"))?,
+    ["Kieu notes", "Truyện Kiều"]
+  );
+
+  index.remove_catalog(other)?;
+  assert_eq!(titles(&index, &search("kieu"))?, ["Truyện Kiều"]);
+  Ok(())
+}
+
+#[test]
+fn directory_listings_are_searched_apart_from_files() -> TestResult {
+  let mut index = SearchIndex::in_memory()?;
+  index.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+  let mut directory = Branch::new();
+  directory.add(DirectoryEntry {
+    catalog: CatalogId([9; 32]),
+    name: "Văn học Việt Nam".into(),
+    description: Some("Truyện Kiều và các tác phẩm cổ điển".into()),
+    languages: vec!["vi".into()],
+    homepage: None,
+    license: License::Spdx("CC0-1.0".into()),
+    attribution: None,
+    added: 100,
+    time: 100,
+    extensions: Vec::new(),
+  })?;
+  index.update_directory(CatalogId([7; 32]), &view(&directory))?;
+
+  assert_eq!(titles(&index, &search("truyen kieu"))?, ["Truyện Kiều"]);
+  let catalogs = Search {
+    catalogs: true,
+    ..search("truyen kieu")
+  };
+  let hits = index.search(&catalogs)?;
+  assert_eq!(hits.len(), 1);
+  assert!(
+    matches!(&hits[0].kind, HitKind::Catalog { catalog_id } if *catalog_id == "09".repeat(32))
+  );
+  Ok(())
+}

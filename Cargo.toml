@@ -51,6 +51,8 @@ thiserror = "2.0.21"
 tempfile = "3.27.0"
 serde_json = "1.0.157"
 ed25519-dalek = "3.0.0"
+# Without columnar zstd, which would build a second libzstd.
+tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 
 # External crates are added here when first used, pinned to the latest
 # release at that time. Planned (see docs/design.md, "Crates"):

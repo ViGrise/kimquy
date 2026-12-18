@@ -10,6 +10,13 @@ publish.workspace = true
 
 [dependencies]
 kimquy-catalog.workspace = true
+kimquy-content.workspace = true
+tantivy.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+kimquy-erasure.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
