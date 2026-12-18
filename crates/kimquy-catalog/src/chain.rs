@@ -32,6 +32,10 @@ pub struct VerifiedCatalog {
   pub epoch: u64,
   /// BLAKE3 hash of the current recovery key.
   pub recovery_key_hash: [u8; HASH_LEN],
+  /// The resets that apply, in epoch order.
+  pub resets: Vec<Reset>,
+  /// The handoff headers that apply after the last reset, in version order.
+  pub handoffs: Vec<Header>,
 }
 
 impl HeaderChain {
@@ -53,6 +57,7 @@ impl HeaderChain {
     let mut from_seq = 0;
     let mut epoch = 0;
     let mut last_reset_seq = None;
+    let mut applied_resets = Vec::new();
 
     loop {
       let next = epoch + 1;
@@ -72,6 +77,7 @@ impl HeaderChain {
       from_seq = reset.seq.saturating_add(1);
       last_reset_seq = Some(reset.seq);
       epoch = next;
+      applied_resets.push(reset.clone());
     }
 
     let valid = |h: &&Header, owner: PublicKey, from_seq: u64| {
@@ -83,7 +89,7 @@ impl HeaderChain {
       .filter(|h| h.successor.is_some())
       .collect();
     handoffs.sort_by_cached_key(|h| (h.seq, encoding_hash(h.encode())));
-    let mut last_handoff = None;
+    let mut applied_handoffs: Vec<Header> = Vec::new();
     for header in handoffs {
       let Some(successor) = &header.successor else {
         continue;
@@ -91,7 +97,7 @@ impl HeaderChain {
       if valid(&header, owner, from_seq) && successor.verify(id, header.seq).is_ok() {
         owner = successor.key;
         from_seq = header.seq.saturating_add(1);
-        last_handoff = Some(header);
+        applied_handoffs.push(header.clone());
       }
     }
 
@@ -102,7 +108,7 @@ impl HeaderChain {
         .filter(|h| h.successor.is_none() && valid(h, owner, from_seq)),
       |h| (h.seq, encoding_hash(h.encode())),
     )
-    .or(last_handoff)
+    .or(applied_handoffs.last())
     .ok_or_else(|| CatalogError::Chain("no header signed by the current owner key".into()))?;
 
     Ok(VerifiedCatalog {
@@ -111,6 +117,8 @@ impl HeaderChain {
       owner,
       epoch,
       recovery_key_hash,
+      resets: applied_resets,
+      handoffs: applied_handoffs,
     })
   }
 }

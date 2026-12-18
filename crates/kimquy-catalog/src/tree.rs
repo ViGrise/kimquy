@@ -346,6 +346,21 @@ fn load(
   Ok((node, bytes))
 }
 
+/// The child hashes of an encoded node, after checking the node against
+/// `hash`. A fetcher uses it to walk a peer's tree and gather the nodes it
+/// lacks; [`fetch`] then checks the whole tree before keeping any of them.
+pub fn children(hash: &NodeHash, bytes: &[u8]) -> Result<Vec<NodeHash>, CatalogError> {
+  ensure(NodeHash::of(bytes) == *hash, || {
+    format!("tree node {hash} does not match its hash")
+  })?;
+  let node = Node::decode(bytes)?;
+  Ok(
+    (0..=node.entries.len())
+      .filter_map(|gap| node.child(gap))
+      .collect(),
+  )
+}
+
 /// Builds the tree of `entries` in `store` and returns its root. Fails when a key appears twice.
 pub fn build(
   entries: impl IntoIterator<Item = (Key, Vec<u8>)>,

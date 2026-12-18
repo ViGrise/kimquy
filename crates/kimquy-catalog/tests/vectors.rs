@@ -1,5 +1,5 @@
 //! Format test vectors: the exact bytes of a genesis, header, reset, record,
-//! directory entry, block entry, tombstone and branch root built from fixed keys, and the tree roots of a
+//! directory entry, block entry, tombstone, branch root and catalog head built from fixed keys, and the tree roots of a
 //! fixed branch. A failure means the on-wire format changed, which needs a
 //! format version bump and a decision-log entry.
 
@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use common::{genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::MemoryNodes;
 use kimquy_catalog::{
-  BlockEntry, Branch, DirectoryEntry, Entry, Jurisdictions, License, PublicKey, PublisherParams,
-  RemovalReason, Reset, Successor,
+  BlockEntry, Branch, CatalogHead, DirectoryEntry, Entry, HeaderChain, Jurisdictions, License,
+  PublicKey, PublisherParams, RemovalReason, Reset, Successor,
 };
 use kimquy_erasure::CodingParams;
 use serde_json::{Value, json};
@@ -93,7 +93,19 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     extensions: Vec::new(),
   };
 
+  let mut current = common::header(id, "vector-owner", 2, &["vector-owner", "vector-laptop"])?;
+  current.time = 1_800_000_600;
+  let current = current.sign(&key("vector-owner"))?;
+  let verified = HeaderChain {
+    genesis: genesis.clone(),
+    headers: vec![current],
+    resets: vec![],
+  }
+  .verify()?;
+  let catalog_head = CatalogHead::new(&verified, genesis.clone(), [&root]);
+
   Ok(json!({
+    "catalog_head": hex(&catalog_head.encode()?),
     "directory_entry": hex(&listing.encode()?),
     "block_entry": hex(&block.encode()?),
     "catalog_id": id.to_string(),

@@ -8,7 +8,8 @@ use std::error::Error;
 use common::{content_id, genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::{self, MemoryNodes};
 use kimquy_catalog::{
-  Branch, BranchRoot, CatalogError, HeaderChain, MergedView, PublicKey, Reset, Revoked, Successor,
+  Branch, BranchRoot, CatalogError, CatalogHead, HeaderChain, MergedView, PublicKey, Reset,
+  Revoked, Successor,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -290,5 +291,48 @@ fn a_blocklist_feed_blocks_until_a_tombstone_lifts_the_block() -> TestResult {
   ]);
   assert!(feed.get(&content_id(1).0).is_some());
   assert!(feed.get(&content_id(2).0).is_none());
+  Ok(())
+}
+
+#[test]
+fn heads_from_different_peers_merge_to_what_counts() -> TestResult {
+  let genesis = genesis("owner", "recovery");
+  let id = genesis.id()?;
+  let mut store = MemoryNodes::new();
+  let mut branch = Branch::new();
+  branch.add(record(1, 100))?;
+  let laptop_v1 = branch.commit(&mut store, &key("laptop"), id, 1, 1_800_000_001)?;
+  let laptop_v2 = branch.commit(&mut store, &key("laptop"), id, 2, 1_800_000_002)?;
+  let server_v1 = branch.commit(&mut store, &key("server"), id, 1, 1_800_000_003)?;
+  let stranger = branch.commit(&mut store, &key("stranger"), id, 9, 1_800_000_004)?;
+
+  let old = HeaderChain {
+    genesis: genesis.clone(),
+    headers: vec![header(id, "owner", 1, &["laptop"])?],
+    resets: vec![],
+  };
+  let new = HeaderChain {
+    genesis: genesis.clone(),
+    headers: vec![header(id, "owner", 2, &["laptop", "server"])?],
+    resets: vec![],
+  };
+  let a = CatalogHead::new(&old.verify()?, genesis.clone(), [&laptop_v2, &stranger]);
+  let b = CatalogHead::new(&new.verify()?, genesis.clone(), [&laptop_v1, &server_v1]);
+  let ab = a.merge(&b)?;
+  let ba = b.merge(&a)?;
+  assert_eq!(ab.encode()?, ba.encode()?);
+  assert_eq!(CatalogHead::decode(&ab.encode()?)?, ab);
+
+  let (verified, roots) = ab.verify()?;
+  assert_eq!(verified.header.seq, 2);
+  let mut current: Vec<(PublicKey, u64)> = roots.iter().map(|r| (r.signer, r.seq)).collect();
+  current.sort();
+  let mut expected = vec![
+    (PublicKey::of(&key("laptop")), 2),
+    (PublicKey::of(&key("server")), 1),
+  ];
+  expected.sort();
+  assert_eq!(current, expected);
+  assert_eq!(ab.headers.len(), 1, "superseded headers are dropped");
   Ok(())
 }
