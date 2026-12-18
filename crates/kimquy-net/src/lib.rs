@@ -250,7 +250,31 @@ pub struct Peer {
   connection: Connection,
 }
 
+/// How a connection reaches a peer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+  /// A direct path from the peer's IP address.
+  Direct(std::net::IpAddr),
+  /// Through the relay at this URL.
+  Relay(String),
+}
+
 impl Peer {
+  /// How the connection reaches the peer: a direct path when one is open,
+  /// since its address is the one the peer's packets come from, otherwise
+  /// the relay. `None` while no path is open.
+  pub fn route(&self) -> Option<Route> {
+    let mut relay = None;
+    for path in self.connection.paths().iter() {
+      match path.remote_addr() {
+        iroh::TransportAddr::Ip(addr) => return Some(Route::Direct(addr.ip())),
+        iroh::TransportAddr::Relay(url) => relay = Some(Route::Relay(url.to_string())),
+        _ => {}
+      }
+    }
+    relay
+  }
+
   /// The peer's public key, authenticated by the connection handshake.
   pub fn public_key(&self) -> [u8; 32] {
     *self.connection.remote_id().as_bytes()
