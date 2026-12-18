@@ -73,6 +73,7 @@ enum Kind {
   Count,
   Size,
   Flag,
+  Path,
 }
 
 /// A declared option.
@@ -107,6 +108,26 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "network.bind",
     kind: Kind::SocketAddr,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "network.transport",
+    kind: Kind::Word(&["direct", "obfs4", "snowflake"]),
+    catalog: false,
+    default: || Value::Text("direct".into()),
+  },
+  // Bridge lines: `<transport> <ip:port> <relay URL> [key=value ...]`.
+  OptionSpec {
+    name: "network.bridges",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  // The pluggable transport program, such as lyrebird for obfs4.
+  OptionSpec {
+    name: "network.transport_command",
+    kind: Kind::Path,
     catalog: false,
     default: || Value::None,
   },
@@ -152,6 +173,17 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Flag(true),
   },
 ];
+
+/// A pluggable transport from `network.transport`.
+#[derive(Debug, Clone)]
+pub struct Transport {
+  /// The transport, such as `obfs4`.
+  pub name: String,
+  /// Its program.
+  pub command: std::path::PathBuf,
+  /// The bridges it reaches relays through.
+  pub bridges: Vec<kimquy_wire::Bridge>,
+}
 
 /// Options of built-in sources that show the node's address.
 const EXPOSING_SOURCES: [&str; 1] = ["sources.http.enabled"];
@@ -199,6 +231,7 @@ impl NodeConfig {
     }
     config.net_config([0; 32])?.validate()?;
     config.check_sources()?;
+    config.transport()?;
     Ok(config)
   }
 
@@ -250,6 +283,55 @@ impl NodeConfig {
         "{name} is {other}, expected true or false"
       ))),
     }
+  }
+
+  /// The pluggable transport the node's relay connections go through, with
+  /// its program and bridges; `None` for direct connections. Refuses a
+  /// transport without bridges or program, on a node that is not
+  /// relay-only, or with a relay no bridge leads to.
+  pub fn transport(&self) -> Result<Option<Transport>, NodeError> {
+    let name = match self.get("network.transport", Scope::Global)?.0 {
+      Value::Text(name) if name != "direct" => name,
+      _ => return Ok(None),
+    };
+    let command = match self.get("network.transport_command", Scope::Global)?.0 {
+      Value::Text(path) => std::path::PathBuf::from(path),
+      _ => {
+        return Err(config_error(format!(
+          "network.transport = \"{name}\" needs network.transport_command, the transport's program"
+        )));
+      }
+    };
+    if !self.relay_only()? {
+      return Err(config_error(format!(
+        "network.transport = \"{name}\" needs network.address = \"relay-only\", so no direct path bypasses the transport"
+      )));
+    }
+    let bridges = self
+      .list("network.bridges")?
+      .iter()
+      .map(|line| line.parse::<kimquy_wire::Bridge>())
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| config_error(format!("network.bridges: {e}")))?;
+    if bridges.is_empty() {
+      return Err(config_error(format!(
+        "network.transport = \"{name}\" needs at least one entry in network.bridges"
+      )));
+    }
+    for relay in self.list("network.relays")? {
+      let bridged = kimquy_wire::bridge::relay_endpoint(&relay)
+        .is_ok_and(|(host, port)| bridges.iter().any(|b| b.leads_to(&host, port)));
+      if !bridged {
+        return Err(config_error(format!(
+          "network.relays: no bridge in network.bridges leads to {relay}"
+        )));
+      }
+    }
+    Ok(Some(Transport {
+      name,
+      command,
+      bridges,
+    }))
   }
 
   fn relay_only(&self) -> Result<bool, NodeError> {
@@ -338,6 +420,7 @@ impl NodeConfig {
       dht_per_range: usize::try_from(self.number("network.dht_per_range", Scope::Global)?)
         .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
       seeds: self.list("network.seeds")?,
+      proxy: None,
     })
   }
 }
@@ -398,6 +481,8 @@ fn read_value(spec: &OptionSpec, value: Toml) -> Result<Value, NodeError> {
       Value::Number(parse_size(&text).ok_or_else(|| wrong("a size, such as \"500 GiB\""))?)
     }
     (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
+    (Kind::Path, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
+    (Kind::Path, _) => return Err(wrong("a file path")),
     (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
     (Kind::Flag, _) => return Err(wrong("true or false")),
   })
@@ -446,6 +531,32 @@ mod tests {
       "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
     ));
     assert!(refused.is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn a_transport_needs_relay_only_a_program_and_a_bridge_for_every_relay() -> Result<(), NodeError>
+  {
+    let config = |address: &str, relays: &str, bridges: &str, command: &str| {
+      NodeConfig::parse(&format!(
+        "[network]\naddress = \"{address}\"\nrelays = [{relays}]\ntransport = \"obfs4\"\nbridges = [{bridges}]\n{command}"
+      ))
+    };
+    let relay = "\"https://relay.example.org\"";
+    let bridge = "\"obfs4 192.0.2.3:443 https://relay.example.org cert=Ab iat-mode=0\"";
+    let program = "transport_command = \"/usr/bin/lyrebird\"\n";
+    let transport = config("relay-only", relay, bridge, program)?
+      .transport()?
+      .ok_or("no transport")
+      .map_err(|e| config_error(e.into()))?;
+    assert_eq!(transport.name, "obfs4");
+    assert_eq!(transport.bridges.len(), 1);
+    assert!(config("public", relay, bridge, program).is_err());
+    assert!(config("relay-only", relay, "", program).is_err());
+    assert!(config("relay-only", relay, bridge, "").is_err());
+    let other_relay = "\"https://relay.example.org\", \"https://other.example.org\"";
+    assert!(config("relay-only", other_relay, bridge, program).is_err());
+    assert!(NodeConfig::parse("")?.transport()?.is_none());
     Ok(())
   }
 

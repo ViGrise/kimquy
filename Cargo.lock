@@ -2069,6 +2069,7 @@ dependencies = [
  "kimquy-search",
  "kimquy-sources",
  "kimquy-store",
+ "kimquy-wire",
  "n0-future",
  "tempfile",
  "thiserror 2.0.21",
@@ -2128,6 +2129,14 @@ dependencies = [
 [[package]]
 name = "kimquy-wire"
 version = "0.0.0"
+dependencies = [
+ "iroh",
+ "kimquy-erasure",
+ "kimquy-net",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
 
 [[package]]
 name = "lazy_static"

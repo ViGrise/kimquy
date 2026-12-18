@@ -37,6 +37,7 @@ async fn node(seed: u8) -> Result<Network, Box<dyn Error>> {
     pow_nonce: None,
     dht_per_range: 20,
     seeds: vec![],
+    proxy: None,
   };
   Ok(Network::bind(&config, Arc::new(Nothing)).await?)
 }

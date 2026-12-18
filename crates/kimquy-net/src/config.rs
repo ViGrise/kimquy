@@ -37,6 +37,9 @@ pub struct NetConfig {
   pub dht_per_range: usize,
   /// `network.seeds`: invite strings of nodes to join through.
   pub seeds: Vec<String>,
+  /// HTTP CONNECT proxy that relay connections go through, such as the one
+  /// a pluggable transport runs (`http://127.0.0.1:41234`).
+  pub proxy: Option<String>,
 }
 
 /// Default of [`NetConfig::dht_per_range`].
@@ -50,6 +53,7 @@ impl std::fmt::Debug for NetConfig {
       .field("bind", &self.bind)
       .field("dht_per_range", &self.dht_per_range)
       .field("seeds", &self.seeds)
+      .field("proxy", &self.proxy)
       .finish_non_exhaustive()
   }
 }
@@ -66,6 +70,11 @@ impl NetConfig {
       return Err(NetError::Config(
         "network.address = \"relay-only\" opens no direct path, so a bind address has no use"
           .into(),
+      ));
+    }
+    if self.proxy.is_some() && self.address != AddressMode::RelayOnly {
+      return Err(NetError::Config(
+        "relay connections through a transport need network.address = \"relay-only\", so no direct path bypasses it".into(),
       ));
     }
     if self.dht_per_range == 0 {
@@ -114,6 +123,12 @@ impl NetConfig {
     let mut builder = iroh::Endpoint::builder(presets::Minimal)
       .secret_key(SecretKey::from_bytes(&self.secret_key))
       .relay_mode(relay_mode);
+    if let Some(proxy) = &self.proxy {
+      let url: iroh::RelayUrl = proxy
+        .parse()
+        .map_err(|e| NetError::Config(format!("proxy {proxy}: {e}")))?;
+      builder = builder.proxy_url((*url).clone());
+    }
     builder = match self.address {
       AddressMode::Public => match self.bind {
         Some(addr) => builder

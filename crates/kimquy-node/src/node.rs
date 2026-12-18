@@ -18,6 +18,7 @@ use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
 use kimquy_sources::{HttpSource, Source};
 use kimquy_store::Store;
+use kimquy_wire::Wire;
 use tokio::sync::Notify;
 
 mod read;
@@ -35,6 +36,8 @@ use crate::{
 const KEY_FILE: &str = "node.key";
 const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
+/// State folder of the pluggable transport program.
+const TRANSPORT_FOLDER: &str = "transport";
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
 
@@ -75,6 +78,8 @@ pub struct Node {
   audited: Mutex<HashMap<CatalogId, u64>>,
   /// External sources, used when holders cannot rebuild a group.
   sources: Vec<Arc<dyn Source>>,
+  /// The pluggable transport relay connections go through, while it runs.
+  _wire: Option<Wire>,
 }
 
 impl Node {
@@ -86,6 +91,21 @@ impl Node {
     let secret_key = load_or_create_key(&folder.join(KEY_FILE))?;
     let mut net_config = config.net_config(secret_key)?;
     net_config.pow_nonce = Some(load_or_find_pow(&folder.join(POW_FILE), secret_key).await?);
+    let wire = match config.transport()? {
+      Some(transport) => {
+        let wire = Wire::start(
+          &transport.name,
+          &transport.command,
+          &folder.join(TRANSPORT_FOLDER),
+          transport.bridges,
+        )
+        .await
+        .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+        net_config.proxy = Some(wire.proxy_url());
+        Some(wire)
+      }
+      None => None,
+    };
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
     let provider = Arc::new(NodeProvider::new(
@@ -103,6 +123,7 @@ impl Node {
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
       sources: vec![Arc::new(HttpSource::new())],
+      _wire: wire,
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),

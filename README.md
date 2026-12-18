@@ -87,7 +87,7 @@ storage.quota = 0   # searchable and readable, nothing held
 
 ## Project status
 
-Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits and self-healing work and are tested on local networks; censorship-resistant transports are designed but not built. See the [roadmap](docs/design.md#roadmap).
+Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits, self-healing, external sources and pluggable transports (obfs4, Snowflake) work and are tested on local networks; the transports are tested with a stand-in, not yet with the real programs, and nothing has run across countries yet. See the [roadmap](docs/design.md#roadmap).
 
 ## Contributing
 
