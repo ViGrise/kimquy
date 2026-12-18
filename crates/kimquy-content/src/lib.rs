@@ -12,6 +12,7 @@ pub mod cbor;
 mod compression;
 mod frames;
 mod groups;
+pub mod proof;
 
 use std::fmt;
 use std::fs::File;
