@@ -22,6 +22,7 @@ use kimquy_wire::Wire;
 use tokio::sync::Notify;
 
 mod locations;
+mod pace;
 mod read;
 mod replicate;
 

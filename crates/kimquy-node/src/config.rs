@@ -248,6 +248,13 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  // Bytes per second each catalog's replication may fetch; 0 for no limit.
+  OptionSpec {
+    name: "healing.bandwidth",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(0),
+  },
 ];
 
 /// The placeholder for a plugin's name in [`OptionSpec::name`].
@@ -596,6 +603,12 @@ impl NodeConfig {
       std::time::Duration::from_secs(wait)
         + std::time::Duration::from_secs_f64(bytes as f64 / rate as f64),
     ))
+  }
+
+  /// `healing.bandwidth` for `catalog`: bytes per second its replication
+  /// may fetch, or 0 for no limit.
+  pub fn healing_bandwidth(&self, catalog: CatalogId) -> Result<u64, NodeError> {
+    self.number("healing.bandwidth", Scope::Catalog(catalog))
   }
 
   /// Whether the node replicates content of `catalog` under `license`

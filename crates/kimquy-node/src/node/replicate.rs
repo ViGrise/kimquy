@@ -17,6 +17,7 @@ use kimquy_replicate::healing::{Heal, decide, default_threshold, live};
 use kimquy_replicate::placement::{Holder, Limits, place_group};
 use kimquy_store::{Owner, StoreError};
 
+use super::pace::Pace;
 use super::{Node, lock, now};
 use crate::NodeError;
 use crate::config::SourcePurpose;
@@ -310,6 +311,7 @@ impl Node {
     }
     let mut peers = Peers::new(self);
     let mut used = self.used(owner)?;
+    let mut pace = Pace::new(self.config.healing_bandwidth(catalog)?);
     for (_, visible) in view.iter() {
       let record = &visible.entry;
       let content = record.content_id;
@@ -344,6 +346,7 @@ impl Node {
           used: &mut used,
           held: &held,
           healing: self.config.enabled("healing.enabled", catalog)?,
+          pace: &mut pace,
           report: &mut report,
         };
         round.run().await?;
@@ -555,6 +558,8 @@ struct GroupRound<'a, 'b> {
   held: &'b HashSet<ShardId>,
   /// `healing.enabled`: whether this node rebuilds groups.
   healing: bool,
+  /// `healing.bandwidth`, over the shards and source bytes fetched.
+  pace: &'b mut Pace,
   report: &'b mut Replication,
 }
 
@@ -662,6 +667,7 @@ impl GroupRound<'_, '_> {
             Heal::Fetch(holder) => {
               match self.peers.shard(self.holders.keys[holder], id, &hash).await {
                 Some(bytes) => {
+                  self.pace.spend(bytes.len() as u64).await;
                   self.keep(index, &bytes)?;
                   self.report.fetched += 1;
                 }
@@ -748,6 +754,9 @@ impl GroupRound<'_, '_> {
         for (holder, claim) in claims.iter().enumerate().skip(1) {
           if bytes.is_none() && claim.as_ref().is_some_and(|s| s.contains(&index)) {
             bytes = self.peers.shard(self.holders.keys[holder], id, &hash).await;
+            if let Some(bytes) = &bytes {
+              self.pace.spend(bytes.len() as u64).await;
+            }
           }
         }
         bytes
@@ -790,6 +799,7 @@ impl GroupRound<'_, '_> {
       .await
     {
       Ok(shards) => {
+        self.pace.spend(self.group_len()?).await;
         self.keep_rebuilt(&shards, placed, wanted, claims)?;
         Ok(true)
       }
