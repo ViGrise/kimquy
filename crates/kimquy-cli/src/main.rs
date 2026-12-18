@@ -5,9 +5,12 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use kimquy_catalog::{CatalogId, Jurisdictions, License, RemovalReason};
+use kimquy_catalog::{
+  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Jurisdictions, License, Record, RemovalReason,
+};
 use kimquy_content::ContentId;
 use kimquy_node::{Catalogs, FileInfo, Node, NodeConfig, Origin, Scope};
+use kimquy_search::{HitKind, Search, SearchIndex};
 
 /// Kimquy: a decentralized network that preserves openly licensed and
 /// public-domain content.
@@ -31,6 +34,29 @@ enum Command {
     /// Seconds between upkeep rounds.
     #[arg(long, default_value_t = 600)]
     interval: u64,
+  },
+  /// Searches the catalogs this node follows. Queries never leave the machine.
+  Search {
+    /// Words to find; every word must match, accents and case are ignored.
+    query: Vec<String>,
+    /// Only this catalog.
+    #[arg(long)]
+    catalog: Option<CatalogId>,
+    /// Only this license id, such as CC0-1.0 or public-domain.
+    #[arg(long)]
+    license: Option<String>,
+    /// Only this language (BCP 47 tag).
+    #[arg(long)]
+    lang: Option<String>,
+    /// Only this MIME type.
+    #[arg(long = "type")]
+    media_type: Option<String>,
+    /// Search catalogs listed by directories instead of files.
+    #[arg(long)]
+    catalogs: bool,
+    /// Most results.
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
   },
   /// Shows configuration options.
   Config {
@@ -188,6 +214,42 @@ fn run(cli: Cli) -> Result<(), String> {
           .map_err(error)
       })
     }
+    Command::Search {
+      query,
+      catalog,
+      license,
+      lang,
+      media_type,
+      catalogs,
+      limit,
+    } => {
+      let index = SearchIndex::open_read_only(&store.join(kimquy_node::SEARCH_FOLDER))
+        .map_err(|e| e.to_string())?;
+      let search = Search {
+        text: query.join(" "),
+        catalog,
+        license,
+        language: lang,
+        media_type,
+        catalogs,
+        limit,
+        ..Search::default()
+      };
+      for hit in index.search(&search).map_err(|e| e.to_string())? {
+        match hit.kind {
+          HitKind::File { path, size, .. } => {
+            println!(
+              "{}  [{}]  {} bytes  {}  (catalog {})",
+              hit.title, hit.license, size, path, hit.catalog
+            )
+          }
+          HitKind::Catalog { catalog_id } => {
+            println!("{}  [{}]  catalog {catalog_id}", hit.title, hit.license)
+          }
+        }
+      }
+      Ok(())
+    }
     Command::Config {
       command: ConfigCommand::Show { catalog },
     } => {
@@ -223,24 +285,44 @@ fn run(cli: Cli) -> Result<(), String> {
         }
         CatalogCommand::List => {
           for id in catalogs.known().map_err(error)? {
-            match catalogs.view(&id) {
-              Ok(Some((verified, view))) => {
-                println!(
-                  "{id}  {}  (version {}, {} files)",
-                  verified.header.name,
-                  verified.header.seq,
-                  view.len()
-                );
+            let Some(head) = catalogs.head(&id).map_err(error)? else {
+              continue;
+            };
+            let header = match head.verify() {
+              Ok((verified, _)) => verified.header,
+              Err(e) => {
+                println!("{id}  (does not verify: {e})");
+                continue;
               }
+            };
+            let entries = match header.kind {
+              CatalogKind::Content => catalogs
+                .view::<Record>(&id)
+                .map(|v| v.map(|(_, v)| (v.len(), "files"))),
+              CatalogKind::Directory => catalogs
+                .view::<DirectoryEntry>(&id)
+                .map(|v| v.map(|(_, v)| (v.len(), "catalogs"))),
+              CatalogKind::Blocklist => catalogs
+                .view::<BlockEntry>(&id)
+                .map(|v| v.map(|(_, v)| (v.len(), "blocked"))),
+            };
+            match entries {
+              Ok(Some((count, what))) => println!(
+                "{id}  {}  (version {}, {count} {what})",
+                header.name, header.seq
+              ),
               Ok(None) => {}
-              Err(e) => println!("{id}  (not synced: {e})"),
+              Err(e) => println!(
+                "{id}  {}  (version {}, not synced: {e})",
+                header.name, header.seq
+              ),
             }
           }
           Ok(())
         }
         CatalogCommand::Files { catalog } => {
           let (_, view) = catalogs
-            .view(&catalog)
+            .view::<Record>(&catalog)
             .map_err(error)?
             .ok_or("this node does not know the catalog")?;
           for (key, visible) in view.iter() {

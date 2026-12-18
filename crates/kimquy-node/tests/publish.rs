@@ -8,7 +8,8 @@ use std::fs;
 use common::view;
 use kimquy_catalog::{Jurisdictions, License, RemovalReason};
 use kimquy_erasure::{LayoutRecord, ShardId};
-use kimquy_node::{FileInfo, Node, NodeConfig};
+use kimquy_node::{FileInfo, Node, NodeConfig, SEARCH_FOLDER};
+use kimquy_search::{Search, SearchIndex};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -78,9 +79,25 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
     ))?,
   )
   .await?;
-  subscriber.upkeep().await?;
+  let upkeep = subscriber.upkeep().await?;
+  assert_eq!(upkeep.indexed, vec![catalog]);
   let listed = view(subscriber.catalogs(), &catalog)?;
   assert_eq!(listed.len(), 2);
+  let index = SearchIndex::open_read_only(&subscriber_folder.path().join(SEARCH_FOLDER))?;
+  let found = |text: &str| -> Result<Vec<String>, Box<dyn Error>> {
+    let search = Search {
+      text: text.into(),
+      ..Search::default()
+    };
+    Ok(
+      index
+        .search(&search)?
+        .into_iter()
+        .map(|hit| hit.title)
+        .collect(),
+    )
+  };
+  assert_eq!(found("truyen kieu")?, ["Truyện Kiều"]);
   let poem_record = &listed.get(&poem_id.0).ok_or("poem not listed")?.entry;
   assert_eq!(poem_record.media_type, "text/plain");
   assert_eq!(poem_record.size, fs::metadata(&poem)?.len());
@@ -117,6 +134,14 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
   subscriber.upkeep().await?;
   let listed = view(subscriber.catalogs(), &catalog)?;
   assert_eq!(listed.len(), 1);
+  // The read-only index follows the node's commits after a short delay.
+  let mut tries = 0;
+  while !found("truyen kieu")?.is_empty() && tries < 50 {
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    tries += 1;
+  }
+  assert!(found("truyen kieu")?.is_empty());
+  assert_eq!(found("map")?, ["Map"]);
   assert!(listed.get(&poem_id.0).is_none());
 
   subscriber.shutdown().await?;

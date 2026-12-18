@@ -149,3 +149,16 @@ fn config_show_names_the_scope_of_each_value() -> TestResult {
   assert!(String::from_utf8_lossy(&refused.stderr).contains("network.relays"));
   Ok(())
 }
+
+#[test]
+fn search_before_the_node_built_an_index_says_so() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let output = kimquy(
+    home.path(),
+    &home.path().join("kimquy.toml"),
+    &["search", "kieu"],
+  )?;
+  assert!(!output.status.success());
+  assert!(String::from_utf8_lossy(&output.stderr).contains("run the node first"));
+  Ok(())
+}

@@ -39,6 +39,12 @@ pub enum SearchError {
   /// The index folder could not be opened.
   #[error("cannot open the search index folder: {0}")]
   Folder(#[from] tantivy::directory::error::OpenDirectoryError),
+  /// The index has not been built yet.
+  #[error("the search index has not been built yet; run the node first")]
+  NotBuilt,
+  /// The index was opened read-only.
+  #[error("the search index is open read-only")]
+  ReadOnly,
   /// Creating the index folder failed.
   #[error("I/O error: {0}")]
   Io(#[from] std::io::Error),
@@ -152,7 +158,8 @@ impl Fields {
 pub struct SearchIndex {
   index: Index,
   reader: IndexReader,
-  writer: IndexWriter,
+  /// `None` for a read-only index, which another process writes.
+  writer: Option<IndexWriter>,
   fields: Fields,
 }
 
@@ -168,6 +175,29 @@ impl SearchIndex {
     )
   }
 
+  /// Opens the index in `folder` for searching only, while another process,
+  /// such as the running node, writes it. Answers follow the writer's
+  /// commits.
+  pub fn open_read_only(folder: &Path) -> Result<Self, SearchError> {
+    let folder = folder.join(format!("v{INDEX_VERSION}"));
+    if !folder.exists() {
+      return Err(SearchError::NotBuilt);
+    }
+    let (_, fields) = Fields::schema();
+    let index = Index::open(MmapDirectory::open(&folder)?)?;
+    register_analyzer(&index);
+    let reader = index
+      .reader_builder()
+      .reload_policy(ReloadPolicy::OnCommitWithDelay)
+      .try_into()?;
+    Ok(Self {
+      index,
+      reader,
+      writer: None,
+      fields,
+    })
+  }
+
   /// An index held in memory.
   pub fn in_memory() -> Result<Self, SearchError> {
     let (schema, fields) = Fields::schema();
@@ -175,17 +205,12 @@ impl SearchIndex {
   }
 
   fn new(index: Index, fields: Fields) -> Result<Self, SearchError> {
-    // Folding accents lets "nguyen du" find "Nguyễn Du".
-    let analyzer = TextAnalyzer::builder(SimpleTokenizer::default())
-      .filter(LowerCaser)
-      .filter(AsciiFoldingFilter)
-      .build();
-    index.tokenizers().register(TOKENIZER, analyzer);
+    register_analyzer(&index);
     let reader = index
       .reader_builder()
       .reload_policy(ReloadPolicy::Manual)
       .try_into()?;
-    let writer = index.writer_with_num_threads(1, WRITER_MEMORY)?;
+    let writer = Some(index.writer_with_num_threads(1, WRITER_MEMORY)?);
     Ok(Self {
       index,
       reader,
@@ -200,7 +225,7 @@ impl SearchIndex {
     catalog: CatalogId,
     view: &MergedView<Record>,
   ) -> Result<(), SearchError> {
-    self.delete_catalog(catalog);
+    self.delete_catalog(catalog)?;
     let f = self.fields;
     for (_, visible) in view.iter() {
       let record = &visible.entry;
@@ -229,7 +254,7 @@ impl SearchIndex {
       if let Some(year) = record.date.as_deref().and_then(year_of) {
         doc.add_i64(f.year, year);
       }
-      self.writer.add_document(doc)?;
+      self.writer()?.add_document(doc)?;
     }
     self.commit()
   }
@@ -240,7 +265,7 @@ impl SearchIndex {
     catalog: CatalogId,
     view: &MergedView<DirectoryEntry>,
   ) -> Result<(), SearchError> {
-    self.delete_catalog(catalog);
+    self.delete_catalog(catalog)?;
     let f = self.fields;
     for (_, visible) in view.iter() {
       let entry = &visible.entry;
@@ -257,14 +282,14 @@ impl SearchIndex {
       for language in &entry.languages {
         doc.add_text(f.language, language);
       }
-      self.writer.add_document(doc)?;
+      self.writer()?.add_document(doc)?;
     }
     self.commit()
   }
 
   /// Drops every entry of `catalog`, as when the node unsubscribes.
   pub fn remove_catalog(&mut self, catalog: CatalogId) -> Result<(), SearchError> {
-    self.delete_catalog(catalog);
+    self.delete_catalog(catalog)?;
     self.commit()
   }
 
@@ -381,15 +406,18 @@ impl SearchIndex {
     doc
   }
 
-  fn delete_catalog(&mut self, catalog: CatalogId) {
-    self.writer.delete_term(Term::from_field_text(
-      self.fields.catalog,
-      &Hex(&catalog.0).to_string(),
-    ));
+  fn writer(&mut self) -> Result<&mut IndexWriter, SearchError> {
+    self.writer.as_mut().ok_or(SearchError::ReadOnly)
+  }
+
+  fn delete_catalog(&mut self, catalog: CatalogId) -> Result<(), SearchError> {
+    let term = Term::from_field_text(self.fields.catalog, &Hex(&catalog.0).to_string());
+    self.writer()?.delete_term(term);
+    Ok(())
   }
 
   fn commit(&mut self) -> Result<(), SearchError> {
-    self.writer.commit()?;
+    self.writer()?.commit()?;
     self.reader.reload()?;
     Ok(())
   }
@@ -412,4 +440,13 @@ impl fmt::Display for Hex<'_> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write_hex(f, self.0)
   }
+}
+
+/// Lowercases and folds accents, so "nguyen du" finds "Nguyễn Du".
+fn register_analyzer(index: &Index) {
+  let analyzer = TextAnalyzer::builder(SimpleTokenizer::default())
+    .filter(LowerCaser)
+    .filter(AsciiFoldingFilter)
+    .build();
+  index.tokenizers().register(TOKENIZER, analyzer);
 }

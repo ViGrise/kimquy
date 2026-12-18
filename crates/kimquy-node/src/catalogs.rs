@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use kimquy_catalog::tree::FolderNodes;
-use kimquy_catalog::{Branch, CatalogHead, CatalogId, MergedView, VerifiedCatalog};
+use kimquy_catalog::{Branch, CatalogHead, CatalogId, Entry, MergedView, VerifiedCatalog};
 
 use crate::NodeError;
 
@@ -61,11 +61,12 @@ impl Catalogs {
   }
 
   /// The verified header and merged view of `catalog` from the trees the
-  /// node holds; `None` when it keeps no head for it.
-  pub fn view(
+  /// node holds; `None` when it keeps no head for it. `E` is the entry kind
+  /// the header names: [`kimquy_catalog::Record`] for a content catalog.
+  pub fn view<E: Entry>(
     &self,
     catalog: &CatalogId,
-  ) -> Result<Option<(VerifiedCatalog, MergedView)>, NodeError> {
+  ) -> Result<Option<(VerifiedCatalog, MergedView<E>)>, NodeError> {
     let Some(head) = self.head(catalog)? else {
       return Ok(None);
     };
@@ -73,7 +74,7 @@ impl Catalogs {
     let nodes = self.nodes();
     let branches = roots
       .iter()
-      .map(|root| Ok((root.signer, Branch::load(&nodes, root)?)))
+      .map(|root| Ok((root.signer, Branch::<E>::load(&nodes, root)?)))
       .collect::<Result<Vec<_>, NodeError>>()?;
     let view = MergedView::new(branches.iter().map(|(signer, branch)| (*signer, branch)));
     Ok(Some((verified, view)))

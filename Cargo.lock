@@ -1994,6 +1994,7 @@ dependencies = [
  "kimquy-catalog",
  "kimquy-content",
  "kimquy-node",
+ "kimquy-search",
  "kimquy-store",
  "tempfile",
  "tokio",

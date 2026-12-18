@@ -7,10 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kimquy_catalog::{CatalogId, RemovalReason};
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard};
+
+use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record, RemovalReason};
 use kimquy_content::ContentId;
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
+use kimquy_search::SearchIndex;
 use kimquy_store::Store;
 
 use crate::{Catalogs, NodeConfig, NodeError, NodeProvider, publish_catalog, sync_catalog};
@@ -18,6 +22,15 @@ use crate::{Catalogs, NodeConfig, NodeError, NodeProvider, publish_catalog, sync
 const KEY_FILE: &str = "node.key";
 const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
+/// Search index folder under the store folder.
+pub const SEARCH_FOLDER: &str = "search";
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+  // A panic while holding the lock leaves plain data, which stays usable.
+  mutex
+    .lock()
+    .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// What one round of upkeep did.
 #[derive(Debug, Default)]
@@ -26,6 +39,8 @@ pub struct Upkeep {
   pub synced: Vec<CatalogId>,
   /// Catalogs whose head and holder record were published.
   pub announced: Vec<CatalogId>,
+  /// Catalogs whose search entries were rebuilt.
+  pub indexed: Vec<CatalogId>,
   /// Catalogs that failed to sync or publish, with the reason. A failure
   /// leaves the other catalogs and later rounds unaffected.
   pub failed: Vec<(CatalogId, String)>,
@@ -34,6 +49,9 @@ pub struct Upkeep {
 /// A running node.
 pub struct Node {
   folder: PathBuf,
+  search: Arc<Mutex<SearchIndex>>,
+  /// The head each catalog's search entries were built from.
+  indexed: Mutex<HashMap<CatalogId, Vec<u8>>>,
   config: NodeConfig,
   network: Network,
   catalogs: Catalogs,
@@ -58,8 +76,12 @@ impl Node {
     let network = Network::bind(&net_config, provider).await?;
     let cached = load_peers(&folder.join(PEERS_FILE))?;
     network.join(&cached, &net_config.seed_records()?).await;
+    let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
+      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     Ok(Self {
       folder: folder.to_path_buf(),
+      search: Arc::new(Mutex::new(search)),
+      indexed: Mutex::new(HashMap::new()),
       config,
       network,
       catalogs,
@@ -156,12 +178,82 @@ impl Node {
         }
       }
     }
+    report.indexed = self.index().await?;
     self.network.dht().expire();
     save_peers(
       &self.folder.join(PEERS_FILE),
       &self.network.dht().snapshot(),
     )?;
     Ok(report)
+  }
+
+  /// Rebuilds the search entries of each subscribed or published catalog
+  /// whose head changed, and drops the entries of every other catalog.
+  async fn index(&self) -> Result<Vec<CatalogId>, NodeError> {
+    let mut wanted = self.config.subscriptions();
+    wanted.extend(self.published()?);
+    let mut changed = Vec::new();
+    for catalog in &wanted {
+      if let Some(head) = self.catalogs.head(catalog)? {
+        let bytes = head.encode()?;
+        if lock(&self.indexed).get(catalog) != Some(&bytes) {
+          changed.push((*catalog, bytes));
+        }
+      }
+    }
+    let dropped: Vec<CatalogId> = self
+      .catalogs
+      .known()?
+      .into_iter()
+      .filter(|c| !wanted.contains(c))
+      .collect();
+    let (catalogs, search) = (self.catalogs.clone(), Arc::clone(&self.search));
+    let done =
+      tokio::task::spawn_blocking(move || -> Result<Vec<(CatalogId, Vec<u8>)>, NodeError> {
+        let mut index = lock(&search);
+        let search_error = |e: kimquy_search::SearchError| NodeError::Unavailable(e.to_string());
+        for catalog in dropped {
+          index.remove_catalog(catalog).map_err(search_error)?;
+        }
+        let mut done = Vec::new();
+        for (catalog, bytes) in changed {
+          let kind = match catalogs.head(&catalog)? {
+            Some(head) => head.verify()?.0.header.kind,
+            None => continue,
+          };
+          // A catalog whose trees are not all here yet is indexed after a later sync.
+          let built = match kind {
+            CatalogKind::Content => match catalogs.view::<Record>(&catalog) {
+              Ok(Some((_, view))) => index
+                .update_catalog(catalog, &view)
+                .map_err(search_error)
+                .map(|()| true)?,
+              _ => false,
+            },
+            CatalogKind::Directory => match catalogs.view::<DirectoryEntry>(&catalog) {
+              Ok(Some((_, view))) => index
+                .update_directory(catalog, &view)
+                .map_err(search_error)
+                .map(|()| true)?,
+              _ => false,
+            },
+            CatalogKind::Blocklist => true,
+          };
+          if built {
+            done.push((catalog, bytes));
+          }
+        }
+        Ok(done)
+      })
+      .await
+      .map_err(|e| NodeError::Unavailable(e.to_string()))??;
+    let mut indexed = lock(&self.indexed);
+    let mut rebuilt = Vec::new();
+    for (catalog, bytes) in done {
+      indexed.insert(catalog, bytes);
+      rebuilt.push(catalog);
+    }
+    Ok(rebuilt)
   }
 
   /// Catalogs the node publishes: those whose heads it keeps without

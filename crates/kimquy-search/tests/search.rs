@@ -256,3 +256,22 @@ fn years_and_sizes_filter_files() -> TestResult {
   assert_eq!(titles(&index, &both)?, ["Poems 2", "Poems 3"]);
   Ok(())
 }
+
+#[test]
+fn a_reader_searches_while_the_node_holds_the_index() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  assert!(matches!(
+    SearchIndex::open_read_only(folder.path()),
+    Err(kimquy_search::SearchError::NotBuilt)
+  ));
+  let mut writer = SearchIndex::open(folder.path())?;
+  writer.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+
+  let mut reader = SearchIndex::open_read_only(folder.path())?;
+  assert_eq!(titles(&reader, &search("tien"))?, ["Lục Vân Tiên"]);
+  assert!(matches!(
+    reader.remove_catalog(CatalogId([9; 32])),
+    Err(kimquy_search::SearchError::ReadOnly)
+  ));
+  Ok(())
+}
