@@ -21,14 +21,50 @@ pub fn default_threshold(data: usize, total: usize) -> usize {
   (total * 9 / 10).max(data + 1).min(total)
 }
 
-/// The distinct shard indices that holders marked in `counted` say they hold.
+/// The live shards of a group: shard indices that holders marked in
+/// `counted` say they hold, with each holder covering at most one index, so
+/// a node that holds several shards, such as a whole file, counts once. A
+/// group survives losing nodes, so shards on one node are one shard of
+/// durability. The indices come from a maximum matching of holders to the
+/// indices they hold.
 pub fn live(held: &[Option<BTreeSet<usize>>], counted: &[bool]) -> BTreeSet<usize> {
-  held
+  let holders: Vec<&BTreeSet<usize>> = held
     .iter()
     .zip(counted)
     .filter(|&(_, &counted)| counted)
-    .flat_map(|(set, _)| set.iter().flatten().copied())
-    .collect()
+    .filter_map(|(set, _)| set.as_ref())
+    .collect();
+  // `owner[index]` is the holder an index is matched to.
+  let mut owner: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+  for holder in 0..holders.len() {
+    let mut seen = BTreeSet::new();
+    augment(holder, &holders, &mut owner, &mut seen);
+  }
+  owner.into_keys().collect()
+}
+
+/// Finds an index for `holder`, moving earlier holders to other indices
+/// they hold when that frees one (Kuhn's augmenting paths).
+fn augment(
+  holder: usize,
+  holders: &[&BTreeSet<usize>],
+  owner: &mut std::collections::BTreeMap<usize, usize>,
+  seen: &mut BTreeSet<usize>,
+) -> bool {
+  for &index in holders[holder] {
+    if !seen.insert(index) {
+      continue;
+    }
+    let free = match owner.get(&index) {
+      None => true,
+      Some(&other) => augment(other, holders, owner, seen),
+    };
+    if free {
+      owner.insert(index, holder);
+      return true;
+    }
+  }
+  false
 }
 
 /// Decides about shard `wanted` of a group. Holder 0 is this node.
@@ -77,6 +113,18 @@ pub fn decide(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_holder_of_several_shards_counts_once() {
+    // A whole file on holder 0 holds all four shards; holder 1 holds one.
+    let whole = sets(&[Some(&[0, 1, 2, 3]), Some(&[2])]);
+    assert_eq!(live(&whole, &[true, true]).len(), 2);
+    // Holder 1 holds only shard 0, which holder 0 also holds: still two.
+    let overlap = sets(&[Some(&[0, 1]), Some(&[0])]);
+    assert_eq!(live(&overlap, &[true, true]).len(), 2);
+    // A holder that does not count adds nothing.
+    assert_eq!(live(&whole, &[true, false]).len(), 1);
+  }
 
   fn sets(held: &[Option<&[usize]>]) -> Vec<Option<BTreeSet<usize>>> {
     held
