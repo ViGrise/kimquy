@@ -7,6 +7,7 @@
 //! blocklists, license rules); the network layer moves bytes and checks
 //! object hashes. See `docs/design.md`, section 4.
 
+pub mod audit;
 pub mod bootstrap;
 mod config;
 pub mod dht;
@@ -27,6 +28,7 @@ pub use config::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig};
 pub use iroh::EndpointAddr as PeerAddr;
 pub use protocol::{FETCH_ALPN, Request};
 
+use audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use dht::{DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use protocol::{ERROR, FOUND, MAX_ERROR, MAX_REQUEST, NOT_FOUND};
 
@@ -131,6 +133,12 @@ impl Network {
       .map_err(|e| NetError::Bind(e.to_string()))?
       .add(DhtLookup::new(&dht));
     let router = Router::builder(endpoint)
+      .accept(
+        AUDIT_ALPN,
+        AuditHandler {
+          provider: Arc::clone(&provider),
+        },
+      )
       .accept(FETCH_ALPN, FetchHandler { provider })
       .accept(DHT_ALPN, DhtHandler(dht.clone()))
       .spawn();
@@ -197,6 +205,31 @@ impl Network {
     Ok(Peer { connection })
   }
 
+  /// Sends `challenge` to the holder at `addr`. Returns `None` when the
+  /// holder says it does not have the shard. The caller checks the proofs
+  /// and the deadline.
+  pub async fn audit(
+    &self,
+    addr: impl Into<EndpointAddr>,
+    challenge: &Challenge,
+  ) -> Result<Option<Answer>, NetError> {
+    let connection = self
+      .endpoint()
+      .connect(addr, AUDIT_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    let response = exchange(&connection, &challenge.encode()?, MAX_ANSWER).await?;
+    response
+      .map(|bytes| {
+        let answer = Answer::decode(&bytes)?;
+        if answer.nonce != challenge.nonce {
+          return Err(NetError::Protocol("the answer echoes another nonce".into()));
+        }
+        Ok(answer)
+      })
+      .transpose()
+  }
+
   /// Closes every connection and stops serving.
   pub async fn shutdown(self) -> Result<(), NetError> {
     self
@@ -225,24 +258,7 @@ impl Peer {
 
   /// Sends `request` and returns the bytes, or `None` when the peer does not have them.
   pub async fn fetch(&self, request: Request) -> Result<Option<Vec<u8>>, NetError> {
-    let (mut send, mut recv) = self.connection.open_bi().await.map_err(stream_error)?;
-    send
-      .write_all(&request.encode()?)
-      .await
-      .map_err(stream_error)?;
-    send.finish().map_err(stream_error)?;
-    let response = recv
-      .read_to_end(1 + request.max_response())
-      .await
-      .map_err(stream_error)?;
-    match response.split_first() {
-      Some((&FOUND, bytes)) => Ok(Some(bytes.to_vec())),
-      Some((&NOT_FOUND, [])) => Ok(None),
-      Some((&ERROR, message)) => Err(NetError::Remote(
-        String::from_utf8_lossy(&message[..message.len().min(MAX_ERROR)]).into_owned(),
-      )),
-      _ => Err(NetError::Protocol("unknown response".into())),
-    }
+    exchange(&self.connection, &request.encode()?, request.max_response()).await
   }
 
   /// Fetches the bytes whose BLAKE3 hash is `hash`, and checks them.
@@ -292,9 +308,42 @@ impl ProtocolHandler for FetchHandler {
   }
 }
 
+/// Sends one request on a new stream and reads the status and payload.
+async fn exchange(
+  connection: &Connection,
+  request: &[u8],
+  max_response: usize,
+) -> Result<Option<Vec<u8>>, NetError> {
+  let (mut send, mut recv) = connection.open_bi().await.map_err(stream_error)?;
+  send.write_all(request).await.map_err(stream_error)?;
+  send.finish().map_err(stream_error)?;
+  let response = recv
+    .read_to_end(1 + max_response)
+    .await
+    .map_err(stream_error)?;
+  match response.split_first() {
+    Some((&FOUND, bytes)) => Ok(Some(bytes.to_vec())),
+    Some((&NOT_FOUND, [])) => Ok(None),
+    Some((&ERROR, message)) => Err(NetError::Remote(
+      String::from_utf8_lossy(&message[..message.len().min(MAX_ERROR)]).into_owned(),
+    )),
+    _ => Err(NetError::Protocol("unknown response".into())),
+  }
+}
+
+/// Writes a status byte and payload and waits until the peer has them.
+async fn respond(mut send: SendStream, status: u8, payload: &[u8]) -> Result<(), NetError> {
+  send.write_all(&[status]).await.map_err(stream_error)?;
+  send.write_all(payload).await.map_err(stream_error)?;
+  send.finish().map_err(stream_error)?;
+  // Waits until the peer has the whole response before the stream is dropped.
+  let _ = send.stopped().await;
+  Ok(())
+}
+
 async fn serve(
   provider: Arc<dyn Provider>,
-  mut send: SendStream,
+  send: SendStream,
   mut recv: RecvStream,
 ) -> Result<(), NetError> {
   let request = recv.read_to_end(MAX_REQUEST).await.map_err(stream_error)?;
@@ -309,12 +358,7 @@ async fn serve(
       }
     }
   };
-  send.write_all(&[status]).await.map_err(stream_error)?;
-  send.write_all(&payload).await.map_err(stream_error)?;
-  send.finish().map_err(stream_error)?;
-  // Waits until the peer has the whole response before the stream is dropped.
-  let _ = send.stopped().await;
-  Ok(())
+  respond(send, status, &payload).await
 }
 
 fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8>>> {
@@ -323,4 +367,60 @@ fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8
     Request::Shard(id) => provider.shard(id),
     Request::Head(catalog) => provider.head(&catalog),
   }
+}
+
+#[derive(Clone)]
+struct AuditHandler {
+  provider: Arc<dyn Provider>,
+}
+
+impl fmt::Debug for AuditHandler {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("AuditHandler")
+  }
+}
+
+impl ProtocolHandler for AuditHandler {
+  async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+    while let Ok((send, mut recv)) = connection.accept_bi().await {
+      let provider = Arc::clone(&self.provider);
+      tokio::spawn(async move {
+        let Ok(request) = recv.read_to_end(MAX_REQUEST).await else {
+          return;
+        };
+        let (status, payload) = match Challenge::decode(&request) {
+          Err(e) => (ERROR, e.to_string().into_bytes()),
+          Ok(challenge) => {
+            match tokio::task::spawn_blocking(move || prove(provider.as_ref(), challenge)).await {
+              Ok(Ok(Some(bytes))) => (FOUND, bytes),
+              Ok(Ok(None)) => (NOT_FOUND, Vec::new()),
+              Ok(Err(e)) => (ERROR, e.to_string().into_bytes()),
+              Err(_) => (ERROR, b"the peer could not read it".to_vec()),
+            }
+          }
+        };
+        let _ = respond(send, status, &payload).await;
+      });
+    }
+    Ok(())
+  }
+}
+
+/// Answers a challenge from the shard the provider holds, rehashing it to
+/// build the proofs.
+fn prove(provider: &dyn Provider, challenge: Challenge) -> Result<Option<Vec<u8>>, NetError> {
+  let shard = provider
+    .shard(challenge.shard)
+    .map_err(|_| NetError::Remote("the peer could not read it".into()))?;
+  let Some(shard) = shard else {
+    return Ok(None);
+  };
+  let proofs = kimquy_content::proof::prove_chunks(&shard, &challenge.chunks)
+    .ok_or_else(|| NetError::Protocol("a chunk lies past the end of the shard".into()))?;
+  Answer {
+    nonce: challenge.nonce,
+    proofs,
+  }
+  .encode()
+  .map(Some)
 }

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use kimquy_content::ContentId;
 use kimquy_erasure::ShardId;
 use kimquy_net::Request;
+use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::dht::{
   AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
 };
@@ -95,6 +96,43 @@ fn dht_vectors_match() -> Result<(), Box<dyn Error>> {
     "answer": hex(&answer.encode()?),
   });
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/dht-v1.json");
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  assert_eq!(
+    actual,
+    expected,
+    "actual vectors:\n{}",
+    serde_json::to_string_pretty(&actual)?
+  );
+  Ok(())
+}
+
+#[test]
+fn audit_vectors_match() -> Result<(), Box<dyn Error>> {
+  let shard: Vec<u8> = (0..3000u32).map(|n| (n % 251) as u8).collect();
+  let challenge = Challenge {
+    shard: ShardId {
+      content_id: ContentId([0x66; 32]),
+      group: 3,
+      index: 17,
+    },
+    chunks: vec![0, 2],
+    nonce: [0x77; 16],
+  };
+  let answer = Answer {
+    nonce: challenge.nonce,
+    proofs: kimquy_content::proof::prove_chunks(&shard, &challenge.chunks).ok_or("proofs")?,
+  };
+  let challenge_bytes = challenge.encode()?;
+  let answer_bytes = answer.encode()?;
+  assert_eq!(Challenge::decode(&challenge_bytes)?, challenge);
+  assert_eq!(Answer::decode(&answer_bytes)?, answer);
+  let actual = json!({
+    "shard": hex(&shard),
+    "shard_hash": hex(blake3::hash(&shard).as_bytes()),
+    "challenge": hex(&challenge_bytes),
+    "answer": hex(&answer_bytes),
+  });
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/audit-v1.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

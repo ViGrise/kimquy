@@ -8,12 +8,15 @@ use std::sync::Arc;
 
 use iroh::tls::CaTlsConfig;
 use kimquy_content::ContentId;
+use kimquy_content::proof::verify_chunk;
 use kimquy_erasure::ShardId;
+use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, NetError, Network, Provider};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// Serves fixed objects, shards and heads; `lie` serves wrong bytes for every object.
+/// Serves fixed objects, shards and heads; `lie` serves wrong bytes for
+/// every object and one changed byte in every shard.
 #[derive(Default)]
 struct Fixed {
   objects: HashMap<[u8; 32], Vec<u8>>,
@@ -34,7 +37,13 @@ impl Provider for Fixed {
   }
 
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
-    Ok(self.shards.get(&id).cloned())
+    Ok(self.shards.get(&id).map(|b| {
+      let mut b = b.clone();
+      if self.lie {
+        b[0] ^= 1;
+      }
+      b
+    }))
   }
 
   fn merge_head(
@@ -67,6 +76,16 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
   }
 }
 
+const AUDITED: ShardId = ShardId {
+  content_id: ContentId([9; 32]),
+  group: 0,
+  index: 12,
+};
+
+fn audited_shard() -> Vec<u8> {
+  (0..100_000u32).map(|n| (n % 251) as u8).collect()
+}
+
 fn provider(lie: bool) -> Arc<Fixed> {
   let object = b"a catalog tree node".to_vec();
   let shard = ShardId {
@@ -76,7 +95,7 @@ fn provider(lie: bool) -> Arc<Fixed> {
   };
   Arc::new(Fixed {
     objects: HashMap::from([(*blake3::hash(&object).as_bytes(), object)]),
-    shards: HashMap::from([(shard, vec![1, 2, 3, 4])]),
+    shards: HashMap::from([(shard, vec![1, 2, 3, 4]), (AUDITED, audited_shard())]),
     heads: HashMap::from([([5; 32], b"heads".to_vec())]),
     lie,
   })
@@ -122,6 +141,60 @@ async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
   ));
 
   for node in [server, liar, client] {
+    node.shutdown().await?;
+  }
+  Ok(())
+}
+
+#[tokio::test]
+async fn a_holder_proves_chunks_of_the_shard_it_keeps() -> TestResult {
+  let holder = Network::bind(&config(4, AddressMode::Public, vec![]), provider(false)).await?;
+  let liar = Network::bind(&config(5, AddressMode::Public, vec![]), provider(true)).await?;
+  let auditor = Network::bind(
+    &config(6, AddressMode::Public, vec![]),
+    Arc::new(Fixed::default()),
+  )
+  .await?;
+  let hash = *blake3::hash(&audited_shard()).as_bytes();
+  let challenge = Challenge {
+    shard: AUDITED,
+    chunks: vec![0, 41, 97],
+    nonce: [3; 16],
+  };
+  let proves = |answer: &Answer| {
+    answer.proofs.len() == 3
+      && challenge
+        .chunks
+        .iter()
+        .zip(&answer.proofs)
+        .all(|(&chunk, proof)| verify_chunk(&hash, chunk, proof).is_some())
+  };
+
+  let answer = auditor
+    .audit(holder.addr(), &challenge)
+    .await?
+    .ok_or("no shard")?;
+  assert!(proves(&answer));
+  let forged = auditor
+    .audit(liar.addr(), &challenge)
+    .await?
+    .ok_or("no shard")?;
+  assert!(!proves(&forged), "a changed shard fails the audit");
+  let missing = Challenge {
+    shard: ShardId {
+      index: 13,
+      ..AUDITED
+    },
+    ..challenge.clone()
+  };
+  assert_eq!(auditor.audit(holder.addr(), &missing).await?, None);
+  let past_the_end = Challenge {
+    chunks: vec![98],
+    ..challenge.clone()
+  };
+  assert!(auditor.audit(holder.addr(), &past_the_end).await.is_err());
+
+  for node in [holder, liar, auditor] {
     node.shutdown().await?;
   }
   Ok(())

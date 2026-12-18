@@ -12,6 +12,8 @@ publish.workspace = true
 kimquy-catalog.workspace = true
 kimquy-erasure.workspace = true
 blake3.workspace = true
+kimquy-content.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

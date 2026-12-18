@@ -8,6 +8,7 @@
 //! objects against their hash; shards are checked against their layout
 //! record and heads by the catalog layer.
 
+use ciborium::Value;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN};
 use kimquy_erasure::ShardId;
@@ -43,14 +44,7 @@ impl Request {
   pub fn encode(&self) -> Result<Vec<u8>, NetError> {
     let map = match self {
       Request::Object(hash) => MapBuilder::new().bytes("object", hash),
-      Request::Shard(id) => MapBuilder::new().value(
-        "shard",
-        MapBuilder::new()
-          .bytes("content_id", &id.content_id.0)
-          .uint("group", u64::from(id.group))
-          .uint("index", u64::from(id.index))
-          .build(),
-      ),
+      Request::Shard(id) => MapBuilder::new().value("shard", shard_value(id)),
       Request::Head(catalog) => MapBuilder::new().bytes("head", catalog),
     };
     Ok(canonical_bytes(map.build())?)
@@ -64,15 +58,7 @@ impl Request {
     } else if let Some(catalog) = fields.hash_opt("head")? {
       Request::Head(catalog)
     } else {
-      let mut shard = Fields::new(fields.take("shard")?)?;
-      let narrow = |what: &str| NetError::Protocol(format!("shard {what} is too large"));
-      let id = ShardId {
-        content_id: ContentId(shard.hash("content_id")?),
-        group: u32::try_from(shard.uint("group")?).map_err(|_| narrow("group"))?,
-        index: u16::try_from(shard.uint("index")?).map_err(|_| narrow("index"))?,
-      };
-      closed(shard)?;
-      Request::Shard(id)
+      Request::Shard(decode_shard(fields.take("shard")?)?)
     };
     closed(fields)?;
     Ok(request)
@@ -88,7 +74,28 @@ impl Request {
   }
 }
 
-fn closed(fields: Fields) -> Result<(), NetError> {
+/// The CBOR map naming a shard: `content_id`, `group` and `index`.
+pub(crate) fn shard_value(id: &ShardId) -> Value {
+  MapBuilder::new()
+    .bytes("content_id", &id.content_id.0)
+    .uint("group", u64::from(id.group))
+    .uint("index", u64::from(id.index))
+    .build()
+}
+
+pub(crate) fn decode_shard(value: Value) -> Result<ShardId, NetError> {
+  let mut shard = Fields::new(value)?;
+  let narrow = |what: &str| NetError::Protocol(format!("shard {what} is too large"));
+  let id = ShardId {
+    content_id: ContentId(shard.hash("content_id")?),
+    group: u32::try_from(shard.uint("group")?).map_err(|_| narrow("group"))?,
+    index: u16::try_from(shard.uint("index")?).map_err(|_| narrow("index"))?,
+  };
+  closed(shard)?;
+  Ok(id)
+}
+
+pub(crate) fn closed(fields: Fields) -> Result<(), NetError> {
   if fields.finish()?.is_empty() {
     Ok(())
   } else {
