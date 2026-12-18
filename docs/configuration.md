@@ -21,9 +21,9 @@ sources.http.enabled = false
 
 ## Scopes
 
-An option is set globally, per catalog, or per file (ContentID); the file scope is designed and not built yet. The most specific scope that sets an option wins; an option not set anywhere takes its built-in default. A built-in default may follow another option, as source options follow `network.address`, but anything set explicitly is used as set.
+An option is set globally, per catalog in a `[catalog."<catalog-id>"]` table, or per file in a `[file."<content-id>"]` table; the Scopes column of each option lists where it may be set, and the node refuses it elsewhere. The most specific scope that sets an option wins; an option not set anywhere takes its built-in default. A built-in default may follow another option, as source options follow `network.address`, but anything set explicitly is used as set.
 
-`kimquy config show [--catalog <key>]` prints the value in effect for each option and the scope that set it.
+`kimquy config show [--catalog <catalog-id>] [--file <content-id>]` prints the value in effect for each option and the scope that set it.
 
 ## Validation
 
@@ -61,7 +61,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `storage.quota` (0 for a metadata-only catalog; shards, and pinned and imported whole files, count against it) | global, catalog | 0 |
-| `storage.pin` (`none`, `full`: keep every file whole under `store/files/`, within the quota) | global, catalog | `none` |
+| `storage.pin` (`none`, `full`: keep every file whole under `store/files/`, within the quota) | global, catalog, file | `none` |
 | `storage.count_published` (whether the whole files of a catalog this node publishes count against its quota) | global, catalog | off: the quota holds shards and pins for the network |
 
 ### `licenses`
@@ -74,7 +74,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog | `enabled`: `http` and `iroh-blobs` on with a public address, off with `relay-only`; `bittorrent` and plugins off. `fetch_for_*`: on |
+| `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog, file | `enabled`: `http` and `iroh-blobs` on with a public address, off with `relay-only`; `bittorrent` and plugins off. `fetch_for_*`: on |
 | `sources.<name>.rate` (bytes per second the source delivers), `sources.order` (source names, tried in this order after the catalog's holders; sources it leaves out come after, in the record's order) | global, catalog | no limit; `["iroh-blobs", "bittorrent", "http"]` |
 | `sources.reader_wait` (seconds), `sources.reader_min_rate` (bytes per second; 0 waits for holders) | global, catalog | 5; 256 KiB |
 | `sources.<plugin>.command`, `sources.<plugin>.exposes_address` (plugins only; `<plugin>` starts with `x-`) | global | none; true |
@@ -83,7 +83,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `bittorrent.seed` (seed the torrents of the whole files the node keeps for a catalog; refused with `relay-only`) | global, catalog | off |
+| `bittorrent.seed` (seed the torrents of the whole files the node keeps for a catalog; refused with `relay-only`) | global, catalog, file | off |
 | `bittorrent.bind` (local address and port the BitTorrent client accepts peers on while it seeds) | global | any |
 | `bittorrent.upload_rate`, `bittorrent.download_rate` (bytes per second) | global | no limit |
 | `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |

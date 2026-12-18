@@ -20,9 +20,9 @@ use kimquy_catalog::{CatalogId, MergedView, Record};
 use kimquy_erasure::{LayoutRecord, ShardId, shard_size};
 use kimquy_store::{Owner, StoreError};
 
-use crate::NodeError;
 use crate::node::pace::Pace;
 use crate::node::{Node, lock};
+use crate::{NodeError, Scope};
 use group::GroupRound;
 
 /// How long a holder may take to connect, send a shard or answer an audit.
@@ -187,7 +187,6 @@ impl Node {
       || self.config.enabled("storage.count_published", catalog)?;
     let mut used = self.used(owner, counts_whole)?;
     let mut pace = Pace::new(self.config.healing_bandwidth(catalog)?);
-    let pin = self.config.pins_whole_files(catalog)?;
     for (_, visible) in view.iter() {
       let record = &visible.entry;
       let content = record.content_id;
@@ -206,7 +205,10 @@ impl Node {
         report.missing += 1;
         continue;
       };
-      if pin {
+      if self
+        .config
+        .pins_whole_files(Scope::File(Some(catalog), content))?
+      {
         if used + layout.original_len() > quota {
           report.over_quota += 1;
         } else if self.pin(owner, record, &layout).await.is_ok() {

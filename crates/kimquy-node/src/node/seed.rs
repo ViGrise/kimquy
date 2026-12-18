@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use kimquy_bittorrent::Torrent;
-use kimquy_catalog::Record;
+use kimquy_catalog::{CatalogKind, Record};
 
 use super::Node;
-use crate::NodeError;
 use crate::publish::torrent_file;
+use crate::{NodeError, Scope};
 
 impl Node {
   /// Brings the seeded torrents in line with the whole files and options.
@@ -19,7 +19,10 @@ impl Node {
   pub(super) async fn seed(&self) -> Result<usize, NodeError> {
     let mut wanted: HashMap<[u8; 20], (Torrent, PathBuf)> = HashMap::new();
     for catalog in self.held()? {
-      if !self.config.seeds(catalog)? {
+      let Some(head) = self.catalogs.head(&catalog)? else {
+        continue;
+      };
+      if head.verify()?.0.header.kind != CatalogKind::Content {
         continue;
       }
       let Some((_, view)) = self.catalogs.view::<Record>(&catalog)? else {
@@ -28,7 +31,10 @@ impl Node {
       for (_, visible) in view.iter() {
         let record = &visible.entry;
         let content = record.content_id;
-        if self.blocklist.contains(&content) || !self.config.allows(catalog, &record.license)? {
+        if self.blocklist.contains(&content)
+          || !self.config.allows(catalog, &record.license)?
+          || !self.config.seeds(Scope::File(Some(catalog), content))?
+        {
           continue;
         }
         let listed: Vec<&str> = record

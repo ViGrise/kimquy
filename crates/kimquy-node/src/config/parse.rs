@@ -11,11 +11,19 @@ use crate::NodeError;
 
 /// Reads the options of `table`, whose keys may be nested (`[storage] quota`
 /// or `storage.quota`), into `values`.
+/// Which table of the configuration file options come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TableKind {
+  Global,
+  Catalog,
+  File,
+}
+
 pub(super) fn read_options(
   values: &mut BTreeMap<String, Value>,
   prefix: &str,
   table: Table,
-  in_catalog: bool,
+  table_kind: TableKind,
 ) -> Result<(), NodeError> {
   for (key, value) in table {
     let name = if prefix.is_empty() {
@@ -24,14 +32,20 @@ pub(super) fn read_options(
       format!("{prefix}.{key}")
     };
     if let Toml::Table(inner) = value {
-      read_options(values, &name, inner, in_catalog)?;
+      read_options(values, &name, inner, table_kind)?;
       continue;
     }
     let spec = spec(&name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
-    if in_catalog && !spec.catalog {
-      return Err(config_error(format!(
-        "{name} is set for the whole node, not per catalog"
-      )));
+    match table_kind {
+      TableKind::Catalog if !spec.catalog => {
+        return Err(config_error(format!(
+          "{name} is set for the whole node, not per catalog"
+        )));
+      }
+      TableKind::File if !spec.file => {
+        return Err(config_error(format!("{name} is not set per file")));
+      }
+      _ => {}
     }
     let value = read_value(&name, spec.kind, value)?;
     values.insert(name, value);

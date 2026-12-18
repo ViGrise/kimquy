@@ -7,10 +7,10 @@ fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeE
   let catalog: CatalogId = CATALOG.parse()?;
   let relay_only =
     "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
-  assert!(!NodeConfig::parse(relay_only)?.source_enabled("http", catalog)?);
-  assert!(NodeConfig::parse("")?.source_enabled("http", catalog)?);
+  assert!(!NodeConfig::parse(relay_only)?.source_enabled("http", Scope::Catalog(catalog))?);
+  assert!(NodeConfig::parse("")?.source_enabled("http", Scope::Catalog(catalog))?);
   // A swarm shows every peer's address, so BitTorrent waits for the operator.
-  assert!(!NodeConfig::parse("")?.source_enabled("bittorrent", catalog)?);
+  assert!(!NodeConfig::parse("")?.source_enabled("bittorrent", Scope::Catalog(catalog))?);
   let refused = NodeConfig::parse(&format!(
     "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
   ));
@@ -24,9 +24,9 @@ fn a_plugin_is_off_until_enabled_and_needs_a_program() -> Result<(), NodeError> 
   let command = "[sources.x-archive]\ncommand = \"/usr/local/bin/kimquy-source-archive\"\n";
   let config = NodeConfig::parse(command)?;
   assert_eq!(config.plugins()?.len(), 1);
-  assert!(!config.source_enabled("x-archive", catalog)?);
+  assert!(!config.source_enabled("x-archive", Scope::Catalog(catalog))?);
   let enabled = format!("{command}\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n");
-  assert!(NodeConfig::parse(&enabled)?.source_enabled("x-archive", catalog)?);
+  assert!(NodeConfig::parse(&enabled)?.source_enabled("x-archive", Scope::Catalog(catalog))?);
 
   let relay_only =
     "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
@@ -34,7 +34,7 @@ fn a_plugin_is_off_until_enabled_and_needs_a_program() -> Result<(), NodeError> 
   let hidden = format!(
     "{relay_only}{command}exposes_address = false\n\n[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"
   );
-  assert!(NodeConfig::parse(&hidden)?.source_enabled("x-archive", catalog)?);
+  assert!(NodeConfig::parse(&hidden)?.source_enabled("x-archive", Scope::Catalog(catalog))?);
 
   let refused = [
     format!("[catalog.\"{CATALOG}\"]\nsources.x-archive.enabled = true\n"),
@@ -130,4 +130,36 @@ fn sizes_read_both_unit_systems() {
   assert_eq!(parse_size("2TB"), Some(2_000_000_000_000));
   assert_eq!(parse_size("1048576"), Some(1 << 20));
   assert_eq!(parse_size("5 GiG"), None);
+}
+
+#[test]
+fn a_file_table_wins_over_its_catalog_and_the_node() -> Result<(), NodeError> {
+  let catalog: CatalogId = CATALOG.parse()?;
+  let file: ContentId = "22"
+    .repeat(32)
+    .parse()
+    .map_err(|_| config_error("id".into()))?;
+  let other: ContentId = "33"
+    .repeat(32)
+    .parse()
+    .map_err(|_| config_error("id".into()))?;
+  let config = NodeConfig::parse(&format!(
+    "[bittorrent]\nseed = true\n\n[catalog.\"{CATALOG}\"]\nstorage.pin = \"full\"\n\n[file.\"{file}\"]\nstorage.pin = \"none\"\nbittorrent.seed = false\n"
+  ))?;
+  assert!(!config.pins_whole_files(Scope::File(Some(catalog), file))?);
+  assert!(!config.seeds(Scope::File(Some(catalog), file))?);
+  assert!(config.pins_whole_files(Scope::File(Some(catalog), other))?);
+  assert!(config.seeds(Scope::File(Some(catalog), other))?);
+  assert!(
+    NodeConfig::parse(&format!("[file.\"{file}\"]\nstorage.quota = 0\n")).is_err(),
+    "an option without a file scope is refused in a file table"
+  );
+  assert!(
+    NodeConfig::parse(&format!(
+      "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n\n[file.\"{file}\"]\nbittorrent.seed = true\n"
+    ))
+    .is_err(),
+    "relay-only refuses seeding set for one file too"
+  );
+  Ok(())
 }

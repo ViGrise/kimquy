@@ -121,6 +121,10 @@ pub enum ConfigCommand {
     /// Shows the values in effect for this catalog.
     #[arg(long)]
     catalog: Option<CatalogId>,
+    /// Shows the values in effect for this file, as 64 hexadecimal digits,
+    /// with --catalog for the catalog that lists it.
+    #[arg(long)]
+    file: Option<String>,
   },
 }
 

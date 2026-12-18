@@ -17,6 +17,7 @@ use kimquy_sources::SourceError;
 
 use super::replicate::{Holders, Peers};
 use super::{Node, now};
+use crate::Scope;
 use crate::config::SourcePurpose;
 use crate::{NodeError, lock};
 
@@ -287,7 +288,8 @@ impl Node {
         .unwrap_or(order.len())
     });
     for (source, reference) in candidates {
-      if !self.config.source_used(source.name(), catalog, purpose)? {
+      let scope = Scope::File(Some(catalog), record.content_id);
+      if !self.config.source_used(source.name(), scope, purpose)? {
         continue;
       }
       let pair = (source.name().to_string(), reference.id.clone());

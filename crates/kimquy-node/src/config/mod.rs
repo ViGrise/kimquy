@@ -30,7 +30,7 @@ pub use options::{OPTIONS, OptionSpec};
 pub use parse::parse_size;
 
 use options::{PLUGIN, plugin_of, spec};
-use parse::{config_error, read_options};
+use parse::{TableKind, config_error, read_options};
 
 /// Where an option is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,6 +39,9 @@ pub enum Scope {
   Global,
   /// One catalog, in a `[catalog."<CatalogID>"]` table.
   Catalog(CatalogId),
+  /// One file, in a `[file."<ContentID>"]` table, listed by a catalog
+  /// whose table applies where the file's leaves an option unset.
+  File(Option<CatalogId>, ContentId),
 }
 
 /// Where the value in effect came from.
@@ -50,6 +53,8 @@ pub enum Origin {
   Global,
   /// The catalog's table.
   Catalog,
+  /// The file's table.
+  File,
 }
 
 /// An option value.
@@ -121,6 +126,7 @@ pub(super) const OPEN_LICENSES: &str = "open";
 pub struct NodeConfig {
   global: BTreeMap<String, Value>,
   catalogs: BTreeMap<CatalogId, BTreeMap<String, Value>>,
+  files: BTreeMap<ContentId, BTreeMap<String, Value>>,
   folders: Vec<PublishFolder>,
 }
 
@@ -142,15 +148,30 @@ impl NodeConfig {
             return Err(config_error(format!("catalog.\"{id}\" must be a table")));
           };
           let mut values = BTreeMap::new();
-          read_options(&mut values, "", options, true)?;
+          read_options(&mut values, "", options, TableKind::Catalog)?;
           config.catalogs.insert(catalog, values);
+        }
+      } else if section == "file" {
+        let Toml::Table(files) = value else {
+          return Err(config_error("[file] holds one table per ContentID".into()));
+        };
+        for (id, options) in files {
+          let content: ContentId = id
+            .parse()
+            .map_err(|_| config_error(format!("file.\"{id}\" is not a ContentID")))?;
+          let Toml::Table(options) = options else {
+            return Err(config_error(format!("file.\"{id}\" must be a table")));
+          };
+          let mut values = BTreeMap::new();
+          read_options(&mut values, "", options, TableKind::File)?;
+          config.files.insert(content, values);
         }
       } else if section == "folder" {
         config.folders = read_folders(value)?;
       } else {
         let mut one = Table::new();
         one.insert(section, value);
-        read_options(&mut config.global, "", one, false)?;
+        read_options(&mut config.global, "", one, TableKind::Global)?;
       }
     }
     config.net_config([0; 32])?.validate()?;
@@ -166,7 +187,16 @@ impl NodeConfig {
   /// The value in effect for `name` in `scope`, and where it came from.
   pub fn get(&self, name: &str, scope: Scope) -> Result<(Value, Origin), NodeError> {
     let spec = spec(name).ok_or_else(|| config_error(format!("unknown option {name}")))?;
-    if let Scope::Catalog(id) = scope
+    if let Scope::File(_, content) = scope
+      && let Some(value) = self.files.get(&content).and_then(|f| f.get(name))
+    {
+      return Ok((value.clone(), Origin::File));
+    }
+    let catalog = match scope {
+      Scope::Catalog(id) | Scope::File(Some(id), _) => Some(id),
+      _ => None,
+    };
+    if let Some(id) = catalog
       && let Some(value) = self.catalogs.get(&id).and_then(|c| c.get(name))
     {
       return Ok((value.clone(), Origin::Catalog));
@@ -205,7 +235,11 @@ impl NodeConfig {
 
   /// Whether the on-off option `name` is on for `catalog`.
   pub fn enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
-    match self.get(name, Scope::Catalog(catalog))?.0 {
+    self.flag(name, Scope::Catalog(catalog))
+  }
+
+  fn flag(&self, name: &str, scope: Scope) -> Result<bool, NodeError> {
+    match self.get(name, scope)?.0 {
       Value::Flag(on) => Ok(on),
       other => Err(config_error(format!(
         "{name} is {other}, expected true or false"
@@ -276,16 +310,16 @@ impl NodeConfig {
     )
   }
 
-  /// Whether the node seeds the torrents of `catalog`'s whole files.
-  pub fn seeds(&self, catalog: CatalogId) -> Result<bool, NodeError> {
-    self.enabled("bittorrent.seed", catalog)
+  /// Whether the node seeds the torrents of whole files in `scope`.
+  pub fn seeds(&self, scope: Scope) -> Result<bool, NodeError> {
+    self.flag("bittorrent.seed", scope)
   }
 
   /// The BitTorrent client's options for the store folder `folder`: it
   /// accepts peers when any catalog seeds.
   pub fn bittorrent(&self, folder: &std::path::Path) -> Result<BitTorrentOptions, NodeError> {
-    let seeding = std::iter::once(&self.global)
-      .chain(self.catalogs.values())
+    let seeding = self
+      .tables()
       .any(|values| values.get("bittorrent.seed") == Some(&Value::Flag(true)));
     let bind = match self.get("bittorrent.bind", Scope::Global)?.0 {
       Value::Text(addr) => addr
@@ -301,6 +335,13 @@ impl NodeConfig {
       upload_rate: self.number("bittorrent.upload_rate", Scope::Global)?,
       download_rate: self.number("bittorrent.download_rate", Scope::Global)?,
     })
+  }
+
+  /// The global section and every catalog and file table.
+  fn tables(&self) -> impl Iterator<Item = &BTreeMap<String, Value>> {
+    std::iter::once(&self.global)
+      .chain(self.catalogs.values())
+      .chain(self.files.values())
   }
 
   /// The publish folders, from the `[[folder]]` tables.
@@ -365,7 +406,7 @@ impl NodeConfig {
   /// Refuses options of a plugin that has no program.
   fn check_plugins(&self) -> Result<(), NodeError> {
     let named = self.plugins()?;
-    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    let scopes = self.tables();
     for name in scopes.flat_map(|values| values.keys()) {
       if let Some(plugin) = plugin_of(name)
         && !named.iter().any(|p| p.name == plugin)
@@ -382,7 +423,7 @@ impl NodeConfig {
   /// Refuses a `sources.order` that names a source the node does not have.
   fn check_source_order(&self) -> Result<(), NodeError> {
     let plugins = self.plugins()?;
-    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    let scopes = self.tables();
     for value in scopes.filter_map(|values| values.get("sources.order")) {
       let Value::List(names) = value else { continue };
       for name in names {
@@ -409,7 +450,7 @@ impl NodeConfig {
           .iter()
           .any(|p| p.name == source && p.exposes_address)
     };
-    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    let scopes = self.tables();
     for (name, value) in scopes.flatten() {
       let source = name
         .strip_prefix("sources.")
@@ -434,11 +475,8 @@ impl NodeConfig {
   /// Whether the external source `name` may be used for `catalog`:
   /// `sources.<name>.enabled`, or by default whether the node has a public
   /// address.
-  pub fn source_enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
-    match self
-      .get(&format!("sources.{name}.enabled"), Scope::Catalog(catalog))?
-      .0
-    {
+  pub fn source_enabled(&self, name: &str, scope: Scope) -> Result<bool, NodeError> {
+    match self.get(&format!("sources.{name}.enabled"), scope)?.0 {
       Value::Flag(on) => Ok(on),
       _ => Ok(!self.relay_only()?),
     }
@@ -450,17 +488,14 @@ impl NodeConfig {
   pub fn source_used(
     &self,
     name: &str,
-    catalog: CatalogId,
+    scope: Scope,
     purpose: SourcePurpose,
   ) -> Result<bool, NodeError> {
     let flag = match purpose {
       SourcePurpose::Reading => "fetch_for_readers",
       SourcePurpose::Healing => "fetch_for_healing",
     };
-    Ok(
-      self.source_enabled(name, catalog)?
-        && self.enabled(&format!("sources.{name}.{flag}"), catalog)?,
-    )
+    Ok(self.source_enabled(name, scope)? && self.flag(&format!("sources.{name}.{flag}"), scope)?)
   }
 
   /// `sources.order` for `catalog`.
@@ -493,10 +528,10 @@ impl NodeConfig {
     ))
   }
 
-  /// Whether `storage.pin = "full"` keeps every file of `catalog` whole.
-  pub fn pins_whole_files(&self, catalog: CatalogId) -> Result<bool, NodeError> {
+  /// Whether `storage.pin = "full"` keeps the files in `scope` whole.
+  pub fn pins_whole_files(&self, scope: Scope) -> Result<bool, NodeError> {
     Ok(matches!(
-      self.get("storage.pin", Scope::Catalog(catalog))?.0,
+      self.get("storage.pin", scope)?.0,
       Value::Text(word) if word == "full"
     ))
   }
@@ -527,10 +562,11 @@ impl NodeConfig {
   pub fn show(&self, scope: Scope) -> Result<Vec<(String, Value, Origin)>, NodeError> {
     let plugins = self.plugins()?;
     let mut shown = Vec::new();
-    for option in OPTIONS
-      .iter()
-      .filter(|o| o.catalog || scope == Scope::Global)
-    {
+    for option in OPTIONS.iter().filter(|o| match scope {
+      Scope::Global => true,
+      Scope::Catalog(_) => o.catalog,
+      Scope::File(..) => o.file,
+    }) {
       let names = if option.name.contains(PLUGIN) {
         plugins
           .iter()
