@@ -99,6 +99,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       print_status(&status);
       Ok(())
     }
+    CatalogCommand::Follow { catalog, quota } => super::follow::follow(config_path, catalog, quota),
     CatalogCommand::Files { catalog } => {
       let (_, view) = catalogs
         .view::<Record>(&catalog)

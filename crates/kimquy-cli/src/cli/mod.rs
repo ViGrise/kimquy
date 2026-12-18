@@ -3,6 +3,7 @@
 mod args;
 mod catalog;
 mod config;
+mod follow;
 mod get;
 mod import;
 mod publish;

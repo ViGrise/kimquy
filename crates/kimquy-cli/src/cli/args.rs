@@ -106,6 +106,17 @@ pub enum CatalogCommand {
   },
   /// Lists the catalogs this node knows.
   List,
+  /// Follows a catalog: adds it to the configuration file with the space
+  /// this node gives it. Asks for the space in a terminal when --quota is
+  /// not given.
+  Follow {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// Space for its shards, such as "5 GiB"; 0 reads and searches it
+    /// without holding anything.
+    #[arg(long)]
+    quota: Option<String>,
+  },
   /// Lists the files of a catalog.
   Files {
     /// The catalog.

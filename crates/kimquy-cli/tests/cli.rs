@@ -119,6 +119,41 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
 }
 
 #[test]
+fn following_a_catalog_adds_it_with_its_quota() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let config = home.path().join("kimquy.toml");
+  fs::write(&config, "[network]\naddress = \"public\"\n")?;
+  let catalog = "33".repeat(32);
+  let follow = |quota: Option<&str>| {
+    let mut args = vec!["catalog", "follow", catalog.as_str()];
+    if let Some(quota) = quota {
+      args.extend(["--quota", quota]);
+    }
+    kimquy(home.path(), &config, &args)
+  };
+  assert!(follow(Some("5 GiB"))?.status.success());
+  let scoped = stdout(&kimquy(
+    home.path(),
+    &config,
+    &["config", "show", "--catalog", &catalog],
+  )?)?;
+  assert!(
+    scoped.contains("storage.quota = 5368709120  (catalog)"),
+    "{scoped}"
+  );
+  assert!(
+    fs::read_to_string(&config)?.starts_with("[network]\naddress = \"public\"\n"),
+    "the rest of the file stays as it was"
+  );
+  // Following twice, or without a quota outside a terminal, is refused.
+  assert!(!follow(Some("1 GiB"))?.status.success());
+  fs::write(&config, "")?;
+  assert!(!follow(None)?.status.success());
+  assert!(!follow(Some("lots"))?.status.success());
+  Ok(())
+}
+
+#[test]
 fn config_show_names_the_scope_of_each_value() -> TestResult {
   let home = tempfile::tempdir()?;
   let config = home.path().join("kimquy.toml");
