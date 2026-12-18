@@ -2047,6 +2047,7 @@ name = "kimquy-node"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "ciborium",
  "iroh",
  "kimquy-catalog",
  "kimquy-content",

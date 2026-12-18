@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_catalog::{
@@ -15,7 +16,7 @@ use kimquy_content::ContentId;
 use kimquy_erasure::{EncodeOptions, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
-use crate::{Catalogs, NodeError};
+use crate::{Catalogs, NodeError, lock};
 
 /// What a published file is called and how it may be used.
 #[derive(Debug, Clone)]
@@ -30,6 +31,158 @@ pub struct FileInfo {
   pub license: License,
   /// Credit text the license requires.
   pub attribution: Option<String>,
+}
+
+/// A change to the catalogs a node publishes.
+#[derive(Debug, Clone)]
+pub enum Request {
+  /// Creates a catalog; see [`Publisher::create_catalog`].
+  CreateCatalog {
+    /// Name shown to people who browse or subscribe.
+    name: String,
+    /// Address for copyright complaints.
+    contact: String,
+    /// New file for the recovery key.
+    recovery_out: PathBuf,
+  },
+  /// Publishes a file; see [`Publisher::publish_file`].
+  Publish {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The file.
+    file: PathBuf,
+    /// Its name, title and license.
+    info: FileInfo,
+  },
+  /// Removes a file; see [`Publisher::unpublish_file`].
+  Unpublish {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The file.
+    content: ContentId,
+    /// Why it is removed.
+    reason: RemovalReason,
+    /// Free text about the removal.
+    note: Option<String>,
+  },
+}
+
+/// What a [`Request`] made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+  /// The created catalog.
+  Catalog(CatalogId),
+  /// The published file.
+  Content(ContentId),
+  /// The file was removed.
+  Removed,
+}
+
+/// Applies changes to the catalogs published from one store folder, one at
+/// a time: each change reads the signer's branch and signs its next version.
+#[derive(Clone)]
+pub struct Publisher {
+  folder: PathBuf,
+  store: Arc<Store>,
+  catalogs: Catalogs,
+  changing: Arc<Mutex<()>>,
+}
+
+impl Publisher {
+  /// A publisher for the store folder `folder`, its store and its catalogs.
+  pub fn new(folder: &Path, store: Arc<Store>, catalogs: Catalogs) -> Self {
+    Self {
+      folder: folder.to_path_buf(),
+      store,
+      catalogs,
+      changing: Arc::new(Mutex::new(())),
+    }
+  }
+
+  /// Opens the store and catalogs of `folder`. Only one process may hold a
+  /// store, so this fails while a node runs on it.
+  pub fn open(folder: &Path) -> Result<Self, NodeError> {
+    let catalogs = Catalogs::open(folder)?;
+    let store = Store::open(folder).map_err(|e| {
+      NodeError::Unavailable(format!(
+        "cannot open the store in {} ({e})",
+        folder.display()
+      ))
+    })?;
+    Ok(Self::new(folder, Arc::new(store), catalogs))
+  }
+
+  /// Applies `request`.
+  pub fn apply(&self, request: Request) -> Result<Reply, NodeError> {
+    match request {
+      Request::CreateCatalog {
+        name,
+        contact,
+        recovery_out,
+      } => self
+        .create_catalog(&name, &contact, &recovery_out)
+        .map(Reply::Catalog),
+      Request::Publish {
+        catalog,
+        file,
+        info,
+      } => self.publish_file(catalog, &file, info).map(Reply::Content),
+      Request::Unpublish {
+        catalog,
+        content,
+        reason,
+        note,
+      } => self
+        .unpublish_file(catalog, content, reason, note)
+        .map(|()| Reply::Removed),
+    }
+  }
+
+  /// Creates a catalog whose owner key, used as its only signer, stays in
+  /// the store folder, and writes its recovery key to `recovery_out`, a new
+  /// file the operator moves offline. Returns the CatalogID.
+  pub fn create_catalog(
+    &self,
+    name: &str,
+    contact: &str,
+    recovery_out: &Path,
+  ) -> Result<CatalogId, NodeError> {
+    let _changing = lock(&self.changing);
+    create_catalog(&self.folder, &self.catalogs, name, contact, recovery_out)
+  }
+
+  /// Publishes `file` in `catalog`: computes its layout with the default
+  /// coding parameters, keeps one whole copy in the store, from which the
+  /// node serves its shards, and signs a new version of the node's branch
+  /// with the record. Returns the file's ContentID.
+  pub fn publish_file(
+    &self,
+    catalog: CatalogId,
+    file: &Path,
+    info: FileInfo,
+  ) -> Result<ContentId, NodeError> {
+    let _changing = lock(&self.changing);
+    publish_file(
+      &self.folder,
+      &self.store,
+      &self.catalogs,
+      catalog,
+      file,
+      info,
+    )
+  }
+
+  /// Removes a file from `catalog` with a signed tombstone.
+  pub fn unpublish_file(
+    &self,
+    catalog: CatalogId,
+    content: ContentId,
+    reason: RemovalReason,
+    note: Option<String>,
+  ) -> Result<(), NodeError> {
+    let _changing = lock(&self.changing);
+    unpublish_file(&self.folder, &self.catalogs, catalog, content, reason, note)
+  }
 }
 
 fn now() -> u64 {
@@ -67,10 +220,7 @@ fn read_key(path: &Path) -> Result<SigningKey, NodeError> {
   Ok(SigningKey::from_bytes(&bytes))
 }
 
-/// Creates a catalog whose owner key, used as its only signer, stays in the
-/// store folder, and writes its recovery key to `recovery_out`, a new file
-/// the operator moves offline. Returns the CatalogID.
-pub fn create_catalog(
+fn create_catalog(
   store: &Path,
   catalogs: &Catalogs,
   name: &str,
@@ -113,11 +263,7 @@ impl ShardSink for LayoutOnly {
   }
 }
 
-/// Publishes `file` in `catalog`: computes its layout with the default
-/// coding parameters, keeps one whole copy in the store, from which the node
-/// serves its shards, and signs a new version of the node's branch with the
-/// record. Returns the file's ContentID.
-pub fn publish_file(
+fn publish_file(
   store_folder: &Path,
   store: &Store,
   catalogs: &Catalogs,
@@ -181,8 +327,7 @@ pub fn publish_file(
   Ok(content_id)
 }
 
-/// Removes a file from `catalog` with a signed tombstone.
-pub fn unpublish_file(
+fn unpublish_file(
   store_folder: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,

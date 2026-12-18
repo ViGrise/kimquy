@@ -78,7 +78,7 @@ impl License {
 
   /// Encodes the license with the optional credit text that licenses such as
   /// CC BY require.
-  pub(crate) fn encode(&self, attribution: Option<&str>) -> Result<Value, CatalogError> {
+  pub fn encode(&self, attribution: Option<&str>) -> Result<Value, CatalogError> {
     self.check()?;
     if let Some(text) = attribution {
       check_len(text, MAX_ATTRIBUTION, "license attribution")?;
@@ -105,7 +105,7 @@ impl License {
   }
 
   /// Decodes a license and its attribution.
-  pub(crate) fn decode(value: Value) -> Result<(Self, Option<String>), CatalogError> {
+  pub fn decode(value: Value) -> Result<(Self, Option<String>), CatalogError> {
     let mut fields = Fields::new(value)?;
     let id = fields.text("id")?;
     let license = match id.as_str() {

@@ -60,7 +60,7 @@ kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attributio
 kimquy run
 ```
 
-`kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change the store run while the node is stopped.
+`kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change catalogs reach a running node through its control channel, or open the store themselves when no node runs.
 
 ## Configuration
 

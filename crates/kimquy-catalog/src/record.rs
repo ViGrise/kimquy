@@ -313,7 +313,8 @@ pub enum RemovalReason {
 }
 
 impl RemovalReason {
-  pub(crate) fn name(self) -> &'static str {
+  /// The reason's name on the wire and in commands.
+  pub fn name(self) -> &'static str {
     match self {
       Self::Copyright => "copyright",
       Self::Legal => "legal",
@@ -323,7 +324,8 @@ impl RemovalReason {
     }
   }
 
-  pub(crate) fn from_name(name: &str) -> Result<Self, CatalogError> {
+  /// The reason with name `name`.
+  pub fn from_name(name: &str) -> Result<Self, CatalogError> {
     Ok(match name {
       "copyright" => Self::Copyright,
       "legal" => Self::Legal,

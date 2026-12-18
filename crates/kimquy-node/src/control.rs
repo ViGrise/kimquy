@@ -1,0 +1,332 @@
+//! The control channel: how commands reach a running node.
+//!
+//! A running node listens on a loopback TCP port and writes the port and a
+//! random cookie to [`CONTROL_FILE`] in the store folder, readable by its
+//! owner only. A command reads that file, connects, and sends one request
+//! with the cookie, so only a user who can read the store folder's secrets
+//! can change what the node publishes. Each frame is a 4-byte big-endian
+//! length and a deterministic CBOR map.
+
+use std::fs;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ciborium::Value;
+use kimquy_catalog::{CatalogId, License, RemovalReason};
+use kimquy_content::ContentId;
+use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::Notify;
+use tokio::task::JoinSet;
+
+use crate::publish::write_secret;
+use crate::{FileInfo, NodeError, Publisher, Reply, Request};
+
+/// File in the store folder that names a running node's control port and
+/// cookie.
+pub const CONTROL_FILE: &str = "control";
+
+/// Version of the control protocol, sent with every request.
+const VERSION: u64 = 1;
+const MAX_FRAME: u32 = 1 << 20;
+const COOKIE_LEN: usize = 32;
+/// How long a connection may take to send its request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn invalid(message: impl Into<String>) -> NodeError {
+  NodeError::Control(message.into())
+}
+
+fn path_text(path: &Path) -> Result<&str, NodeError> {
+  path
+    .to_str()
+    .ok_or_else(|| invalid(format!("{} is not valid UTF-8", path.display())))
+}
+
+/// Paths in a request are read and written by the node, whose working folder
+/// differs from the command's, so only absolute paths are accepted.
+fn absolute(text: String) -> Result<PathBuf, NodeError> {
+  let path = PathBuf::from(text);
+  if !path.is_absolute() {
+    return Err(invalid(format!(
+      "{} is not an absolute path",
+      path.display()
+    )));
+  }
+  Ok(path)
+}
+
+fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8>, NodeError> {
+  let map = MapBuilder::new().uint("v", VERSION).bytes("cookie", cookie);
+  let map = match request {
+    Request::CreateCatalog {
+      name,
+      contact,
+      recovery_out,
+    } => map
+      .text("op", "create-catalog")
+      .text("name", name)
+      .text("contact", contact)
+      .text("recovery_out", path_text(recovery_out)?),
+    Request::Publish {
+      catalog,
+      file,
+      info,
+    } => map
+      .text("op", "publish")
+      .bytes("catalog", &catalog.0)
+      .text("file", path_text(file)?)
+      .text("path", &info.path)
+      .text("title", &info.title)
+      .opt("media_type", info.media_type.clone().map(Value::Text))
+      .value("license", info.license.encode(info.attribution.as_deref())?),
+    Request::Unpublish {
+      catalog,
+      content,
+      reason,
+      note,
+    } => map
+      .text("op", "unpublish")
+      .bytes("catalog", &catalog.0)
+      .bytes("content", &content.0)
+      .text("reason", reason.name())
+      .opt("note", note.clone().map(Value::Text)),
+  };
+  canonical_bytes(map.build()).map_err(|e| invalid(e.0))
+}
+
+/// Decodes a request and checks its version and cookie.
+fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(decode_canonical(bytes).map_err(cbor)?).map_err(cbor)?;
+  let version = fields.uint("v").map_err(cbor)?;
+  if version != VERSION {
+    return Err(invalid(format!(
+      "control protocol {version} is not supported; this node speaks {VERSION}"
+    )));
+  }
+  // `blake3::Hash` compares in constant time.
+  if blake3::hash(&fields.bytes("cookie").map_err(cbor)?) != *cookie {
+    return Err(invalid("wrong control cookie"));
+  }
+  let op = fields.text("op").map_err(cbor)?;
+  let request = match op.as_str() {
+    "create-catalog" => Request::CreateCatalog {
+      name: fields.text("name").map_err(cbor)?,
+      contact: fields.text("contact").map_err(cbor)?,
+      recovery_out: absolute(fields.text("recovery_out").map_err(cbor)?)?,
+    },
+    "publish" => {
+      let catalog = CatalogId(fields.hash("catalog").map_err(cbor)?);
+      let file = absolute(fields.text("file").map_err(cbor)?)?;
+      let path = fields.text("path").map_err(cbor)?;
+      let title = fields.text("title").map_err(cbor)?;
+      let media_type = fields.text_opt("media_type").map_err(cbor)?;
+      let (license, attribution) = License::decode(fields.take("license").map_err(cbor)?)?;
+      Request::Publish {
+        catalog,
+        file,
+        info: FileInfo {
+          path,
+          title,
+          media_type,
+          license,
+          attribution,
+        },
+      }
+    }
+    "unpublish" => Request::Unpublish {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      content: ContentId(fields.hash("content").map_err(cbor)?),
+      reason: RemovalReason::from_name(&fields.text("reason").map_err(cbor)?)?,
+      note: fields.text_opt("note").map_err(cbor)?,
+    },
+    other => return Err(invalid(format!("unknown control request {other}"))),
+  };
+  fields.finish().map_err(cbor)?;
+  Ok(request)
+}
+
+fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, NodeError> {
+  let map = match reply {
+    Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
+    Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
+    Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
+    Err(message) => MapBuilder::new().text("error", message),
+  };
+  canonical_bytes(map.build()).map_err(|e| invalid(e.0))
+}
+
+fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(decode_canonical(bytes).map_err(cbor)?).map_err(cbor)?;
+  if let Some(message) = fields.text_opt("error").map_err(cbor)? {
+    return Err(NodeError::Refused(message));
+  }
+  if let Some(catalog) = fields.hash_opt("catalog").map_err(cbor)? {
+    return Ok(Reply::Catalog(CatalogId(catalog)));
+  }
+  if let Some(content) = fields.hash_opt("content").map_err(cbor)? {
+    return Ok(Reply::Content(ContentId(content)));
+  }
+  if fields.bool_opt("removed").map_err(cbor)? == Some(true) {
+    return Ok(Reply::Removed);
+  }
+  Err(invalid("the node sent a reply this command does not know"))
+}
+
+fn frame_length(bytes: [u8; 4]) -> io::Result<usize> {
+  let length = u32::from_be_bytes(bytes);
+  if length > MAX_FRAME {
+    return Err(io::Error::new(
+      io::ErrorKind::InvalidData,
+      "control frame too large",
+    ));
+  }
+  Ok(length as usize)
+}
+
+fn frame(bytes: &[u8]) -> io::Result<Vec<u8>> {
+  let length = u32::try_from(bytes.len())
+    .ok()
+    .filter(|&n| n <= MAX_FRAME)
+    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "control frame too large"))?;
+  let mut framed = length.to_be_bytes().to_vec();
+  framed.extend_from_slice(bytes);
+  Ok(framed)
+}
+
+/// A running node's end of the control channel. Dropping it removes the
+/// control file.
+pub(crate) struct ControlServer {
+  listener: tokio::net::TcpListener,
+  cookie: blake3::Hash,
+  file: PathBuf,
+}
+
+impl ControlServer {
+  /// Listens on a loopback port and writes the control file in `folder`.
+  pub(crate) async fn open(folder: &Path) -> Result<Self, NodeError> {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let port = listener.local_addr()?.port();
+    let cookie = iroh::SecretKey::generate().to_bytes();
+    let file = folder.join(CONTROL_FILE);
+    // A file left by a node that stopped without cleaning up names a dead port.
+    match fs::remove_file(&file) {
+      Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+      _ => {}
+    }
+    write_secret(&file, format!("{port} {}\n", hex(&cookie)).as_bytes())?;
+    Ok(Self {
+      listener,
+      cookie: blake3::hash(&cookie),
+      file,
+    })
+  }
+
+  /// Answers requests until the returned future is dropped. Each change
+  /// applied wakes `changed`.
+  pub(crate) async fn serve(self, publisher: Publisher, changed: Arc<Notify>) {
+    let mut connections = JoinSet::new();
+    loop {
+      tokio::select! {
+        accepted = self.listener.accept() => {
+          if let Ok((stream, _)) = accepted {
+            connections.spawn(answer(stream, self.cookie, publisher.clone(), Arc::clone(&changed)));
+          }
+        }
+        Some(_) = connections.join_next() => {}
+      }
+    }
+  }
+}
+
+impl Drop for ControlServer {
+  fn drop(&mut self) {
+    let _ = fs::remove_file(&self.file);
+  }
+}
+
+async fn answer(
+  mut stream: tokio::net::TcpStream,
+  cookie: blake3::Hash,
+  publisher: Publisher,
+  changed: Arc<Notify>,
+) {
+  let read = async {
+    let mut length = [0; 4];
+    stream.read_exact(&mut length).await?;
+    let mut bytes = vec![0; frame_length(length)?];
+    stream.read_exact(&mut bytes).await?;
+    io::Result::Ok(bytes)
+  };
+  let Ok(Ok(bytes)) = tokio::time::timeout(REQUEST_TIMEOUT, read).await else {
+    return;
+  };
+  let reply = match decode_request(&bytes, &cookie) {
+    Ok(request) => match tokio::task::spawn_blocking(move || publisher.apply(request)).await {
+      Ok(Ok(reply)) => {
+        changed.notify_one();
+        Ok(reply)
+      }
+      Ok(Err(e)) => Err(e.to_string()),
+      Err(e) => Err(e.to_string()),
+    },
+    Err(e) => Err(e.to_string()),
+  };
+  if let Ok(bytes) = encode_reply(&reply)
+    && let Ok(framed) = frame(&bytes)
+  {
+    let _ = stream.write_all(&framed).await;
+  }
+}
+
+/// A command's end of the control channel to the node running on a store
+/// folder.
+pub struct ControlClient {
+  stream: TcpStream,
+  cookie: [u8; COOKIE_LEN],
+}
+
+impl ControlClient {
+  /// Connects to the node running on the store folder `folder`. Returns
+  /// `None` when no node runs there, so the command can open the store
+  /// itself.
+  pub fn connect(folder: &Path) -> Result<Option<Self>, NodeError> {
+    let text = match fs::read_to_string(folder.join(CONTROL_FILE)) {
+      Ok(text) => text,
+      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+      Err(e) => return Err(e.into()),
+    };
+    let unreadable = || invalid(format!("{} is not a control file", CONTROL_FILE));
+    let (port, cookie) = text.trim().split_once(' ').ok_or_else(unreadable)?;
+    let port: u16 = port.parse().map_err(|_| unreadable())?;
+    let cookie: [u8; COOKIE_LEN] = kimquy_content::read_hex(cookie).ok_or_else(unreadable)?;
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+      Ok(stream) => Ok(Some(Self { stream, cookie })),
+      // The control file of a node that stopped without cleaning up.
+      Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => Ok(None),
+      Err(e) => Err(e.into()),
+    }
+  }
+
+  /// Sends `request` and waits for the node to apply it.
+  pub fn send(mut self, request: &Request) -> Result<Reply, NodeError> {
+    let framed = frame(&encode_request(&self.cookie, request)?)?;
+    self.stream.write_all(&framed)?;
+    let mut length = [0; 4];
+    self.stream.read_exact(&mut length)?;
+    let mut bytes = vec![0; frame_length(length)?];
+    self.stream.read_exact(&mut bytes)?;
+    decode_reply(&bytes)
+  }
+}
+
+fn hex(bytes: &[u8]) -> String {
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
+}

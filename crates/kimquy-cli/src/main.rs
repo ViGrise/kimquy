@@ -9,7 +9,9 @@ use kimquy_catalog::{
   BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Jurisdictions, License, Record, RemovalReason,
 };
 use kimquy_content::ContentId;
-use kimquy_node::{Catalogs, FileInfo, Node, NodeConfig, Origin, Scope};
+use kimquy_node::{
+  Catalogs, ControlClient, FileInfo, Node, NodeConfig, Origin, Publisher, Reply, Request, Scope,
+};
 use kimquy_search::{HitKind, Search, SearchIndex};
 
 /// Kimquy: a decentralized network that preserves openly licensed and
@@ -176,15 +178,21 @@ fn load_config(path: &Path) -> Result<NodeConfig, String> {
   }
 }
 
-/// Opens the store for a command that changes it. Only one process may hold
-/// the store, so a running node must be stopped first.
-fn open_store(folder: &Path) -> Result<kimquy_store::Store, String> {
-  kimquy_store::Store::open(folder).map_err(|e| {
-    format!(
-      "cannot open the store in {} ({e}); stop a running node first",
-      folder.display()
-    )
-  })
+/// Applies a change through the node running on the store folder, or
+/// directly to the store when no node runs there.
+fn change(folder: &Path, request: Request) -> Result<Reply, String> {
+  let error = |e: kimquy_node::NodeError| e.to_string();
+  match ControlClient::connect(folder).map_err(error)? {
+    Some(node) => node.send(&request).map_err(error),
+    None => Publisher::open(folder)
+      .and_then(|publisher| publisher.apply(request))
+      .map_err(error),
+  }
+}
+
+/// The node reads and writes request paths from its own working folder.
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+  std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn run(cli: Cli) -> Result<(), String> {
@@ -273,9 +281,14 @@ fn run(cli: Cli) -> Result<(), String> {
           contact,
           recovery_key_out,
         } => {
-          let id =
-            kimquy_node::create_catalog(&store, &catalogs, &name, &contact, &recovery_key_out)
-              .map_err(error)?;
+          let request = Request::CreateCatalog {
+            name,
+            contact,
+            recovery_out: absolute(&recovery_key_out)?,
+          };
+          let Reply::Catalog(id) = change(&store, request)? else {
+            return Err("the node sent no catalog".into());
+          };
           println!("{id}");
           eprintln!(
             "recovery key written to {}; move it offline",
@@ -364,10 +377,14 @@ fn run(cli: Cli) -> Result<(), String> {
         license,
         attribution,
       };
-      let catalogs = Catalogs::open(&store).map_err(error)?;
-      let store_files = open_store(&store)?;
-      let id = kimquy_node::publish_file(&store, &store_files, &catalogs, catalog, &file, info)
-        .map_err(error)?;
+      let request = Request::Publish {
+        catalog,
+        file: absolute(&file)?,
+        info,
+      };
+      let Reply::Content(id) = change(&store, request)? else {
+        return Err("the node sent no ContentID".into());
+      };
       println!("{id}");
       Ok(())
     }
@@ -378,16 +395,17 @@ fn run(cli: Cli) -> Result<(), String> {
       note,
     } => {
       let content: ContentId = content_id.parse()?;
-      let reason = match reason.as_str() {
-        "copyright" => RemovalReason::Copyright,
-        "legal" => RemovalReason::Legal,
-        "error" => RemovalReason::Error,
-        "superseded" => RemovalReason::Superseded,
-        "other" => RemovalReason::Other,
-        other => return Err(format!("unknown reason {other}")),
-      };
-      let catalogs = Catalogs::open(&store).map_err(error)?;
-      kimquy_node::unpublish_file(&store, &catalogs, catalog, content, reason, note).map_err(error)
+      let reason = RemovalReason::from_name(&reason).map_err(|e| e.to_string())?;
+      change(
+        &store,
+        Request::Unpublish {
+          catalog,
+          content,
+          reason,
+          note,
+        },
+      )
+      .map(|_| ())
     }
   }
 }

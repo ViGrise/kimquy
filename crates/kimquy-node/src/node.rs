@@ -8,29 +8,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 
-use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record, RemovalReason};
-use kimquy_content::ContentId;
+use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_search::SearchIndex;
 use kimquy_store::Store;
+use tokio::sync::Notify;
 
-use crate::{Catalogs, NodeConfig, NodeError, NodeProvider, publish_catalog, sync_catalog};
+use crate::control::ControlServer;
+use crate::{
+  Catalogs, NodeConfig, NodeError, NodeProvider, Publisher, lock, publish_catalog, sync_catalog,
+};
 
 const KEY_FILE: &str = "node.key";
 const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-  // A panic while holding the lock leaves plain data, which stays usable.
-  mutex
-    .lock()
-    .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// What one round of upkeep did.
 #[derive(Debug, Default)]
@@ -56,6 +52,7 @@ pub struct Node {
   network: Network,
   catalogs: Catalogs,
   store: Arc<Store>,
+  publisher: Publisher,
 }
 
 impl Node {
@@ -79,6 +76,7 @@ impl Node {
     let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     Ok(Self {
+      publisher: Publisher::new(folder, Arc::clone(&store), catalogs.clone()),
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),
@@ -104,42 +102,9 @@ impl Node {
     &self.store
   }
 
-  /// Creates a catalog published from this node; see [`crate::create_catalog`].
-  pub fn create_catalog(
-    &self,
-    name: &str,
-    contact: &str,
-    recovery_out: &Path,
-  ) -> Result<CatalogId, NodeError> {
-    crate::create_catalog(&self.folder, &self.catalogs, name, contact, recovery_out)
-  }
-
-  /// Publishes a file in a catalog this node publishes; see [`crate::publish_file`].
-  pub fn publish_file(
-    &self,
-    catalog: CatalogId,
-    file: &Path,
-    info: crate::FileInfo,
-  ) -> Result<ContentId, NodeError> {
-    crate::publish_file(
-      &self.folder,
-      &self.store,
-      &self.catalogs,
-      catalog,
-      file,
-      info,
-    )
-  }
-
-  /// Removes a file from a catalog this node publishes.
-  pub fn unpublish_file(
-    &self,
-    catalog: CatalogId,
-    content: ContentId,
-    reason: RemovalReason,
-    note: Option<String>,
-  ) -> Result<(), NodeError> {
-    crate::unpublish_file(&self.folder, &self.catalogs, catalog, content, reason, note)
+  /// Applies changes to the catalogs this node publishes.
+  pub fn publisher(&self) -> &Publisher {
+    &self.publisher
   }
 
   /// The configuration the node runs with.
@@ -270,22 +235,33 @@ impl Node {
     )
   }
 
-  /// Runs upkeep every `interval` until `stop` completes, then shuts down.
-  /// Network failures are reported per catalog by [`Node::upkeep`]; only a
-  /// failure of the node's own files stops it.
+  /// Runs upkeep every `interval`, and after each change that arrives over
+  /// the control channel, until `stop` completes; then shuts down. Network
+  /// failures are reported per catalog by [`Node::upkeep`]; only a failure
+  /// of the node's own files stops it.
   pub async fn run_until(
     self,
     interval: Duration,
     stop: impl Future<Output = ()>,
   ) -> Result<(), NodeError> {
+    let control = ControlServer::open(&self.folder).await?;
+    let changed = Arc::new(Notify::new());
+    let control = tokio::spawn(control.serve(self.publisher.clone(), Arc::clone(&changed)));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
-    loop {
+    let ran = loop {
       tokio::select! {
-        _ = ticks.tick() => { self.upkeep().await?; }
-        () = &mut stop => break,
+        _ = ticks.tick() => {}
+        () = changed.notified() => {}
+        () = &mut stop => break Ok(()),
       }
-    }
+      if let Err(e) = self.upkeep().await {
+        break Err(e);
+      }
+    };
+    control.abort();
+    let _ = control.await;
+    ran?;
     self.shutdown().await
   }
 

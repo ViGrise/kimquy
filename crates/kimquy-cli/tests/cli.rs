@@ -3,7 +3,8 @@
 use std::error::Error;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -160,5 +161,74 @@ fn search_before_the_node_built_an_index_says_so() -> TestResult {
   )?;
   assert!(!output.status.success());
   assert!(String::from_utf8_lossy(&output.stderr).contains("run the node first"));
+  Ok(())
+}
+
+#[test]
+fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let store = home.path().join("store");
+  let config = home.path().join("kimquy.toml");
+  fs::write(&config, "[network]\nbind = \"127.0.0.1:0\"\n")?;
+  let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
+    .arg("--store")
+    .arg(&store)
+    .arg("--config")
+    .arg(&config)
+    .arg("run")
+    .stdout(Stdio::null())
+    .spawn()?;
+  let control = store.join("control");
+  let mut waited = 0;
+  while !control.exists() && waited < 600 {
+    std::thread::sleep(Duration::from_millis(50));
+    waited += 1;
+  }
+
+  // Paths are relative to the command's working folder, which the node does not share.
+  let in_home = |args: &[&str]| -> Result<String, Box<dyn Error>> {
+    stdout(
+      &Command::new(env!("CARGO_BIN_EXE_kimquy"))
+        .current_dir(home.path())
+        .arg("--store")
+        .arg(&store)
+        .arg("--config")
+        .arg(&config)
+        .args(args)
+        .output()?,
+    )
+  };
+  let result = (|| -> Result<(String, String), Box<dyn Error>> {
+    let catalog = in_home(&[
+      "catalog",
+      "create",
+      "--name",
+      "Tục ngữ",
+      "--contact",
+      "takedown@example.org",
+      "--recovery-key-out",
+      "recovery.key",
+    ])?;
+    fs::write(home.path().join("tuc-ngu.txt"), "Uống nước nhớ nguồn\n")?;
+    let content = in_home(&[
+      "publish",
+      "tuc-ngu.txt",
+      "--catalog",
+      catalog.trim(),
+      "--license",
+      "CC0-1.0",
+    ])?;
+    Ok((catalog, content))
+  })();
+  // A node killed outright leaves its control file behind.
+  node.kill()?;
+  node.wait()?;
+  let (catalog, content) = result?;
+  assert!(home.path().join("recovery.key").exists());
+  assert!(control.exists());
+
+  in_home(&["unpublish", content.trim(), "--catalog", catalog.trim()])?;
+  let files = in_home(&["catalog", "files", catalog.trim()])?;
+  assert!(files.trim().is_empty(), "{files}");
   Ok(())
 }

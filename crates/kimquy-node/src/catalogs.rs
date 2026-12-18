@@ -4,11 +4,12 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use kimquy_catalog::tree::FolderNodes;
 use kimquy_catalog::{Branch, CatalogHead, CatalogId, Entry, MergedView, VerifiedCatalog};
 
-use crate::NodeError;
+use crate::{NodeError, lock};
 
 /// Catalog files under the store folder: `catalogs/heads/<CatalogID>` and
 /// `catalogs/nodes/`.
@@ -16,6 +17,9 @@ use crate::NodeError;
 pub struct Catalogs {
   heads: PathBuf,
   nodes: FolderNodes,
+  /// Held while a head is read, merged and written back, so concurrent
+  /// merges in one process each see the other's result.
+  merging: Arc<Mutex<()>>,
 }
 
 impl Catalogs {
@@ -26,6 +30,7 @@ impl Catalogs {
     Ok(Self {
       heads,
       nodes: FolderNodes::open(&store.join("catalogs").join("nodes"))?,
+      merging: Arc::new(Mutex::new(())),
     })
   }
 
@@ -85,6 +90,7 @@ impl Catalogs {
   pub fn merge_head(&self, head: &CatalogHead) -> Result<bool, NodeError> {
     head.verify()?;
     let catalog = head.catalog()?;
+    let _merging = lock(&self.merging);
     let merged = match self.head(&catalog)? {
       Some(kept) => kept.merge(head)?,
       None => head.merge(head)?,

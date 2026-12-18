@@ -6,6 +6,7 @@
 
 mod catalogs;
 mod config;
+mod control;
 mod node;
 mod provider;
 mod publish;
@@ -13,10 +14,18 @@ mod sync;
 
 pub use catalogs::Catalogs;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
+pub use control::{CONTROL_FILE, ControlClient};
 pub use node::{Node, SEARCH_FOLDER, Upkeep};
 pub use provider::NodeProvider;
-pub use publish::{FileInfo, create_catalog, publish_file, unpublish_file};
+pub use publish::{FileInfo, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+  // A panic while holding the lock leaves plain data, which stays usable.
+  mutex
+    .lock()
+    .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Version of this node implementation.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -36,6 +45,12 @@ pub enum NodeError {
   /// The configuration is invalid.
   #[error("invalid configuration: {0}")]
   Config(String),
+  /// A control request or reply is malformed or not allowed.
+  #[error("control channel: {0}")]
+  Control(String),
+  /// The running node refused a control request.
+  #[error("{0}")]
+  Refused(String),
   /// No peer could provide what a sync needs.
   #[error("{0}")]
   Unavailable(String),

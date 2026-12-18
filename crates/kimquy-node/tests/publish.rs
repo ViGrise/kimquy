@@ -26,10 +26,14 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
   )
   .await?;
   let recovery = offline.path().join("recovery.key");
-  let catalog = publisher.create_catalog("Truyện cổ", "takedown@example.org", &recovery)?;
+  let catalog =
+    publisher
+      .publisher()
+      .create_catalog("Truyện cổ", "takedown@example.org", &recovery)?;
   assert_eq!(fs::read(&recovery)?.len(), 32);
   assert!(
     publisher
+      .publisher()
       .create_catalog("Again", "x@example.org", &recovery)
       .is_err(),
     "a recovery key is never overwritten"
@@ -37,7 +41,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
 
   let poem = originals.path().join("kieu.txt");
   fs::write(&poem, "Trăm năm trong cõi người ta,\n".repeat(20_000))?;
-  let poem_id = publisher.publish_file(
+  let poem_id = publisher.publisher().publish_file(
     catalog,
     &poem,
     FileInfo {
@@ -58,7 +62,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
       .map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8)
       .collect::<Vec<_>>(),
   )?;
-  publisher.publish_file(
+  publisher.publisher().publish_file(
     catalog,
     &image,
     FileInfo {
@@ -129,7 +133,9 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
     );
   }
 
-  publisher.unpublish_file(catalog, poem_id, RemovalReason::Error, None)?;
+  publisher
+    .publisher()
+    .unpublish_file(catalog, poem_id, RemovalReason::Error, None)?;
   publisher.upkeep().await?;
   subscriber.upkeep().await?;
   let listed = view(subscriber.catalogs(), &catalog)?;
