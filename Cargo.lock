@@ -2037,6 +2037,8 @@ dependencies = [
 name = "kimquy-node"
 version = "0.0.0"
 dependencies = [
+ "blake3",
+ "iroh",
  "kimquy-catalog",
  "kimquy-content",
  "kimquy-erasure",
@@ -2044,6 +2046,9 @@ dependencies = [
  "kimquy-replicate",
  "kimquy-search",
  "kimquy-store",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

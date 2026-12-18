@@ -4,5 +4,30 @@
 //! syncs catalogs, serves and fetches shards, and runs replication. See
 //! `docs/design.md`, sections 2 and 9.
 
+mod catalogs;
+mod provider;
+mod sync;
+
+pub use catalogs::Catalogs;
+pub use provider::NodeProvider;
+pub use sync::{SyncReport, publish_catalog, sync_catalog};
+
 /// Version of this node implementation.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Errors from the node.
+#[derive(Debug, thiserror::Error)]
+pub enum NodeError {
+  /// A catalog part failed to read or verify.
+  #[error(transparent)]
+  Catalog(#[from] kimquy_catalog::CatalogError),
+  /// The network failed.
+  #[error(transparent)]
+  Net(#[from] kimquy_net::NetError),
+  /// Reading or writing node files failed.
+  #[error("I/O error: {0}")]
+  Io(#[from] std::io::Error),
+  /// No peer could provide what a sync needs.
+  #[error("{0}")]
+  Unavailable(String),
+}

@@ -1,0 +1,72 @@
+//! Catalog state kept by a node: the head of each catalog it knows and the
+//! tree nodes of the versions it holds.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use kimquy_catalog::tree::FolderNodes;
+use kimquy_catalog::{CatalogHead, CatalogId};
+
+use crate::NodeError;
+
+/// Catalog files under the store folder: `catalogs/heads/<CatalogID>` and
+/// `catalogs/nodes/`.
+#[derive(Debug, Clone)]
+pub struct Catalogs {
+  heads: PathBuf,
+  nodes: FolderNodes,
+}
+
+impl Catalogs {
+  /// Opens the catalog folders under `store`, creating them when missing.
+  pub fn open(store: &Path) -> Result<Self, NodeError> {
+    let heads = store.join("catalogs").join("heads");
+    fs::create_dir_all(&heads)?;
+    Ok(Self {
+      heads,
+      nodes: FolderNodes::open(&store.join("catalogs").join("nodes"))?,
+    })
+  }
+
+  /// The tree nodes the node holds. Cloning the store is cheap; every clone
+  /// writes to the same folder.
+  pub fn nodes(&self) -> FolderNodes {
+    self.nodes.clone()
+  }
+
+  fn head_path(&self, catalog: &CatalogId) -> PathBuf {
+    self.heads.join(catalog.to_string())
+  }
+
+  /// The head kept for `catalog`.
+  pub fn head(&self, catalog: &CatalogId) -> Result<Option<CatalogHead>, NodeError> {
+    match fs::read(self.head_path(catalog)) {
+      Ok(bytes) => Ok(Some(CatalogHead::decode(&bytes)?)),
+      Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+      Err(e) => Err(e.into()),
+    }
+  }
+
+  /// Merges `head` into the kept head after verifying it. Returns whether
+  /// the kept head changed.
+  pub fn merge_head(&self, head: &CatalogHead) -> Result<bool, NodeError> {
+    head.verify()?;
+    let catalog = head.catalog()?;
+    let merged = match self.head(&catalog)? {
+      Some(kept) => kept.merge(head)?,
+      None => head.merge(head)?,
+    };
+    let bytes = merged.encode()?;
+    let path = self.head_path(&catalog);
+    if fs::read(&path).ok().as_deref() == Some(bytes.as_slice()) {
+      return Ok(false);
+    }
+    let temp = path.with_extension("kimquy-tmp");
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    fs::rename(&temp, &path)?;
+    Ok(true)
+  }
+}

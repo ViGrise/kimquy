@@ -15,7 +15,15 @@ kimquy-store.workspace = true
 kimquy-catalog.workspace = true
 kimquy-search.workspace = true
 kimquy-net.workspace = true
+iroh.workspace = true
 kimquy-replicate.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+blake3.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [lints]
 workspace = true
