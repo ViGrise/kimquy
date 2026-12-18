@@ -6,5 +6,6 @@
 //! rebuild shards when a group drops below the healing threshold. See `docs/design.md`, section 5.
 
 pub mod audit;
+pub mod healing;
 pub mod placement;
 pub mod standing;

@@ -2003,6 +2003,7 @@ dependencies = [
  "clap",
  "kimquy-catalog",
  "kimquy-content",
+ "kimquy-erasure",
  "kimquy-node",
  "kimquy-search",
  "kimquy-store",

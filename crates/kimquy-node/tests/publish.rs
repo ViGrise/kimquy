@@ -26,15 +26,17 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
   )
   .await?;
   let recovery = offline.path().join("recovery.key");
-  let catalog =
-    publisher
-      .publisher()
-      .create_catalog("Truyện cổ", "takedown@example.org", &recovery)?;
+  let catalog = publisher.publisher().create_catalog(
+    "Truyện cổ",
+    "takedown@example.org",
+    Default::default(),
+    &recovery,
+  )?;
   assert_eq!(fs::read(&recovery)?.len(), 32);
   assert!(
     publisher
       .publisher()
-      .create_catalog("Again", "x@example.org", &recovery)
+      .create_catalog("Again", "x@example.org", Default::default(), &recovery)
       .is_err(),
     "a recovery key is never overwritten"
   );

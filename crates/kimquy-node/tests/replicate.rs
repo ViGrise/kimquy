@@ -1,12 +1,13 @@
-//! Twenty local nodes hold a catalog's shards by placement; no file is lost
-//! when 30% of them stop at once, and the rest heal what the stopped ones held.
+//! Twenty local nodes hold the shards of a catalog coded 4+4 by placement;
+//! no file is lost when 30% of them stop at once, and the rest rebuild the
+//! groups that fell below the healing threshold.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use kimquy_catalog::{CatalogId, License};
+use kimquy_catalog::{CatalogId, License, PublisherParams};
 use kimquy_content::ContentId;
 use kimquy_erasure::{CodingParams, reconstruct_group};
 use kimquy_node::{FileInfo, Node, NodeConfig, Upkeep};
@@ -15,6 +16,13 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const NODES: usize = 20;
 const STOPPED: usize = 6;
+/// Shards per group of the test catalog, and the default healing threshold for it.
+const SHARDS: usize = 8;
+const THRESHOLD: usize = 7;
+
+fn coding() -> Result<CodingParams, Box<dyn Error>> {
+  Ok(CodingParams::new(4, 4)?)
+}
 
 fn config(seeds: &[String], catalog: Option<CatalogId>) -> Result<NodeConfig, Box<dyn Error>> {
   // Every node is on 127.0.0.1, one /24 range.
@@ -42,9 +50,25 @@ async fn rounds(nodes: &[Node], count: usize) -> Result<Vec<Upkeep>, Box<dyn Err
   Ok(reports)
 }
 
+fn held_count(node: &Node, files: &BTreeMap<ContentId, Vec<u8>>) -> usize {
+  files
+    .keys()
+    .map(|&c| node.store().shards_of(c).map_or(0, |s| s.len()))
+    .sum()
+}
+
+fn live_of(nodes: &[&Node], content: ContentId) -> usize {
+  nodes
+    .iter()
+    .flat_map(|n| n.store().shards_of(content).unwrap_or_default())
+    .map(|id| id.index)
+    .collect::<BTreeSet<_>>()
+    .len()
+}
+
 /// Rebuilds each file from the shards `nodes` hold and compares it.
 fn readable(nodes: &[Node], files: &BTreeMap<ContentId, Vec<u8>>) -> TestResult {
-  let params = CodingParams::DEFAULT;
+  let params = coding()?;
   for (&content, bytes) in files {
     let mut shards = vec![None; params.total()];
     for node in nodes {
@@ -58,6 +82,17 @@ fn readable(nodes: &[Node], files: &BTreeMap<ContentId, Vec<u8>>) -> TestResult 
     );
   }
   Ok(())
+}
+
+/// Distinct shard indices `nodes` hold of the one group of `content`.
+fn live(nodes: &[Node], content: ContentId) -> Result<usize, Box<dyn Error>> {
+  Ok(
+    held(nodes, content)?
+      .into_iter()
+      .flatten()
+      .collect::<BTreeSet<_>>()
+      .len(),
+  )
 }
 
 /// Shard indices each node holds of the one group of `content`.
@@ -88,6 +123,10 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
   let catalog = publisher.publisher().create_catalog(
     "Thư viện",
     "takedown@example.org",
+    PublisherParams {
+      coding: Some(coding()?),
+      ..PublisherParams::default()
+    },
     &originals.path().join("recovery.key"),
   )?;
   let mut files = BTreeMap::new();
@@ -133,17 +172,50 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
   }
   for &content in files.keys() {
     let held = held(&nodes[1..], content)?;
-    assert!(held.iter().all(|s| s.len() == 1), "{held:?}");
-    let distinct: BTreeSet<u16> = held.iter().flatten().copied().collect();
-    assert_eq!(distinct.len(), NODES - 1, "one shard per holder");
+    assert!(
+      held.iter().all(|s| s.len() <= 1),
+      "one shard per holder: {held:?}"
+    );
+    assert!(live(&nodes[1..], content)? >= SHARDS - 1, "{held:?}");
   }
 
-  // The publisher and five holders stop at once; the others still hold every file.
-  let survivors = nodes.split_off(STOPPED);
-  for node in nodes {
-    node.shutdown().await?;
+  // The publisher and five holders stop at once. They are chosen to take as
+  // many shards as possible while every file keeps more than its data shards.
+  let mut stopping = vec![0];
+  let mut order: Vec<usize> = (1..NODES).collect();
+  order.sort_by_key(|&n| std::cmp::Reverse(held_count(&nodes[n], &files)));
+  for candidate in order {
+    if stopping.len() == STOPPED {
+      break;
+    }
+    let mut trial = stopping.clone();
+    trial.push(candidate);
+    let rest: Vec<&Node> = (0..NODES)
+      .filter(|n| !trial.contains(n))
+      .map(|n| &nodes[n])
+      .collect();
+    if files.keys().all(|&c| live_of(&rest, c) > 4) {
+      stopping = trial;
+    }
+  }
+  assert_eq!(stopping.len(), STOPPED);
+  let mut survivors = Vec::new();
+  for (n, node) in nodes.into_iter().enumerate() {
+    if stopping.contains(&n) {
+      node.shutdown().await?;
+    } else {
+      survivors.push(node);
+    }
   }
   readable(&survivors, &files)?;
+  let below: Vec<usize> = files
+    .keys()
+    .map(|&c| live(&survivors, c))
+    .collect::<Result<_, _>>()?;
+  assert!(
+    below.iter().any(|&n| n < THRESHOLD),
+    "a group fell below the threshold: {below:?}"
+  );
 
   // Three audit rounds take the stopped holders' standing away; the
   // survivors then place the stopped holders' shards among themselves.
@@ -153,7 +225,7 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
       assert_eq!(audits.failed, STOPPED, "{audits:?}");
     }
   }
-  let upkeeps = rounds(&survivors, 2).await?;
+  let upkeeps = rounds(&survivors, 3).await?;
   let replications: Vec<_> = upkeeps
     .iter()
     .flat_map(|u| &u.replicated)
@@ -164,14 +236,15 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
     "{replications:?}"
   );
   assert!(
-    replications.iter().any(|r| r.fetched + r.rebuilt > 0),
+    replications.iter().any(|r| r.rebuilt > 0),
     "{replications:?}"
   );
   for &content in files.keys() {
-    let held = held(&survivors, content)?;
-    let distinct: BTreeSet<u16> = held.iter().flatten().copied().collect();
-    assert!(held.iter().all(|s| !s.is_empty()), "{held:?}");
-    assert_eq!(distinct.len(), survivors.len(), "{held:?}");
+    assert!(
+      live(&survivors, content)? >= THRESHOLD,
+      "{:?}",
+      held(&survivors, content)?
+    );
   }
   readable(&survivors, &files)?;
   for node in survivors {

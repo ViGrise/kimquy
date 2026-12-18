@@ -16,6 +16,7 @@ path = "src/main.rs"
 kimquy-node.workspace = true
 kimquy-catalog.workspace = true
 kimquy-content.workspace = true
+kimquy-erasure.workspace = true
 kimquy-store.workspace = true
 kimquy-search.workspace = true
 clap.workspace = true

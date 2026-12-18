@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_catalog::{
-  Branch, CatalogHead, CatalogId, Genesis, Header, HeaderChain, License, PublicKey,
-  PublisherParams, Record, RemovalReason, Signer, SigningKey, Tombstone,
+  Branch, CatalogHead, CatalogId, CompressionCodec, Genesis, Header, HeaderChain, License,
+  PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, Tombstone,
 };
-use kimquy_content::ContentId;
+use kimquy_content::{CodecChoice, CompressionOptions, ContentId};
 use kimquy_erasure::{EncodeOptions, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
@@ -42,6 +42,8 @@ pub enum Request {
     name: String,
     /// Address for copyright complaints.
     contact: String,
+    /// Publisher parameters signed into the header.
+    defaults: PublisherParams,
     /// New file for the recovery key.
     recovery_out: PathBuf,
   },
@@ -118,9 +120,10 @@ impl Publisher {
       Request::CreateCatalog {
         name,
         contact,
+        defaults,
         recovery_out,
       } => self
-        .create_catalog(&name, &contact, &recovery_out)
+        .create_catalog(&name, &contact, defaults, &recovery_out)
         .map(Reply::Catalog),
       Request::Publish {
         catalog,
@@ -139,20 +142,29 @@ impl Publisher {
   }
 
   /// Creates a catalog whose owner key, used as its only signer, stays in
-  /// the store folder, and writes its recovery key to `recovery_out`, a new
-  /// file the operator moves offline. Returns the CatalogID.
+  /// the store folder, with `defaults` signed into its header, and writes
+  /// its recovery key to `recovery_out`, a new file the operator moves
+  /// offline. Returns the CatalogID.
   pub fn create_catalog(
     &self,
     name: &str,
     contact: &str,
+    defaults: PublisherParams,
     recovery_out: &Path,
   ) -> Result<CatalogId, NodeError> {
     let _changing = lock(&self.changing);
-    create_catalog(&self.folder, &self.catalogs, name, contact, recovery_out)
+    create_catalog(
+      &self.folder,
+      &self.catalogs,
+      name,
+      contact,
+      defaults,
+      recovery_out,
+    )
   }
 
-  /// Publishes `file` in `catalog`: computes its layout with the default
-  /// coding parameters, keeps one whole copy in the store, from which the
+  /// Publishes `file` in `catalog`: computes its layout with the coding and
+  /// compression parameters of the catalog's header, keeps one whole copy in the store, from which the
   /// node serves its shards, and signs a new version of the node's branch
   /// with the record. Returns the file's ContentID.
   pub fn publish_file(
@@ -225,6 +237,7 @@ fn create_catalog(
   catalogs: &Catalogs,
   name: &str,
   contact: &str,
+  defaults: PublisherParams,
   recovery_out: &Path,
 ) -> Result<CatalogId, NodeError> {
   let owner = SigningKey::from_bytes(&iroh::SecretKey::generate().to_bytes());
@@ -235,6 +248,7 @@ fn create_catalog(
   };
   let catalog = genesis.id()?;
   let mut header = Header::new(catalog, 1, now(), name, contact);
+  header.defaults = defaults;
   header.signers = vec![Signer {
     key: PublicKey::of(&owner),
     label: "owner".into(),
@@ -251,6 +265,28 @@ fn create_catalog(
   write_secret(&owner_key_path(store, &catalog), &owner.to_bytes())?;
   catalogs.merge_head(&CatalogHead::new(&verified, genesis, []))?;
   Ok(catalog)
+}
+
+/// The encoding a catalog's publisher parameters ask for; built-in defaults
+/// fill what they leave unset.
+fn encode_options(params: &PublisherParams) -> EncodeOptions {
+  let defaults = EncodeOptions::default();
+  let compression = defaults.compression;
+  EncodeOptions {
+    coding: params.coding.unwrap_or(defaults.coding),
+    compression: CompressionOptions {
+      choice: match params.compression_codec {
+        None => compression.choice,
+        Some(CompressionCodec::Auto) => CodecChoice::Auto,
+        Some(CompressionCodec::None) => CodecChoice::None,
+        Some(CompressionCodec::Zstd) => CodecChoice::Zstd,
+      },
+      level: params.compression_level.unwrap_or(compression.level),
+      min_saving_percent: params
+        .compression_min_saving
+        .unwrap_or(compression.min_saving_percent),
+    },
+  }
 }
 
 /// Keeps nothing: encoding a published file only computes its layout, since
@@ -275,12 +311,11 @@ fn publish_file(
   let scratch = store_folder.join("tmp");
   fs::create_dir_all(&scratch)?;
   let stored_path = scratch.join(format!("publish-{}", now()));
-  let encoded = encode_file(
-    file,
-    &stored_path,
-    &EncodeOptions::default(),
-    &mut LayoutOnly,
-  );
+  let head = catalogs
+    .head(&catalog)?
+    .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
+  let options = encode_options(&head.verify()?.0.header.defaults);
+  let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
   let _ = fs::remove_file(&stored_path);
   let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
   let layout = encoded.layout;

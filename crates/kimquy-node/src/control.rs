@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ciborium::Value;
-use kimquy_catalog::{CatalogId, License, RemovalReason};
+use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
 use kimquy_content::ContentId;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -66,11 +66,13 @@ fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8
     Request::CreateCatalog {
       name,
       contact,
+      defaults,
       recovery_out,
     } => map
       .text("op", "create-catalog")
       .text("name", name)
       .text("contact", contact)
+      .value("defaults", defaults.encode()?)
       .text("recovery_out", path_text(recovery_out)?),
     Request::Publish {
       catalog,
@@ -118,6 +120,7 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
     "create-catalog" => Request::CreateCatalog {
       name: fields.text("name").map_err(cbor)?,
       contact: fields.text("contact").map_err(cbor)?,
+      defaults: PublisherParams::decode(fields.take("defaults").map_err(cbor)?)?,
       recovery_out: absolute(fields.text("recovery_out").map_err(cbor)?)?,
     },
     "publish" => {

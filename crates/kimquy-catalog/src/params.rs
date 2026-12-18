@@ -72,7 +72,8 @@ impl PublisherParams {
       && self.create_torrent.is_none()
   }
 
-  pub(crate) fn encode(&self) -> Result<Value, CatalogError> {
+  /// Encodes the parameters that are set, keyed by option name.
+  pub fn encode(&self) -> Result<Value, CatalogError> {
     self.check()?;
     let uint = |v: Option<u64>| v.map(|v| Value::Integer(v.into()));
     Ok(
@@ -118,7 +119,8 @@ impl PublisherParams {
     )
   }
 
-  pub(crate) fn decode(value: Value) -> Result<Self, CatalogError> {
+  /// Decodes and checks parameters.
+  pub fn decode(value: Value) -> Result<Self, CatalogError> {
     let mut fields = Fields::new(value)?;
     let data = fields.uint_opt("coding.data")?;
     let parity = fields.uint_opt("coding.parity")?;
@@ -203,8 +205,10 @@ impl PublisherParams {
     ensure(self.compression_min_saving.is_none_or(|p| p <= 100), || {
       "compression.min_saving must be at most 100 percent".into()
     })?;
-    if let (Some(coding), Some(threshold)) = (self.coding, self.healing_threshold) {
-      coding
+    if let Some(threshold) = self.healing_threshold {
+      self
+        .coding
+        .unwrap_or(CodingParams::DEFAULT)
         .check_heal_threshold(usize::from(threshold))
         .map_err(|e| CatalogError::Invalid(e.to_string()))?;
     }

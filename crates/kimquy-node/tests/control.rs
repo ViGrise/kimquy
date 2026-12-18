@@ -41,6 +41,7 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   let create = |name: &str| Request::CreateCatalog {
     name: name.into(),
     contact: "takedown@example.org".into(),
+    defaults: Default::default(),
     recovery_out: offline.path().join(format!("{name}.key")),
   };
   let real = fs::read_to_string(&control_file)?;

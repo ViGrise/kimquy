@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use kimquy_catalog::{
-  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Jurisdictions, License, Record, RemovalReason,
+  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Jurisdictions, License, PublisherParams,
+  Record, RemovalReason,
 };
 use kimquy_content::ContentId;
+use kimquy_erasure::CodingParams;
 use kimquy_node::{
   Catalogs, ControlClient, FileInfo, Node, NodeConfig, Origin, Publisher, Reply, Request, Scope,
 };
@@ -139,6 +141,12 @@ enum CatalogCommand {
     /// to take the catalog back if the owner key is lost or stolen.
     #[arg(long)]
     recovery_key_out: PathBuf,
+    /// Data and parity shards per group, such as 10+30.
+    #[arg(long)]
+    coding: Option<String>,
+    /// Live shards per group below which holders rebuild the group.
+    #[arg(long)]
+    healing_threshold: Option<u16>,
   },
   /// Lists the catalogs this node knows.
   List,
@@ -280,10 +288,18 @@ fn run(cli: Cli) -> Result<(), String> {
           name,
           contact,
           recovery_key_out,
+          coding,
+          healing_threshold,
         } => {
+          let coding = coding.as_deref().map(parse_coding).transpose()?;
           let request = Request::CreateCatalog {
             name,
             contact,
+            defaults: PublisherParams {
+              coding,
+              healing_threshold,
+              ..PublisherParams::default()
+            },
             recovery_out: absolute(&recovery_key_out)?,
           };
           let Reply::Catalog(id) = change(&store, request)? else {
@@ -408,6 +424,13 @@ fn run(cli: Cli) -> Result<(), String> {
       .map(|_| ())
     }
   }
+}
+
+fn parse_coding(text: &str) -> Result<CodingParams, String> {
+  let invalid = || format!("--coding {text}: expected data+parity, such as 10+30");
+  let (data, parity) = text.split_once('+').ok_or_else(invalid)?;
+  let count = |n: &str| n.trim().parse::<usize>().map_err(|_| invalid());
+  CodingParams::new(count(data)?, count(parity)?).map_err(|e| format!("--coding {text}: {e}"))
 }
 
 fn parse_license(

@@ -2,7 +2,7 @@
 //! rebuilding shards no holder has, handing over shards placement moved,
 //! and auditing the other holders (`docs/design.md`, section 5).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +13,7 @@ use kimquy_net::Peer;
 use kimquy_net::audit::Challenge;
 use kimquy_net::dht::NodeId;
 use kimquy_replicate::audit::{passes, pick_chunks, random};
+use kimquy_replicate::healing::{Heal, decide, default_threshold};
 use kimquy_replicate::placement::{Holder, Limits, place_group};
 use kimquy_store::{Owner, StoreError};
 
@@ -42,6 +43,9 @@ pub struct Replication {
   pub missing: usize,
   /// Assigned shards left out because the catalog's quota is used up.
   pub over_quota: usize,
+  /// Assigned shards left for later: the group has enough live shards, or
+  /// another holder rebuilds it.
+  pub waiting: usize,
 }
 
 /// What one audit round found for a catalog.
@@ -64,21 +68,15 @@ fn store_error(e: StoreError) -> NodeError {
 struct Holders {
   keys: Vec<[u8; 32]>,
   placement: Vec<Holder>,
-  /// Holders with a current record that lost standing with this node.
-  lost: Vec<Holder>,
   limits: Limits,
+  /// `healing.threshold`, when the catalog sets it.
+  threshold: Option<u16>,
 }
 
 impl Holders {
-  fn place_on(
-    &self,
-    holders: &[Holder],
-    content: &ContentId,
-    group: usize,
-    shards: usize,
-  ) -> Vec<Option<usize>> {
+  fn place(&self, content: &ContentId, group: usize, shards: usize) -> Vec<Option<usize>> {
     place_group(
-      holders,
+      &self.placement,
       &content.0,
       group as u32,
       shards as u16,
@@ -86,53 +84,24 @@ impl Holders {
     )
   }
 
-  fn place(&self, content: &ContentId, group: usize, shards: usize) -> Vec<Option<usize>> {
-    self.place_on(&self.placement, content, group, shards)
-  }
-
-  /// The holder placement assigned shard `index` before holders lost
-  /// standing, when it still counts: the most likely place of a shard
-  /// that is moving.
-  fn earlier(
-    &self,
-    content: &ContentId,
-    group: usize,
-    index: usize,
-    shards: usize,
-  ) -> Option<usize> {
-    let everyone = [self.placement.as_slice(), self.lost.as_slice()].concat();
-    self
-      .place_on(&everyone, content, group, shards)
-      .get(index)
-      .copied()
-      .flatten()
-      .filter(|&i| i < self.keys.len())
-  }
-
-  /// Holders to ask for shard `index` in turn: the one placement would pick
-  /// without this node and the one it picked before holders lost standing
-  /// first, since they most likely hold it, then every other holder.
-  fn sources(&self, content: &ContentId, group: usize, index: usize, shards: usize) -> Vec<usize> {
-    let without_me = self.place_on(&self.placement[1..], content, group, shards);
-    let likely = [
-      without_me.get(index).copied().flatten().map(|i| i + 1),
-      self.earlier(content, group, index, shards),
-    ];
-    let mut order: Vec<usize> = likely.into_iter().flatten().filter(|&i| i != 0).collect();
-    order.dedup();
-    let rest: Vec<usize> = (1..self.keys.len())
-      .filter(|i| !order.contains(i))
-      .collect();
-    order.extend(rest);
-    order
+  fn threshold(&self, layout: &LayoutRecord) -> usize {
+    let params = layout.params();
+    self.threshold.map_or_else(
+      || default_threshold(params.data(), params.total()),
+      usize::from,
+    )
   }
 }
+
+/// The `(group, index)` of the shards of a file a holder says it holds.
+type Claims = Vec<(u32, u16)>;
 
 /// Connections opened during one round; `None` for a holder that could not
 /// be reached in time.
 struct Peers<'a> {
   node: &'a Node,
   open: HashMap<[u8; 32], Option<Peer>>,
+  held: HashMap<([u8; 32], ContentId), Option<Claims>>,
 }
 
 impl<'a> Peers<'a> {
@@ -140,6 +109,7 @@ impl<'a> Peers<'a> {
     Self {
       node,
       open: HashMap::new(),
+      held: HashMap::new(),
     }
   }
 
@@ -155,6 +125,22 @@ impl<'a> Peers<'a> {
       self.open.insert(key, peer);
     }
     self.open.get(&key).and_then(Option::as_ref)
+  }
+
+  /// The shards of `content` the holder `key` says it holds, or `None` when
+  /// it does not answer.
+  async fn held(&mut self, key: [u8; 32], content: ContentId) -> Option<&[(u32, u16)]> {
+    if !self.held.contains_key(&(key, content)) {
+      let answer = match self.get(key).await {
+        Some(peer) => tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
+          .await
+          .ok()
+          .and_then(Result::ok),
+        None => None,
+      };
+      self.held.insert((key, content), answer);
+    }
+    self.held.get(&(key, content)).and_then(Option::as_deref)
   }
 
   /// Shard `id` from the holder `key`, when it matches `hash`.
@@ -179,7 +165,6 @@ impl Node {
       country: None,
       network: None,
     }];
-    let mut lost = Vec::new();
     let records = self.network.dht().holders(catalog.0).await;
     let mut standing = lock(&self.standing);
     for record in records {
@@ -195,15 +180,13 @@ impl Node {
       if standing.counts(&record.public_key, now()) {
         keys.push(record.public_key);
         placement.push(holder);
-      } else {
-        lost.push(holder);
       }
     }
     let limits = Limits::default();
     Holders {
       keys,
       placement,
-      lost,
+      threshold: params.healing_threshold,
       limits: Limits {
         max_share_per_country: params
           .max_share_per_country
@@ -406,25 +389,25 @@ impl Node {
       .map(|(_, v)| &v.entry)
       .filter(|r| r.license.auto_replicates_by_default())
       .collect();
-    let mut peers = Peers::new(self);
-    let mut targets = Vec::new();
-    for holder in 1..holders.keys.len() {
-      let key = holders.keys[holder];
-      let pending = lock(&self.standing).pending(&key);
-      if !(every || pending || roll() < chance) {
-        continue;
-      }
-      if let Some(target) = self
-        .pick_shard(&mut peers, holders, &records, holder)
-        .await?
-      {
-        targets.push((key, target));
-      }
-    }
-    let results = n0_future::join_all(targets.iter().map(|(key, (id, hash, len))| async move {
-      (*key, self.challenge(*key, *id, hash, *len).await)
-    }))
-    .await;
+    let chosen: Vec<[u8; 32]> = holders.keys[1..]
+      .iter()
+      .copied()
+      .filter(|key| every || lock(&self.standing).pending(key) || roll() < chance)
+      .collect();
+    let records = &records;
+    let results: Vec<([u8; 32], bool)> =
+      n0_future::join_all(chosen.into_iter().map(|key| async move {
+        let passed = match self.audit_holder(key, records).await {
+          Target::Shard(id, hash, len) => Some(self.challenge(key, id, &hash, len).await),
+          Target::Unreachable => Some(false),
+          Target::Nothing => None,
+        };
+        passed.map(|passed| (key, passed))
+      }))
+      .await
+      .into_iter()
+      .flatten()
+      .collect();
     let mut standing = lock(&self.standing);
     for (key, passed) in results {
       let counted = standing.counts(&key, now());
@@ -441,46 +424,66 @@ impl Node {
     Ok(report)
   }
 
-  /// A shard placement assigns to holder `holder`, from files picked at random.
-  async fn pick_shard(
-    &self,
-    peers: &mut Peers<'_>,
-    holders: &Holders,
-    records: &[&Record],
-    holder: usize,
-  ) -> Result<Option<(ShardId, [u8; 32], u64)>, NodeError> {
-    if records.is_empty() {
-      return Ok(None);
+  /// A shard to challenge `key` for: one it says it holds, from files
+  /// picked at random among those whose layout this node knows.
+  async fn audit_holder(&self, key: [u8; 32], records: &[&Record]) -> Target {
+    let mut peers = Peers::new(self);
+    if peers.get(key).await.is_none() {
+      return Target::Unreachable;
     }
-    for _ in 0..AUDIT_PICKS {
+    for _ in 0..AUDIT_PICKS.min(records.len() * 2) {
       let record = records[pick(records.len())];
-      let Some(layout) = self.layout(peers, holders, record).await? else {
+      let layout = match self.store.layout(record.content_id) {
+        Ok(Some(layout)) => Some(layout),
+        _ => lock(&self.layouts).get(&record.layout_id).cloned(),
+      };
+      let Some(layout) = layout else {
         continue;
       };
-      let group = pick(layout.group_count());
-      let total = layout.params().total();
-      let placed = holders.place(&record.content_id, group, total);
-      let Some(index) = placed.iter().position(|&h| h == Some(holder)) else {
+      let Some(claims) = peers.held(key, record.content_id).await else {
+        return Target::Unreachable;
+      };
+      if claims.is_empty() {
         continue;
+      }
+      let (group, index) = claims[pick(claims.len())];
+      let (Some(hash), Some(group_len)) = (
+        layout.shard_hash(group as usize, usize::from(index)),
+        layout.group_len(group as usize),
+      ) else {
+        // A claim the layout does not have is a false claim.
+        return Target::Shard(
+          ShardId {
+            content_id: record.content_id,
+            group,
+            index,
+          },
+          [0; 32],
+          0,
+        );
       };
-      let (Some(hash), Some(group_len)) =
-        (layout.shard_hash(group, index), layout.group_len(group))
-      else {
-        continue;
-      };
-      let id = ShardId {
-        content_id: record.content_id,
-        group: group as u32,
-        index: index as u16,
-      };
-      return Ok(Some((
-        id,
+      return Target::Shard(
+        ShardId {
+          content_id: record.content_id,
+          group,
+          index,
+        },
         *hash,
         shard_size(group_len, layout.params()) as u64,
-      )));
+      );
     }
-    Ok(None)
+    Target::Nothing
   }
+}
+
+/// What an audit of one holder challenges.
+enum Target {
+  /// A shard the holder says it holds: its ID, hash and length.
+  Shard(ShardId, [u8; 32], u64),
+  /// The holder did not answer.
+  Unreachable,
+  /// The holder holds nothing of the files picked.
+  Nothing,
 }
 
 /// A uniform draw in `[0, 1)` from the operating system's randomness.
@@ -550,15 +553,38 @@ impl GroupRound<'_, '_> {
     Ok(())
   }
 
+  /// The shard indices of the group each holder says it holds, this node's
+  /// own first; `None` for a holder that did not answer.
+  async fn claims(&mut self) -> Vec<Option<BTreeSet<usize>>> {
+    let content = self.layout.content_id();
+    let group = self.group as u32;
+    let mine: BTreeSet<usize> = self
+      .held
+      .iter()
+      .filter(|id| id.group == group)
+      .map(|id| usize::from(id.index))
+      .collect();
+    let mut claims = vec![Some(mine)];
+    for &key in &self.holders.keys[1..] {
+      let answer = self.peers.held(key, content).await.map(|pairs| {
+        pairs
+          .iter()
+          .filter(|&&(g, _)| g == group)
+          .map(|&(_, index)| usize::from(index))
+          .collect()
+      });
+      claims.push(answer);
+    }
+    claims
+  }
+
   async fn run(&mut self) -> Result<(), NodeError> {
     let total = self.layout.params().total();
-    let group_len = self
-      .layout
-      .group_len(self.group)
-      .ok_or_else(|| NodeError::Unavailable("the layout record lacks a group".into()))?;
-    let shard_len = shard_size(group_len, self.layout.params()) as u64;
+    let shard_len = shard_size(self.group_len()?, self.layout.params()) as u64;
     let content = self.layout.content_id();
     let placed = self.holders.place(&content, self.group, total);
+    let threshold = self.holders.threshold(self.layout);
+    let mut claims = None;
     for (index, assigned) in placed.iter().enumerate() {
       let id = self.id(index);
       let hash = self.hash(index)?;
@@ -568,35 +594,64 @@ impl GroupRound<'_, '_> {
             self.report.over_quota += 1;
             continue;
           }
-          let mut fetched = None;
-          for holder in self.holders.sources(&content, self.group, index, total) {
-            fetched = self.peers.shard(self.holders.keys[holder], id, &hash).await;
-            if fetched.is_some() {
-              break;
-            }
+          if claims.is_none() {
+            claims = Some(self.claims().await);
           }
-          match fetched {
-            Some(bytes) => {
-              self.keep(index, &bytes)?;
-              self.report.fetched += 1;
+          let claimed = claims.as_deref().unwrap_or_default();
+          match decide(&placed, index, claimed, threshold) {
+            Heal::Fetch(holder) => {
+              match self.peers.shard(self.holders.keys[holder], id, &hash).await {
+                Some(bytes) => {
+                  self.keep(index, &bytes)?;
+                  self.report.fetched += 1;
+                }
+                None => self.report.missing += 1,
+              }
             }
-            None if self.rebuild(&placed, index, group_len).await? => self.report.rebuilt += 1,
-            None => self.report.missing += 1,
+            Heal::Wait => self.report.waiting += 1,
+            Heal::Rebuild => {
+              if self.rebuild(&placed, index, claimed).await? {
+                self.report.rebuilt += 1;
+              } else {
+                self.report.missing += 1;
+              }
+            }
           }
         }
         Some(0) => {}
-        _ if self.held.contains(&id) => {
-          // Shards placement assigns elsewhere stay until their holder proves it has them.
-          let handed = match *assigned {
-            None => true,
-            Some(holder) => {
-              self
-                .node
-                .challenge(self.holders.keys[holder], id, &hash, shard_len)
-                .await
-            }
-          };
-          if handed {
+        Some(holder) if self.held.contains(&id) => {
+          // A shard placement moved elsewhere stays until its holder proves it has it.
+          if self
+            .node
+            .challenge(self.holders.keys[holder], id, &hash, shard_len)
+            .await
+          {
+            self.node.store.remove_shard(id).map_err(store_error)?;
+            self.report.handed_over += 1;
+          }
+        }
+        None if self.held.contains(&id) => {
+          // A shard placement assigns to no holder stays while the group needs it.
+          if claims.is_none() {
+            claims = Some(self.claims().await);
+          }
+          let claimed = claims.as_deref().unwrap_or_default();
+          let others: BTreeSet<usize> = claimed
+            .iter()
+            .skip(1)
+            .flatten()
+            .flatten()
+            .chain(
+              claimed
+                .first()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|&&i| i != index),
+            )
+            .copied()
+            .collect();
+          if others.len() >= threshold.min(placed.iter().flatten().count()) {
             self.node.store.remove_shard(id).map_err(store_error)?;
             self.report.handed_over += 1;
           }
@@ -607,54 +662,64 @@ impl GroupRound<'_, '_> {
     Ok(())
   }
 
-  /// Rebuilds the group from as many shards as its data shard count and
-  /// keeps shard `wanted`, and every other shard whose assigned holder did
-  /// not have it, so that holder can fetch it from here.
+  fn group_len(&self) -> Result<u64, NodeError> {
+    self
+      .layout
+      .group_len(self.group)
+      .ok_or_else(|| NodeError::Unavailable("the layout record lacks a group".into()))
+  }
+
+  /// Rebuilds the group from as many shards as its data shard count, taken
+  /// from the holders that say they hold them, and keeps shard `wanted` and
+  /// every lost shard placement assigns to a holder that answered, for that
+  /// holder to fetch.
   async fn rebuild(
     &mut self,
     placed: &[Option<usize>],
     wanted: usize,
-    group_len: u64,
+    claims: &[Option<BTreeSet<usize>>],
   ) -> Result<bool, NodeError> {
     let params = self.layout.params();
     let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
-    let mut lacking = Vec::new();
     let mut found = 0;
-    for (index, assigned) in placed.iter().enumerate() {
+    for (index, slot) in shards.iter_mut().enumerate() {
       if found == params.data() {
         break;
       }
       let id = self.id(index);
       let hash = self.hash(index)?;
-      let content = self.layout.content_id();
-      let total = params.total();
-      let mut bytes = None;
-      if self.held.contains(&id) {
-        bytes = self.node.store.get_shard(id).ok().flatten();
+      let bytes = if self.held.contains(&id) {
+        self.node.store.get_shard(id).ok().flatten()
       } else {
-        let earlier = self.holders.earlier(&content, self.group, index, total);
-        for holder in [*assigned, earlier].into_iter().flatten() {
-          if holder != 0 && bytes.is_none() {
+        let mut bytes = None;
+        for (holder, claim) in claims.iter().enumerate().skip(1) {
+          if bytes.is_none() && claim.as_ref().is_some_and(|s| s.contains(&index)) {
             bytes = self.peers.shard(self.holders.keys[holder], id, &hash).await;
           }
         }
-        if bytes.is_none() && assigned.is_some_and(|h| h != 0) {
-          lacking.push(index);
-        }
-      }
-      if let Some(bytes) = bytes {
-        shards[index] = Some(bytes);
+        bytes
+      };
+      if bytes.is_some() {
+        *slot = bytes;
         found += 1;
       }
     }
     if found < params.data() {
       return Ok(false);
     }
-    let group = reconstruct_group(&shards, group_len, params)
+    let group = reconstruct_group(&shards, self.group_len()?, params)
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     let rebuilt =
       encode_group(&group, params).map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    for index in std::iter::once(wanted).chain(lacking) {
+    let live: BTreeSet<usize> = claims.iter().flatten().flatten().copied().collect();
+    let answered = |h: usize| claims.get(h).is_some_and(Option::is_some);
+    let lost = placed.iter().enumerate().filter(|&(index, holder)| {
+      index != wanted && !live.contains(&index) && holder.is_some_and(|h| h != 0 && answered(h))
+    });
+    let keep: Vec<usize> = std::iter::once(wanted)
+      .chain(lost.map(|(index, _)| index))
+      .collect();
+    for index in keep {
       let bytes = &rebuilt[index];
       if blake3::hash(bytes).as_bytes() != &self.hash(index)? {
         return Err(NodeError::Unavailable(
