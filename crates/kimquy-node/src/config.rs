@@ -195,6 +195,24 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Flag(true),
   },
   OptionSpec {
+    name: "sources.bittorrent.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.bittorrent.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.bittorrent.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
     name: "sources.iroh-blobs.enabled",
     kind: Kind::Flag,
     catalog: true,
@@ -310,7 +328,7 @@ pub struct Transport {
 }
 
 /// Built-in sources that show the node's address.
-const EXPOSING_SOURCES: [&str; 2] = ["http", "iroh-blobs"];
+const EXPOSING_SOURCES: [&str; 3] = ["http", "iroh-blobs", "bittorrent"];
 
 /// The `licenses.allow` entry for every SPDX license and public domain.
 const OPEN_LICENSES: &str = "open";

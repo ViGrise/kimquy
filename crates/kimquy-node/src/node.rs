@@ -10,6 +10,7 @@ use std::time::Duration;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use kimquy_bittorrent::{BitTorrentOptions, BitTorrentSource};
 use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
 use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::Network;
@@ -43,6 +44,8 @@ const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
 /// State folder of the pluggable transport program.
 const TRANSPORT_FOLDER: &str = "transport";
+/// Pieces the BitTorrent source downloads, until their range is read.
+const BITTORRENT_FOLDER: &str = "bittorrent";
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
 
@@ -389,6 +392,14 @@ async fn start_sources(
     Arc::new(HttpSource::new()),
     Arc::new(IrohBlobsSource::new(
       network.endpoint().clone(),
+      tokio::runtime::Handle::current(),
+    )),
+    Arc::new(BitTorrentSource::new(
+      BitTorrentOptions {
+        folder: folder.join(BITTORRENT_FOLDER),
+        dht: true,
+        peers: Vec::new(),
+      },
       tokio::runtime::Handle::current(),
     )),
   ];
