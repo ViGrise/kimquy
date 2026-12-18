@@ -222,6 +222,11 @@ impl Fields {
     self.take_opt(key).map(|v| as_array(v, key)).transpose()
   }
 
+  /// Returns every remaining entry, for a map whose keys are data.
+  pub fn into_entries(self) -> Vec<(String, Value)> {
+    self.0
+  }
+
   /// Returns the remaining `x-` extension entries; any other leftover key is an error.
   pub fn finish(self) -> Result<Vec<(String, Value)>, CborError> {
     if let Some((k, _)) = self.0.iter().find(|(k, _)| !k.starts_with("x-")) {

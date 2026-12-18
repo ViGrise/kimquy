@@ -1,0 +1,294 @@
+//! Catalog behavior that subscribers depend on: who owns a catalog after key
+//! changes, which branches count, and what the merged view lists.
+
+mod common;
+
+use std::error::Error;
+
+use common::{content_id, genesis, header, key, record, tombstone};
+use kimquy_catalog::tree::{self, MemoryNodes};
+use kimquy_catalog::{
+  Branch, BranchRoot, CatalogError, HeaderChain, MergedView, PublicKey, Reset, Revoked, Successor,
+};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+#[test]
+fn a_handoff_moves_ownership_to_the_successor() -> TestResult {
+  let genesis = genesis("owner-1", "recovery-1");
+  let id = genesis.id()?;
+  let mut handoff = header(id, "owner-1", 3, &["owner-1"])?;
+  handoff.successor = Some(Successor::sign(&key("owner-2"), id, 3)?);
+  let handoff = handoff.sign(&key("owner-1"))?;
+
+  let chain = HeaderChain {
+    genesis: genesis.clone(),
+    headers: vec![
+      header(id, "owner-1", 1, &["owner-1"])?,
+      handoff.clone(),
+      // Signed by the retired key after the handoff: ignored.
+      header(id, "owner-1", 9, &["thief"])?,
+    ],
+    resets: vec![],
+  };
+  let verified = chain.verify()?;
+  assert_eq!(verified.owner, PublicKey::of(&key("owner-2")));
+  assert_eq!(verified.header, handoff);
+
+  let mut chain = chain;
+  chain.headers.push(header(id, "owner-2", 4, &["owner-2"])?);
+  assert_eq!(chain.verify()?.header.seq, 4);
+
+  // A successor that did not accept the handoff does not own the catalog.
+  let mut forced = header(id, "owner-1", 3, &["owner-1"])?;
+  forced.successor = Some(Successor::sign(&key("owner-2"), id, 2)?);
+  let forced = HeaderChain {
+    genesis,
+    headers: vec![
+      header(id, "owner-1", 2, &[])?,
+      forced.sign(&key("owner-1"))?,
+      header(id, "owner-2", 4, &[])?,
+    ],
+    resets: vec![],
+  };
+  assert_eq!(forced.verify()?.owner, PublicKey::of(&key("owner-1")));
+  Ok(())
+}
+
+#[test]
+fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
+  let genesis = genesis("owner-1", "recovery-1");
+  let id = genesis.id()?;
+  // The thief holds the owner key from version 6 on: it signs higher
+  // versions and hands the catalog to its own key.
+  let mut stolen_handoff = header(id, "owner-1", 7, &["thief"])?;
+  stolen_handoff.successor = Some(Successor::sign(&key("thief"), id, 7)?);
+  let thief_headers = vec![
+    header(id, "owner-1", 6, &["thief"])?,
+    stolen_handoff.sign(&key("owner-1"))?,
+    header(id, "thief", 50, &["thief"])?,
+  ];
+  // A reset signed by a key the genesis does not name.
+  let fake_reset = Reset::sign(
+    &key("thief"),
+    id,
+    1,
+    5,
+    PublicKey::of(&key("thief")),
+    [0; 32],
+    1_900_000_000,
+  )?;
+  let mut headers = vec![header(id, "owner-1", 5, &["owner-1"])?];
+  headers.extend(thief_headers);
+  let mut chain = HeaderChain {
+    genesis,
+    headers,
+    resets: vec![fake_reset],
+  };
+  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("thief")));
+
+  let reset = Reset::sign(
+    &key("recovery-1"),
+    id,
+    1,
+    5,
+    PublicKey::of(&key("owner-new")),
+    PublicKey::of(&key("recovery-2")).hash(),
+    1_900_000_000,
+  )?;
+  chain.resets.push(reset);
+  chain
+    .headers
+    .push(header(id, "owner-new", 6, &["owner-new"])?);
+  let verified = chain.verify()?;
+  assert_eq!(verified.owner, PublicKey::of(&key("owner-new")));
+  assert_eq!(verified.header.seq, 6);
+  assert_eq!(verified.epoch, 1);
+  assert_eq!(
+    verified.recovery_key_hash,
+    PublicKey::of(&key("recovery-2")).hash()
+  );
+
+  // The old recovery key is spent: it cannot reset the catalog again.
+  chain.resets.push(Reset::sign(
+    &key("recovery-1"),
+    id,
+    2,
+    6,
+    PublicKey::of(&key("thief")),
+    [0; 32],
+    1_900_000_001,
+  )?);
+  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("owner-new")));
+  Ok(())
+}
+
+#[test]
+fn headers_of_another_catalog_do_not_count() -> TestResult {
+  let genesis = genesis("owner-1", "recovery-1");
+  let other = common::genesis("owner-1", "recovery-other").id()?;
+  let chain = HeaderChain {
+    genesis,
+    headers: vec![header(other, "owner-1", 1, &[])?],
+    resets: vec![],
+  };
+  assert!(matches!(chain.verify(), Err(CatalogError::Chain(_))));
+  Ok(())
+}
+
+#[test]
+fn a_revoked_signer_keeps_only_its_versions_before_revocation() -> TestResult {
+  let genesis = genesis("owner", "recovery");
+  let id = genesis.id()?;
+  let mut revoking = header(id, "owner", 2, &["laptop"])?;
+  revoking.revoked = vec![Revoked {
+    key: PublicKey::of(&key("stolen-laptop")),
+    last_seq: 4,
+  }];
+  let chain = HeaderChain {
+    genesis,
+    headers: vec![revoking.sign(&key("owner"))?],
+    resets: vec![],
+  };
+  let verified = chain.verify()?;
+
+  let mut store = MemoryNodes::new();
+  let mut branch = Branch::new();
+  branch.add(record(1, 100))?;
+  let commit = |store: &mut MemoryNodes, signer: &str, seq| {
+    branch.commit(store, &key(signer), id, seq, 1_800_000_000 + seq)
+  };
+  let roots: Vec<BranchRoot> = vec![
+    commit(&mut store, "stolen-laptop", 4)?,
+    commit(&mut store, "stolen-laptop", 5)?,
+    commit(&mut store, "laptop", 1)?,
+    commit(&mut store, "laptop", 2)?,
+    commit(&mut store, "stranger", 9)?,
+  ];
+  let mut current: Vec<(PublicKey, u64)> = verified
+    .current_branches(&roots)
+    .iter()
+    .map(|r| (r.signer, r.seq))
+    .collect();
+  current.sort();
+  let mut expected = vec![
+    (PublicKey::of(&key("stolen-laptop")), 4),
+    (PublicKey::of(&key("laptop")), 2),
+  ];
+  expected.sort();
+  assert_eq!(current, expected);
+  Ok(())
+}
+
+#[test]
+fn the_merged_view_picks_the_same_files_on_every_node() -> TestResult {
+  let mut laptop = Branch::new();
+  let mut server = Branch::new();
+  // File 1: both publish; the later record wins.
+  laptop.add(record(1, 100))?;
+  let mut newer = record(1, 200);
+  newer.title = "Book 1, second edition".into();
+  server.add(newer.clone())?;
+  // File 2: published by the laptop, removed from the server's branch.
+  laptop.add(record(2, 100))?;
+  server.remove(tombstone(2, 150))?;
+  // File 3: removed by mistake, then restored by a newer record.
+  laptop.add(record(3, 100))?;
+  laptop.remove(tombstone(3, 110))?;
+  laptop.add(record(3, 120))?;
+  // File 4: a record and a tombstone with the same time; removal wins.
+  laptop.add(record(4, 100))?;
+  server.remove(tombstone(4, 100))?;
+
+  let laptop_key = PublicKey::of(&key("laptop"));
+  let server_key = PublicKey::of(&key("server"));
+  let view = MergedView::new([(laptop_key, &laptop), (server_key, &server)]);
+  let reversed = MergedView::new([(server_key, &server), (laptop_key, &laptop)]);
+  assert_eq!(view, reversed);
+
+  assert_eq!(view.get(&content_id(1).0).map(|v| &v.entry), Some(&newer));
+  assert!(view.get(&content_id(2).0).is_none());
+  assert_eq!(view.get(&content_id(3).0).map(|v| v.entry.time), Some(120));
+  assert!(view.get(&content_id(4).0).is_none());
+  assert_eq!(view.len(), 2);
+  Ok(())
+}
+
+#[test]
+fn a_branch_refuses_changes_out_of_time_order() -> TestResult {
+  let mut branch = Branch::new();
+  branch.add(record(1, 100))?;
+  assert!(matches!(
+    branch.add(record(1, 100)),
+    Err(CatalogError::Conflict(_))
+  ));
+  assert!(matches!(
+    branch.remove(tombstone(1, 90)),
+    Err(CatalogError::Conflict(_))
+  ));
+  branch.remove(tombstone(1, 110))?;
+  assert!(matches!(
+    branch.add(record(1, 105)),
+    Err(CatalogError::Conflict(_))
+  ));
+  Ok(())
+}
+
+#[test]
+fn a_synced_branch_reads_back_as_published() -> TestResult {
+  let genesis = genesis("owner", "recovery");
+  let id = genesis.id()?;
+  let mut publisher = MemoryNodes::new();
+  let mut branch = Branch::new();
+  for n in 0..200 {
+    branch.add(record(n, 100))?;
+  }
+  branch.remove(tombstone(7, 150))?;
+  let root = branch.commit(&mut publisher, &key("owner"), id, 1, 1_800_000_000)?;
+  let root = BranchRoot::decode(&root.encode()?)?;
+  root.verify_signature()?;
+
+  let mut subscriber = MemoryNodes::new();
+  tree::fetch(&root.records, &mut subscriber, &publisher)?;
+  tree::fetch(&root.tombstones, &mut subscriber, &publisher)?;
+  assert_eq!(Branch::load(&subscriber, &root)?, branch);
+  Ok(())
+}
+
+#[test]
+fn records_must_stay_inside_the_mount_and_carry_a_title() -> TestResult {
+  for path in ["../etc/passwd", "/abs", "a//b", "a/./b", ""] {
+    let mut bad = record(1, 100);
+    bad.path = path.into();
+    assert!(bad.encode().is_err(), "{path:?}");
+  }
+  let mut untitled = record(1, 100);
+  untitled.title = " ".into();
+  assert!(untitled.encode().is_err());
+  Ok(())
+}
+
+#[test]
+fn a_blocklist_feed_blocks_until_a_tombstone_lifts_the_block() -> TestResult {
+  let block = |n: u32, time| kimquy_catalog::BlockEntry {
+    content_id: content_id(n),
+    reason: kimquy_catalog::RemovalReason::Copyright,
+    note: None,
+    license: kimquy_catalog::License::Spdx("CC0-1.0".into()),
+    time,
+    extensions: Vec::new(),
+  };
+  let mut editor = Branch::new();
+  editor.add(block(1, 100))?;
+  editor.add(block(2, 100))?;
+  let mut reviewer = Branch::new();
+  reviewer.remove(tombstone(2, 150))?;
+
+  let feed = MergedView::new([
+    (PublicKey::of(&key("editor")), &editor),
+    (PublicKey::of(&key("reviewer")), &reviewer),
+  ]);
+  assert!(feed.get(&content_id(1).0).is_some());
+  assert!(feed.get(&content_id(2).0).is_none());
+  Ok(())
+}

@@ -10,6 +10,14 @@ publish.workspace = true
 
 [dependencies]
 kimquy-content.workspace = true
+kimquy-erasure.workspace = true
+blake3.workspace = true
+ciborium.workspace = true
+ed25519-dalek.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

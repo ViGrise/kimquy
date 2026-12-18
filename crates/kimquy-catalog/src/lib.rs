@@ -1,100 +1,101 @@
 //! Catalogs for Kimquy.
 //!
 //! A catalog is a header signed by its owner key and one branch per signer
-//! key, each with Merkle search trees of records and tombstones keyed by
-//! ContentID; subscribers see the merged view. It is named by a CatalogID that
-//! survives key rotation. Every record carries a [`License`]; the field is never optional.
-//! See `docs/design.md`, section 7, and the rules in `CLAUDE.md`.
+//! key, each with Merkle search trees of entries and tombstones; subscribers
+//! see the merged view. The header's [`CatalogKind`] says what the entries
+//! are: file [`Record`]s, catalogs listed by a directory ([`DirectoryEntry`]),
+//! or blocked ContentIDs ([`BlockEntry`]). A catalog is named by a
+//! [`CatalogId`] that survives key rotation. Every entry carries a
+//! [`License`]; the field is never optional. See `docs/design.md`, section 7, and the rules in `CLAUDE.md`.
+//!
+//! Every part is deterministic CBOR ([`kimquy_content::cbor`]) and is covered
+//! by the test vectors in `tests/vectors/catalog-v1.json`.
 
-/// License of a catalog record. Always present on every record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum License {
-  /// An SPDX license expression, such as `CC-BY-4.0` or `CC0-1.0`.
-  Spdx(String),
-  /// Public domain, with the basis for that claim and where it holds, because
-  /// public domain differs between countries.
-  PublicDomain {
-    /// Why the work is in the public domain, e.g. "author died 1940".
-    basis: String,
-    /// Where the claim holds.
-    jurisdictions: Jurisdictions,
-  },
-  /// The publisher's own work, not yet under an open license.
-  OwnWork,
-  /// License not known.
-  Unknown,
+mod branch;
+mod chain;
+mod directory;
+mod entry;
+mod header;
+mod keys;
+mod license;
+mod merge;
+mod params;
+mod record;
+pub mod tree;
+
+pub use branch::{Branch, BranchRoot};
+pub use chain::{HeaderChain, VerifiedCatalog};
+pub use directory::{BlockEntry, DirectoryEntry};
+pub use entry::Entry;
+pub use header::{CatalogKind, Genesis, Header, Reset, Revoked, Signer, Successor};
+pub use keys::{CatalogId, PublicKey, SigningKey};
+pub use license::{Jurisdictions, License};
+pub use merge::{MergedView, Visible};
+pub use params::{CompressionCodec, PublisherParams};
+pub use record::{Record, RemovalReason, SourceRef, Tombstone};
+
+use std::fmt;
+
+use kimquy_content::cbor::CborError;
+use kimquy_content::write_hex;
+
+/// Version of the catalog format. Bump only with a decision-log entry.
+pub const CATALOG_FORMAT: u64 = 1;
+
+/// Errors from reading, verifying or building catalogs.
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogError {
+  /// A catalog part is malformed or breaks a limit of the format.
+  #[error("invalid catalog data: {0}")]
+  Invalid(String),
+  /// A signature does not verify.
+  #[error("bad signature on {0}")]
+  Signature(&'static str),
+  /// The headers, handoffs and resets do not form a valid owner chain.
+  #[error("invalid owner chain: {0}")]
+  Chain(String),
+  /// A tree node is not available from the node source.
+  #[error("tree node {0} is missing")]
+  MissingNode(tree::NodeHash),
+  /// An entry conflicts with the branch it is added to.
+  #[error("{0}")]
+  Conflict(String),
 }
 
-/// Where a public-domain claim holds: everywhere, or a non-empty list of
-/// ISO 3166-1 alpha-2 country codes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Jurisdictions(Option<Vec<String>>);
-
-impl Jurisdictions {
-  /// The claim holds in every country.
-  pub fn everywhere() -> Self {
-    Self(None)
-  }
-
-  /// The claim holds in the listed countries. Returns `None` for an empty
-  /// list or a code that is not two uppercase ASCII letters.
-  pub fn countries(codes: Vec<String>) -> Option<Self> {
-    let valid = |code: &String| code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase());
-    (!codes.is_empty() && codes.iter().all(valid)).then_some(Self(Some(codes)))
-  }
-
-  /// The listed country codes, or `None` when the claim holds everywhere.
-  pub fn codes(&self) -> Option<&[String]> {
-    self.0.as_deref()
+impl From<CborError> for CatalogError {
+  fn from(e: CborError) -> Self {
+    Self::Invalid(e.0)
   }
 }
 
-impl License {
-  /// Whether other nodes replicate this content by default (design rule 3).
-  ///
-  /// `OwnWork` and `Unknown` stay on the publisher's node unless another
-  /// node's operator opts in.
-  pub fn auto_replicates_by_default(&self) -> bool {
-    matches!(self, License::Spdx(_) | License::PublicDomain { .. })
-  }
-
-  /// The identifier used on the wire and in config files.
-  pub fn id(&self) -> &str {
-    match self {
-      License::Spdx(id) => id,
-      License::PublicDomain { .. } => "public-domain",
-      License::OwnWork => "LicenseRef-own-work",
-      License::Unknown => "unknown",
-    }
+/// Fails with [`CatalogError::Invalid`] unless `cond` holds.
+fn ensure(cond: bool, message: impl FnOnce() -> String) -> Result<(), CatalogError> {
+  if cond {
+    Ok(())
+  } else {
+    Err(CatalogError::Invalid(message()))
   }
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
+/// Checks that `text` is at most `max` bytes; `what` names it in errors.
+fn check_len(text: &str, max: usize, what: &str) -> Result<(), CatalogError> {
+  ensure(text.len() <= max, || {
+    format!("{what} is longer than {max} bytes")
+  })
+}
 
-  #[test]
-  fn only_open_licenses_auto_replicate() {
-    assert!(License::Spdx("CC0-1.0".into()).auto_replicates_by_default());
-    assert!(
-      License::PublicDomain {
-        basis: "published before 1929".into(),
-        jurisdictions: Jurisdictions::everywhere(),
-      }
-      .auto_replicates_by_default()
-    );
-    assert!(!License::OwnWork.auto_replicates_by_default());
-    assert!(!License::Unknown.auto_replicates_by_default());
-  }
+/// Checks that a list has at most `max` items; `what` names it in errors.
+fn check_count<T>(items: &[T], max: usize, what: &str) -> Result<(), CatalogError> {
+  ensure(items.len() <= max, || {
+    format!("{what} has more than {max} entries")
+  })
+}
 
-  #[test]
-  fn public_domain_claims_must_name_where_they_hold() {
-    assert!(Jurisdictions::countries(vec![]).is_none());
-    assert!(Jurisdictions::countries(vec!["usa".into()]).is_none());
-    let us = Jurisdictions::countries(vec!["US".into()]);
-    assert_eq!(
-      us.as_ref().and_then(Jurisdictions::codes),
-      Some(&["US".to_string()][..])
-    );
+/// Shows a key as lowercase hexadecimal in messages.
+struct Hex<'a>(&'a [u8]);
+
+impl fmt::Display for Hex<'_> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write_hex(f, self.0)
   }
 }
