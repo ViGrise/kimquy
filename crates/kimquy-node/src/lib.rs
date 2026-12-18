@@ -12,6 +12,7 @@ mod control;
 mod folder;
 mod import;
 mod license;
+mod listing;
 pub mod locate;
 mod node;
 mod provider;
@@ -29,6 +30,7 @@ pub use folder::{
 };
 pub use import::{Imported, Importer};
 pub use license::{parse_license, parse_source};
+pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
   ALERT_EVERY, Alert, Audits, CatalogStatus, ESTABLISHED_AFTER, FileStatus, HolderStanding,
   HolderStatus, MAX_LISTED, Need, Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep,

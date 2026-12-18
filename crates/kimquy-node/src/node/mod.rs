@@ -237,6 +237,8 @@ impl Node {
         self.config.clone(),
       ),
       self.folders.clone(),
+      self.catalogs.clone(),
+      Arc::clone(&self.store),
     )
   }
 

@@ -15,15 +15,26 @@ pub struct Commands {
   publisher: Publisher,
   importer: Importer,
   folders: PublishFolders,
+  catalogs: Catalogs,
+  store: Arc<Store>,
 }
 
 impl Commands {
-  /// Commands for `publisher`, `importer` and `folders`.
-  pub fn new(publisher: Publisher, importer: Importer, folders: PublishFolders) -> Self {
+  /// Commands for `publisher`, `importer` and `folders`, over the node's
+  /// `catalogs` and `store`.
+  pub fn new(
+    publisher: Publisher,
+    importer: Importer,
+    folders: PublishFolders,
+    catalogs: Catalogs,
+    store: Arc<Store>,
+  ) -> Self {
     Self {
       publisher,
       importer,
       folders,
+      catalogs,
+      store,
     }
   }
 
@@ -46,8 +57,10 @@ impl Commands {
     );
     Ok(Self::new(
       publisher,
-      Importer::new(folder, store, catalogs, config),
+      Importer::new(folder, Arc::clone(&store), catalogs.clone(), config),
       folders,
+      catalogs,
+      store,
     ))
   }
 
@@ -80,6 +93,14 @@ impl Commands {
         .map(|()| Reply::Removed),
       Request::Import { folder } => self.importer.import(&folder).map(Reply::Imported),
       Request::FolderStatus => self.folders.scan(false).map(Reply::Folders),
+      Request::StoreList { catalog, after } => {
+        crate::listing::list(&self.catalogs, &self.store, catalog, after).map(Reply::Listing)
+      }
+      Request::Reindex => self
+        .store
+        .reindex()
+        .map(Reply::Reindexed)
+        .map_err(|e| NodeError::Unavailable(e.to_string())),
       Request::Read { .. } => Err(NodeError::Unavailable(
         "reading a file needs the network, which only a running node has".into(),
       )),

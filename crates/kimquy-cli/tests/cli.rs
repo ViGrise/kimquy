@@ -100,6 +100,13 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
     list.contains("Ca dao") && list.contains("1 files"),
     "{list}"
   );
+  let kept = stdout(&kimquy(&store, &config, &["store", "ls"])?)?;
+  assert!(
+    kept.contains("ca-dao.txt") && kept.contains("whole"),
+    "{kept}"
+  );
+  let reindexed = stdout(&kimquy(&store, &config, &["store", "reindex"])?)?;
+  assert!(reindexed.contains("whole files: 1"), "{reindexed}");
 
   stdout(&kimquy(
     &store,
@@ -115,6 +122,39 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
   )?)?;
   let files = stdout(&kimquy(&store, &config, &["catalog", "files", &catalog])?)?;
   assert!(files.trim().is_empty(), "{files}");
+  Ok(())
+}
+
+#[test]
+fn pinning_a_followed_catalog_sets_its_option() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let config = home.path().join("kimquy.toml");
+  let catalog = "44".repeat(32);
+  let other = "55".repeat(32);
+  fs::write(
+    &config,
+    format!(
+      "# my node\n[catalog.\"{catalog}\"]\nstorage.quota = \"5 GiB\"\n\n[catalog.\"{other}\"]\nstorage.quota = 0\n"
+    ),
+  )?;
+  let pin = |args: &[&str]| kimquy(home.path(), &config, args);
+  assert!(pin(&["pin", &catalog])?.status.success());
+  let shown = |id: &str| {
+    stdout(&kimquy(
+      home.path(),
+      &config,
+      &["config", "show", "--catalog", id],
+    )?)
+  };
+  assert!(shown(&catalog)?.contains("storage.pin = \"full\"  (catalog)"));
+  assert!(shown(&other)?.contains("storage.pin = \"none\"  (default)"));
+  assert!(pin(&["pin", &catalog, "--none"])?.status.success());
+  assert!(shown(&catalog)?.contains("storage.pin = \"none\"  (catalog)"));
+  assert!(fs::read_to_string(&config)?.starts_with("# my node\n"));
+  assert!(
+    !pin(&["pin", &"66".repeat(32)])?.status.success(),
+    "a catalog the file does not follow is refused"
+  );
   Ok(())
 }
 

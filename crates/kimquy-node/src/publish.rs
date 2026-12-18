@@ -104,6 +104,16 @@ pub enum Request {
   /// Reports what each publish folder holds and what its next scan does;
   /// see [`crate::PublishFolders::scan`].
   FolderStatus,
+  /// Lists what the store keeps of the files content catalogs list, one
+  /// page at a time; see [`crate::Listing`].
+  StoreList {
+    /// Only this catalog.
+    catalog: Option<CatalogId>,
+    /// The last file of the page before, to list the files after it.
+    after: Option<(CatalogId, ContentId)>,
+  },
+  /// Rebuilds the store's index from the store folder.
+  Reindex,
   /// Takes files from a folder; see [`crate::Importer::import`].
   Import {
     /// The folder.
@@ -130,6 +140,10 @@ pub enum Reply {
   Needs(Vec<crate::Need>),
   /// The state of each publish folder.
   Folders(Vec<crate::FolderReport>),
+  /// A page of the store's listing.
+  Listing(crate::Listing),
+  /// What a reindex found.
+  Reindexed(kimquy_store::ReindexReport),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at

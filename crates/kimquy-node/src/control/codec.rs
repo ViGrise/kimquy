@@ -10,9 +10,10 @@ use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical
 
 use crate::locate::Location;
 use crate::{
-  CatalogStatus, FileInfo, FileStatus, FolderReport, HolderStanding, HolderStatus, Imported, Names,
-  Need, NodeError, ReadReport, Reply, Request,
+  CatalogStatus, FileInfo, FileStatus, FolderReport, HolderStanding, HolderStatus, Imported,
+  Listing, Names, Need, NodeError, ReadReport, Reply, Request, StoredFile,
 };
+use kimquy_store::ReindexReport;
 
 /// Version of the control protocol, sent with every request.
 const VERSION: u64 = 1;
@@ -94,6 +95,18 @@ pub(super) fn encode_request(
     Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
     Request::Needs => map.text("op", "needs"),
     Request::FolderStatus => map.text("op", "folder_status"),
+    Request::Reindex => map.text("op", "reindex"),
+    Request::StoreList { catalog, after } => map
+      .text("op", "store_list")
+      .opt("catalog", catalog.map(|c| Value::Bytes(c.0.to_vec())))
+      .opt(
+        "after_catalog",
+        after.map(|(c, _)| Value::Bytes(c.0.to_vec())),
+      )
+      .opt(
+        "after_content",
+        after.map(|(_, f)| Value::Bytes(f.0.to_vec())),
+      ),
     Request::Unpublish {
       catalog,
       content,
@@ -175,6 +188,18 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     },
     "needs" => Request::Needs,
     "folder_status" => Request::FolderStatus,
+    "reindex" => Request::Reindex,
+    "store_list" => Request::StoreList {
+      catalog: fields.hash_opt("catalog").map_err(cbor)?.map(CatalogId),
+      after: match (
+        fields.hash_opt("after_catalog").map_err(cbor)?,
+        fields.hash_opt("after_content").map_err(cbor)?,
+      ) {
+        (Some(catalog), Some(content)) => Some((CatalogId(catalog), ContentId(content))),
+        (None, None) => None,
+        _ => return Err(invalid("a listing cursor names a catalog and a file")),
+      },
+    },
     "status" => Request::Status {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
     },
@@ -225,6 +250,53 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
           })
           .collect(),
       ),
+    ),
+    Ok(Reply::Listing(listing)) => MapBuilder::new().value(
+      "listing",
+      MapBuilder::new()
+        .bool("more", listing.more)
+        .value(
+          "files",
+          Value::Array(
+            listing
+              .files
+              .iter()
+              .map(|f| {
+                MapBuilder::new()
+                  .bytes("catalog", &f.catalog.0)
+                  .bytes("content", &f.content.0)
+                  .text("path", &f.path)
+                  .text("license", &f.license)
+                  .uint("size", f.size)
+                  .bool("whole", f.whole)
+                  .uint("shards", f.shards)
+                  .build()
+              })
+              .collect(),
+          ),
+        )
+        .build(),
+    ),
+    Ok(Reply::Reindexed(report)) => MapBuilder::new().value(
+      "reindexed",
+      MapBuilder::new()
+        .uint("layouts", report.layouts as u64)
+        .uint("shards", report.shards as u64)
+        .uint("missing_shards", report.missing_shards as u64)
+        .uint("whole_files", report.whole_files as u64)
+        .uint("removed", report.removed as u64)
+        .uint("skipped_layouts", report.skipped_layouts as u64)
+        .value(
+          "unowned",
+          Value::Array(
+            report
+              .unowned
+              .iter()
+              .map(|c| Value::Bytes(c.0.to_vec()))
+              .collect(),
+          ),
+        )
+        .build(),
     ),
     Ok(Reply::Folders(folders)) => MapBuilder::new().value(
       "folders",
@@ -328,6 +400,43 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(status) = fields.take_opt("status") {
     return Ok(Reply::Status(decode_status(status)?));
+  }
+  if let Some(listing) = fields.take_opt("listing") {
+    let mut listing = Fields::new(listing).map_err(cbor)?;
+    let more = listing.bool_opt("more").map_err(cbor)? == Some(true);
+    let mut files = Vec::new();
+    for file in listing.array("files").map_err(cbor)? {
+      let mut f = Fields::new(file).map_err(cbor)?;
+      files.push(StoredFile {
+        catalog: CatalogId(f.hash("catalog").map_err(cbor)?),
+        content: ContentId(f.hash("content").map_err(cbor)?),
+        path: f.text("path").map_err(cbor)?,
+        license: f.text("license").map_err(cbor)?,
+        size: f.uint("size").map_err(cbor)?,
+        whole: f.bool_opt("whole").map_err(cbor)? == Some(true),
+        shards: f.uint("shards").map_err(cbor)?,
+      });
+    }
+    return Ok(Reply::Listing(Listing { files, more }));
+  }
+  if let Some(report) = fields.take_opt("reindexed") {
+    let mut r = Fields::new(report).map_err(cbor)?;
+    let count = |n: u64| usize::try_from(n).map_err(|_| invalid("a count is too large"));
+    return Ok(Reply::Reindexed(ReindexReport {
+      layouts: count(r.uint("layouts").map_err(cbor)?)?,
+      shards: count(r.uint("shards").map_err(cbor)?)?,
+      missing_shards: count(r.uint("missing_shards").map_err(cbor)?)?,
+      whole_files: count(r.uint("whole_files").map_err(cbor)?)?,
+      removed: count(r.uint("removed").map_err(cbor)?)?,
+      skipped_layouts: count(r.uint("skipped_layouts").map_err(cbor)?)?,
+      unowned: r
+        .array("unowned")
+        .map_err(cbor)?
+        .into_iter()
+        .map(|v| kimquy_content::cbor::as_hash(v, "a ContentID").map(ContentId))
+        .collect::<Result<_, _>>()
+        .map_err(cbor)?,
+    }));
   }
   if let Some(folders) = fields.array_opt("folders").map_err(cbor)? {
     return Ok(Reply::Folders(

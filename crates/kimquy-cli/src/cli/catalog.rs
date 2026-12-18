@@ -41,7 +41,28 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       );
       Ok(())
     }
-    CatalogCommand::List => {
+    CatalogCommand::List {
+      directory: Some(directory),
+    } => {
+      let (verified, view) = catalogs
+        .view::<DirectoryEntry>(&directory)
+        .map_err(error)?
+        .ok_or_else(|| format!("this node keeps no head of {directory}; follow it first"))?;
+      if verified.header.kind != CatalogKind::Directory {
+        return Err(format!("{directory} is not a directory"));
+      }
+      for (_, listed) in view.iter() {
+        let entry = &listed.entry;
+        println!(
+          "{}  {}  {}",
+          entry.catalog,
+          entry.name,
+          entry.description.as_deref().unwrap_or("")
+        );
+      }
+      Ok(())
+    }
+    CatalogCommand::List { directory: None } => {
       for id in catalogs.known().map_err(error)? {
         let Some(head) = catalogs.head(&id).map_err(error)? else {
           continue;

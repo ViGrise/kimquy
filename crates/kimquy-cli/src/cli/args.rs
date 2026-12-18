@@ -35,6 +35,20 @@ pub enum Command {
     #[command(subcommand)]
     command: ConfigCommand,
   },
+  /// Lists what the store keeps, and rebuilds its index.
+  Store {
+    #[command(subcommand)]
+    command: StoreCommand,
+  },
+  /// Keeps every file of a followed catalog whole, as ordinary files under
+  /// the store's files folder: sets storage.pin in the configuration file.
+  Pin {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// Stops pinning: the node keeps only the shards placement assigns it.
+    #[arg(long)]
+    none: bool,
+  },
   /// Reports on the publish folders the configuration file names.
   Folder {
     #[command(subcommand)]
@@ -79,6 +93,21 @@ pub enum Command {
 }
 
 #[derive(Subcommand)]
+pub enum StoreCommand {
+  /// Lists the files of the content catalogs this node knows, with their
+  /// license and size, and whether the store keeps them whole, as shards,
+  /// or not at all.
+  Ls {
+    /// Only this catalog.
+    #[arg(long)]
+    catalog: Option<CatalogId>,
+  },
+  /// Rebuilds the store's index from the store folder, hashing every shard
+  /// and whole file.
+  Reindex,
+}
+
+#[derive(Subcommand)]
 pub enum FolderCommand {
   /// Shows, for each publish folder, its published files, the files pending
   /// a license, the files that left it, and those its next scan checks.
@@ -116,8 +145,13 @@ pub enum CatalogCommand {
     #[arg(long)]
     healing_threshold: Option<u16>,
   },
-  /// Lists the catalogs this node knows.
-  List,
+  /// Lists the catalogs this node knows, or with --directory the catalogs a
+  /// directory lists.
+  List {
+    /// A directory this node follows.
+    #[arg(long)]
+    directory: Option<CatalogId>,
+  },
   /// Lists the catalogs this node follows, and those its directories list,
   /// that have fewer holders than shards per group, most in need first.
   Needs,

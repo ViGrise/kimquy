@@ -7,9 +7,11 @@ mod folder;
 mod follow;
 mod get;
 mod import;
+mod pin;
 mod publish;
 mod run;
 mod search;
+mod store;
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +33,8 @@ pub fn run(cli: Cli) -> Result<(), String> {
     Command::Search(args) => search::search(&store, args),
     Command::Config { command } => config::config(&config_path, command),
     Command::Folder { command } => folder::folder(&store, &config_path, command),
+    Command::Store { command } => store::store(&store, &config_path, command),
+    Command::Pin { catalog, none } => pin::pin(&config_path, catalog, none),
     Command::Catalog { command } => catalog::catalog(&store, &config_path, command),
     Command::Publish(args) => publish::publish(&store, &config_path, args),
     Command::Unpublish {

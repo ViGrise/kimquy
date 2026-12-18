@@ -77,12 +77,10 @@ The store holds shards, not whole files, so it is browsed through catalogs:
 
 - `kimquy search <query>`: searches the subscribed catalogs ([search](catalogs.md#search)).
 - `kimquy get <content-id> --out <file>`: reads a file that a catalog the node keeps lists, metadata-only subscriptions included: shards from the store first, then from the catalog's holders by their `held` answers, then whole groups from the file's external sources. The file is rebuilt, checked against the ContentID and only then written under its name; an existing file is never overwritten. A running node answers it over the control channel.
-The commands below `kimquy get` are designed and not built yet; pinning itself works through `storage.pin` in the configuration.
-
-- `kimquy store ls [--catalog <catalog-id>]`: per catalog, file name, license, shards held locally and the lowest live shard count of any group.
-- `kimquy mount <dir>`: read-only virtual filesystem (FUSE via `fuser` on Linux/macOS, WinFsp on Windows). Opening a file fetches shards locally and from the network, verifies and reconstructs them, and decompresses the frames that cover each read. Recently read files stay in a bounded cache.
-- `kimquy pin <catalog> --full`: sets `storage.pin = "full"` for the catalog, to keep its complete files as ordinary files under `store/files/`, browsable offline by any program. A pinned file replaces the shards of it that the node held: the node stores the file's bytes once and serves those shards from it ([whole files](storage.md#whole-files-on-a-node)).
+- `kimquy store ls [--catalog <catalog-id>]`: per catalog, each file's path, license and size, and whether the store keeps it whole, as shards (with how many) or not at all. `kimquy catalog status` shows the live shards of each group across holders.
+- `kimquy pin <catalog> [--none]`: sets `storage.pin = "full"`, or `"none"`, in the catalog's table of the configuration file, to keep its complete files as ordinary files under `store/files/`, browsable offline by any program. A pinned file replaces the shards of it that the node held: the node stores the file's bytes once and serves those shards from it ([whole files](storage.md#whole-files-on-a-node)). A running node reads the change at its next start.
 - `kimquy store reindex`: rebuilds the index from the store folder and checks every shard and whole file.
+- `kimquy mount <dir>` (designed and not built yet): read-only virtual filesystem (FUSE via `fuser` on Linux/macOS, WinFsp on Windows). Opening a file fetches shards locally and from the network, verifies and reconstructs them, and decompresses the frames that cover each read. Recently read files stay in a bounded cache.
 
 Browsing is always read-only. Adding or changing content goes through the publish folder so every change is signed and licensed.
 
