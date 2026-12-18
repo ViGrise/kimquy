@@ -23,8 +23,8 @@ pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_si
 pub use control::{CONTROL_FILE, ControlClient};
 pub use import::{Imported, Importer};
 pub use node::{
-  ALERT_EVERY, Alert, Audits, CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED,
-  Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep,
+  ALERT_EVERY, Alert, Audits, CatalogStatus, ESTABLISHED_AFTER, FileStatus, HolderStanding,
+  HolderStatus, MAX_LISTED, Need, Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, Publisher, Reply, Request};

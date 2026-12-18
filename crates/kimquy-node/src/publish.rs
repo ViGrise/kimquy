@@ -84,6 +84,9 @@ pub enum Request {
     /// The catalog.
     catalog: CatalogId,
   },
+  /// Lists catalogs with fewer holders than shards per group; see
+  /// [`crate::Node::needs`]. Only a running node answers it.
+  Needs,
   /// Takes files from a folder; see [`crate::Importer::import`].
   Import {
     /// The folder.
@@ -106,6 +109,8 @@ pub enum Reply {
   Read(crate::ReadReport),
   /// A catalog's holders and durability.
   Status(crate::CatalogStatus),
+  /// Catalogs that need holders.
+  Needs(Vec<crate::Need>),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at

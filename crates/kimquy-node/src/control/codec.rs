@@ -10,7 +10,7 @@ use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical
 
 use crate::locate::Location;
 use crate::{
-  CatalogStatus, FileInfo, FileStatus, HolderStanding, HolderStatus, Imported, NodeError,
+  CatalogStatus, FileInfo, FileStatus, HolderStanding, HolderStatus, Imported, Need, NodeError,
   ReadReport, Reply, Request,
 };
 
@@ -92,6 +92,7 @@ pub(super) fn encode_request(
       .text("out", path_text(out)?),
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
     Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
+    Request::Needs => map.text("op", "needs"),
     Request::Unpublish {
       catalog,
       content,
@@ -171,6 +172,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       content: ContentId(fields.hash("content").map_err(cbor)?),
       out: absolute(fields.text("out").map_err(cbor)?)?,
     },
+    "needs" => Request::Needs,
     "status" => Request::Status {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
     },
@@ -205,6 +207,23 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
         .build(),
     ),
     Ok(Reply::Status(status)) => MapBuilder::new().value("status", encode_status(status)),
+    Ok(Reply::Needs(needs)) => MapBuilder::new().value(
+      "needs",
+      Value::Array(
+        needs
+          .iter()
+          .map(|n| {
+            MapBuilder::new()
+              .bytes("catalog", &n.catalog.0)
+              .text("name", &n.name)
+              .uint("holders", u64::from(n.holders))
+              .uint("established", u64::from(n.established))
+              .uint("needed", u64::from(n.needed))
+              .build()
+          })
+          .collect(),
+      ),
+    ),
     Err(message) => MapBuilder::new().text("error", message),
   };
   canonical_bytes(map.build()).map_err(|e| invalid(e.0))
@@ -232,6 +251,21 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
       from_holders: counts.uint("from_holders").map_err(cbor)?,
       from_sources: counts.uint("from_sources").map_err(cbor)?,
     }));
+  }
+  if let Some(needs) = fields.array_opt("needs").map_err(cbor)? {
+    let small = |n: u64| u32::try_from(n).map_err(|_| invalid("a count is too large"));
+    let mut decoded = Vec::new();
+    for need in needs {
+      let mut n = Fields::new(need).map_err(cbor)?;
+      decoded.push(Need {
+        catalog: CatalogId(n.hash("catalog").map_err(cbor)?),
+        name: n.text("name").map_err(cbor)?,
+        holders: small(n.uint("holders").map_err(cbor)?)?,
+        established: small(n.uint("established").map_err(cbor)?)?,
+        needed: small(n.uint("needed").map_err(cbor)?)?,
+      });
+    }
+    return Ok(Reply::Needs(decoded));
   }
   if let Some(status) = fields.take_opt("status") {
     return Ok(Reply::Status(decode_status(status)?));
@@ -273,6 +307,7 @@ fn encode_status(status: &CatalogStatus) -> Value {
         .opt("network", text_opt(&h.counted.network))
         .text("standing", standing_name(h.standing))
         .bool("answered", h.answered)
+        .opt("proven_since", h.proven_since.map(Value::from))
         .build()
     })
     .collect();
@@ -326,6 +361,7 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
         other => return Err(invalid(format!("unknown standing {other}"))),
       },
       answered: h.bool_opt("answered").map_err(cbor)? == Some(true),
+      proven_since: h.uint_opt("proven_since").map_err(cbor)?,
     });
   }
   let mut listed = Vec::new();

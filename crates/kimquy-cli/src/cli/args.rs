@@ -106,6 +106,9 @@ pub enum CatalogCommand {
   },
   /// Lists the catalogs this node knows.
   List,
+  /// Lists the catalogs this node follows, and those its directories list,
+  /// that have fewer holders than shards per group, most in need first.
+  Needs,
   /// Follows a catalog: adds it to the configuration file with the space
   /// this node gives it. Asks for the space in a terminal when --quota is
   /// not given.

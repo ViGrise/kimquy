@@ -121,4 +121,4 @@ Hashes and signatures already protect content, so fake nodes cannot alter data. 
 | Junk catalogs | New publisher floods millions of meaningless records | Nodes replicate only catalogs they explicitly subscribe to; no catalog is trusted automatically |
 | Publisher impersonation | Forged catalog using a library's name | Identity is a CatalogID, not a name. Organizations publish their CatalogIDs on their official website or in DNS TXT |
 
-Local reputation: each node keeps its own standing for each holder from what it observes itself: audits passed and failed, and bytes that fail their hash. There is no global score, because a global score is what a Sybil attacker wants to manipulate.
+Local reputation: each node keeps its own standing for each holder from what it observes itself: audits passed and failed, bytes that fail their hash, and how long the holder has passed its audits without losing standing. That span can only be earned by holding data through the node's own audits, so a new identity, or one created to shed a bad record, starts with none. There is no global score, because a global score is what a Sybil attacker wants to manipulate.

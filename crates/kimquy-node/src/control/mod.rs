@@ -111,6 +111,11 @@ async fn answer(
       .await
       .map(Reply::Read)
       .map_err(|e| e.to_string()),
+    Ok(Request::Needs) => node
+      .needs()
+      .await
+      .map(Reply::Needs)
+      .map_err(|e| e.to_string()),
     Ok(Request::Status { catalog }) => node
       .status(catalog)
       .await

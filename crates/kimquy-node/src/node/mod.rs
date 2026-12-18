@@ -23,11 +23,13 @@ use kimquy_wire::Wire;
 use tokio::sync::Notify;
 
 mod locations;
+mod needs;
 mod pace;
 mod read;
 mod replicate;
 mod status;
 
+pub use needs::{ESTABLISHED_AFTER, Need};
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};

@@ -99,6 +99,35 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       print_status(&status);
       Ok(())
     }
+    CatalogCommand::Needs => {
+      let needs = match ControlClient::connect(store).map_err(error)? {
+        Some(node) => match node.send(&Request::Needs).map_err(error)? {
+          Reply::Needs(needs) => needs,
+          _ => return Err("the node sent no list".into()),
+        },
+        None => {
+          let config = load_config(config_path)?;
+          let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+          runtime.block_on(async {
+            let node = Node::start(store, config).await.map_err(error)?;
+            node.upkeep().await.map_err(error)?;
+            let needs = node.needs().await;
+            node.shutdown().await.map_err(error)?;
+            needs.map_err(error)
+          })?
+        }
+      };
+      if needs.is_empty() {
+        println!("every catalog found has as many holders as shards per group");
+      }
+      for need in needs {
+        println!(
+          "{}  {}  {} of {} holders, {} established",
+          need.catalog, need.name, need.holders, need.needed, need.established
+        );
+      }
+      Ok(())
+    }
     CatalogCommand::Follow { catalog, quota } => super::follow::follow(config_path, catalog, quota),
     CatalogCommand::Files { catalog } => {
       let (_, view) = catalogs
@@ -131,10 +160,13 @@ fn print_status(status: &CatalogStatus) {
   };
   println!("holders: {}", status.holders.len());
   for h in &status.holders {
-    let standing = match h.standing {
-      HolderStanding::Proven => "proven",
-      HolderStanding::Unproven => "not audited yet",
-      HolderStanding::Lost => "lost",
+    let standing = match (h.standing, h.proven_since) {
+      (HolderStanding::Proven, Some(since)) => {
+        format!("proven for {} days", now().saturating_sub(since) / 86_400)
+      }
+      (HolderStanding::Proven, None) => "proven".to_string(),
+      (HolderStanding::Unproven, _) => "not audited yet".to_string(),
+      (HolderStanding::Lost, _) => "lost".to_string(),
     };
     println!(
       "  {}  {} bytes  counted {}  declared {}  {standing}{}",
@@ -173,4 +205,10 @@ fn parse_coding(text: &str) -> Result<CodingParams, String> {
   let (data, parity) = text.split_once('+').ok_or_else(invalid)?;
   let count = |n: &str| n.trim().parse::<usize>().map_err(|_| invalid());
   CodingParams::new(count(data)?, count(parity)?).map_err(|e| format!("--coding {text}: {e}"))
+}
+
+fn now() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |d| d.as_secs())
 }

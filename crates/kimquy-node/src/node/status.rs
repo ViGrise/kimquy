@@ -40,6 +40,9 @@ pub struct HolderStatus {
   pub counted: Location,
   /// Its standing with this node.
   pub standing: HolderStanding,
+  /// Since when it has passed this node's audits without losing standing,
+  /// in seconds since the Unix epoch.
+  pub proven_since: Option<u64>,
   /// Whether it answered this status round; this node always does.
   pub answered: bool,
 }
@@ -212,6 +215,9 @@ impl Node {
           HolderStanding::Unproven
         },
         answered: index == 0 || peers.reached(key) == Some(true),
+        proven_since: (index > 0)
+          .then(|| crate::lock(&self.standing).proven_since(key))
+          .flatten(),
       });
     }
     for (key, (capacity, location)) in declared {
@@ -223,6 +229,7 @@ impl Node {
           counted: Location::default(),
           standing: HolderStanding::Lost,
           answered: false,
+          proven_since: None,
         });
       }
     }
