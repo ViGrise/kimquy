@@ -6,15 +6,17 @@
 //! catalogs, so losing it loses nothing. See `docs/design.md`, section 7.
 
 use std::fmt;
+use std::ops::{Bound, RangeInclusive};
 use std::path::Path;
 
 use kimquy_catalog::{CatalogId, DirectoryEntry, MergedView, Record};
 use kimquy_content::write_hex;
 use tantivy::collector::TopDocs;
 use tantivy::directory::MmapDirectory;
-use tantivy::query::{BooleanQuery, Occur, Query, QueryParser, TermQuery};
+use tantivy::query::{BooleanQuery, Occur, Query, QueryParser, RangeQuery, TermQuery};
 use tantivy::schema::{
-  FAST, Field, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions, Value,
+  FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing, TextOptions,
+  Value,
 };
 use tantivy::tokenizer::{AsciiFoldingFilter, LowerCaser, SimpleTokenizer, TextAnalyzer};
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, Term};
@@ -92,6 +94,10 @@ pub struct Search {
   pub language: Option<String>,
   /// Only files of this MIME type.
   pub media_type: Option<String>,
+  /// Only files whose `date` falls in these years.
+  pub years: Option<RangeInclusive<i64>>,
+  /// Only files whose size in bytes is in this range.
+  pub size: Option<RangeInclusive<u64>>,
   /// Listed catalogs (from directories) instead of files.
   pub catalogs: bool,
   /// Most hits to return; 20 when zero.
@@ -112,6 +118,7 @@ struct Fields {
   language: Field,
   media_type: Field,
   size: Field,
+  year: Field,
 }
 
 impl Fields {
@@ -134,7 +141,8 @@ impl Fields {
       license: builder.add_text_field("license", STRING | STORED),
       language: builder.add_text_field("language", STRING),
       media_type: builder.add_text_field("media_type", STRING | STORED),
-      size: builder.add_u64_field("size", STORED | FAST),
+      size: builder.add_u64_field("size", INDEXED | STORED | FAST),
+      year: builder.add_i64_field("year", INDEXED | FAST),
     };
     (builder.build(), fields)
   }
@@ -218,6 +226,9 @@ impl SearchIndex {
       }
       doc.add_text(f.media_type, &record.media_type);
       doc.add_u64(f.size, record.size);
+      if let Some(year) = record.date.as_deref().and_then(year_of) {
+        doc.add_i64(f.year, year);
+      }
       self.writer.add_document(doc)?;
     }
     self.commit()
@@ -295,6 +306,20 @@ impl SearchIndex {
         clauses.push((Occur::Must, exact(field, &value)));
       }
     }
+    if let Some(years) = &search.years {
+      let bound = |year| Bound::Included(Term::from_field_i64(f.year, year));
+      clauses.push((
+        Occur::Must,
+        Box::new(RangeQuery::new(bound(*years.start()), bound(*years.end()))),
+      ));
+    }
+    if let Some(size) = &search.size {
+      let bound = |size| Bound::Included(Term::from_field_u64(f.size, size));
+      clauses.push((
+        Occur::Must,
+        Box::new(RangeQuery::new(bound(*size.start()), bound(*size.end()))),
+      ));
+    }
     let limit = if search.limit == 0 { 20 } else { search.limit };
     let searcher = self.reader.searcher();
     let top = searcher.search(
@@ -368,6 +393,17 @@ impl SearchIndex {
     self.reader.reload()?;
     Ok(())
   }
+}
+
+/// The year of an ISO 8601 date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), with a
+/// leading `-` for years before year 0.
+fn year_of(date: &str) -> Option<i64> {
+  let (sign, rest) = date.strip_prefix('-').map_or((1, date), |rest| (-1, rest));
+  let year = rest.split('-').next()?;
+  if year.len() < 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
+    return None;
+  }
+  year.parse::<i64>().ok().map(|year| sign * year)
 }
 
 struct Hex<'a>(&'a [u8]);

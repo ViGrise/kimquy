@@ -226,3 +226,33 @@ fn directory_listings_are_searched_apart_from_files() -> TestResult {
   );
   Ok(())
 }
+
+#[test]
+fn years_and_sizes_filter_files() -> TestResult {
+  let mut branch = Branch::new();
+  for (n, date) in [(1, "1820"), (2, "1889-07"), (3, "2001-02-03")] {
+    let mut book = record(n, &format!("Poems {n}"), &[], "vi", public_domain());
+    book.date = Some(date.into());
+    branch.add(book)?;
+  }
+  let mut index = SearchIndex::in_memory()?;
+  index.update_catalog(CatalogId([9; 32]), &view(&branch))?;
+
+  let nineteenth = Search {
+    years: Some(1801..=1900),
+    ..search("poems")
+  };
+  assert_eq!(titles(&index, &nineteenth)?, ["Poems 1", "Poems 2"]);
+  let small = Search {
+    size: Some(0..=1002),
+    ..search("poems")
+  };
+  assert_eq!(titles(&index, &small)?, ["Poems 1", "Poems 2"]);
+  let both = Search {
+    years: Some(1850..=2100),
+    size: Some(1002..=u64::MAX),
+    ..search("poems")
+  };
+  assert_eq!(titles(&index, &both)?, ["Poems 2", "Poems 3"]);
+  Ok(())
+}
