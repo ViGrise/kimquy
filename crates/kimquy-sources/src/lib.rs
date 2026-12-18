@@ -7,6 +7,7 @@
 //! against the layout record and the ContentID. See `docs/design.md`,
 //! section 6, "External sources".
 
+pub mod blobs;
 pub mod http;
 pub mod plugin;
 mod verify;
@@ -14,6 +15,7 @@ mod verify;
 use std::io::{self, Write};
 use std::ops::Range;
 
+pub use blobs::IrohBlobsSource;
 pub use http::HttpSource;
 pub use plugin::PluginSource;
 pub use verify::group_shards;

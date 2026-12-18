@@ -194,6 +194,24 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  OptionSpec {
+    name: "sources.iroh-blobs.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.iroh-blobs.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
   // A reader waits `reader_wait` seconds for a group from holders, plus the
   // time the group takes at `reader_min_rate` bytes per second, then reads
   // it from the file's sources. A rate of 0 waits for holders.
@@ -292,7 +310,7 @@ pub struct Transport {
 }
 
 /// Built-in sources that show the node's address.
-const EXPOSING_SOURCES: [&str; 1] = ["http"];
+const EXPOSING_SOURCES: [&str; 2] = ["http", "iroh-blobs"];
 
 /// The `licenses.allow` entry for every SPDX license and public domain.
 const OPEN_LICENSES: &str = "open";

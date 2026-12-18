@@ -16,7 +16,7 @@ use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_sources::{HttpSource, PluginSource, Source};
+use kimquy_sources::{HttpSource, IrohBlobsSource, PluginSource, Source};
 use kimquy_store::Store;
 use kimquy_wire::Wire;
 use tokio::sync::Notify;
@@ -133,7 +133,7 @@ impl Node {
       standing: Mutex::new(Standing::default()),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
-      sources: start_sources(folder, &config).await?,
+      sources: start_sources(folder, &config, &network).await?,
       ip_data: config.ip_data()?,
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
@@ -383,8 +383,15 @@ impl Node {
 async fn start_sources(
   folder: &Path,
   config: &NodeConfig,
+  network: &Network,
 ) -> Result<Vec<Arc<dyn Source>>, NodeError> {
-  let mut sources: Vec<Arc<dyn Source>> = vec![Arc::new(HttpSource::new())];
+  let mut sources: Vec<Arc<dyn Source>> = vec![
+    Arc::new(HttpSource::new()),
+    Arc::new(IrohBlobsSource::new(
+      network.endpoint().clone(),
+      tokio::runtime::Handle::current(),
+    )),
+  ];
   for plugin in config.plugins()? {
     let scratch = folder.join("tmp");
     let started = tokio::task::spawn_blocking(move || {

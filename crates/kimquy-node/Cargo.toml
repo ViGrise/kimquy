@@ -28,6 +28,7 @@ maxminddb.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros", "net", "io-util", "sync"] }
 
 [dev-dependencies]
+iroh-blobs.workspace = true
 kimquy-erasure.workspace = true
 blake3.workspace = true
 tempfile.workspace = true
