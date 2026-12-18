@@ -10,6 +10,7 @@ mod common;
 use common::{Publisher, record, view};
 use kimquy_catalog::{RemovalReason, Tombstone};
 use kimquy_net::{AddressMode, NetConfig, Network};
+use kimquy_node::locate::Location;
 use kimquy_node::{Catalogs, NodeProvider, publish_catalog, sync_catalog};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -56,7 +57,14 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
     catalog.branch.add(record(n, 100))?;
   }
   catalog.commit(&catalogs[publisher], 1)?;
-  publish_catalog(&nodes[publisher], &catalogs[publisher], catalog.id, 1 << 30).await?;
+  publish_catalog(
+    &nodes[publisher],
+    &catalogs[publisher],
+    catalog.id,
+    1 << 30,
+    &Location::default(),
+  )
+  .await?;
 
   let first = sync_catalog(&nodes[subscriber], &catalogs[subscriber], catalog.id).await?;
   assert_eq!(first.header_seq, 1);
@@ -76,7 +84,14 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
     extensions: vec![],
   })?;
   catalog.commit(&catalogs[publisher], 2)?;
-  publish_catalog(&nodes[publisher], &catalogs[publisher], catalog.id, 1 << 30).await?;
+  publish_catalog(
+    &nodes[publisher],
+    &catalogs[publisher],
+    catalog.id,
+    1 << 30,
+    &Location::default(),
+  )
+  .await?;
 
   let second = sync_catalog(&nodes[subscriber], &catalogs[subscriber], catalog.id).await?;
   assert_eq!(second.header_seq, 2);

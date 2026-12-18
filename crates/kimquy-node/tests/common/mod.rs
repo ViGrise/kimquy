@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod mmdb;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 

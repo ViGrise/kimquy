@@ -19,6 +19,7 @@ use kimquy_store::{Owner, StoreError};
 
 use super::{Node, lock, now};
 use crate::NodeError;
+use crate::locate::Location;
 
 /// How long a holder may take to connect, send a shard or answer an audit.
 /// It allows for one relay hop.
@@ -105,6 +106,8 @@ pub(super) struct Peers<'a> {
   node: &'a Node,
   open: HashMap<[u8; 32], Option<Peer>>,
   held: HashMap<([u8; 32], ContentId), Option<Claims>>,
+  /// Holders whose location this round already looked up.
+  observed: HashSet<[u8; 32]>,
 }
 
 impl<'a> Peers<'a> {
@@ -113,6 +116,7 @@ impl<'a> Peers<'a> {
       node,
       open: HashMap::new(),
       held: HashMap::new(),
+      observed: HashSet::new(),
     }
   }
 
@@ -134,11 +138,20 @@ impl<'a> Peers<'a> {
   /// it does not answer.
   pub(super) async fn held(&mut self, key: [u8; 32], content: ContentId) -> Option<&[(u32, u16)]> {
     if !self.held.contains_key(&(key, content)) {
+      let node = self.node;
+      let first = self.observed.insert(key);
       let answer = match self.get(key).await {
-        Some(peer) => tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
-          .await
-          .ok()
-          .and_then(Result::ok),
+        Some(peer) => {
+          let answer = tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
+            .await
+            .ok()
+            .and_then(Result::ok);
+          // After an exchange, when a direct path has had time to open.
+          if first {
+            node.observe(key, peer).await;
+          }
+          answer
+        }
         None => None,
       };
       self.held.insert((key, content), answer);
@@ -172,11 +185,12 @@ impl Node {
   ) -> Holders {
     let me = self.network.public_key();
     let mut keys = vec![me];
+    let own = self.own_location().await;
     let mut placement = vec![Holder {
       node: NodeId::of(&me).0,
       capacity: quota,
-      country: None,
-      network: None,
+      country: own.country,
+      network: own.network,
     }];
     let records = self.network.dht().holders(catalog.0).await;
     let mut standing = lock(&self.standing);
@@ -184,11 +198,16 @@ impl Node {
       if record.public_key == me {
         continue;
       }
+      let declared = Location {
+        country: record.country,
+        network: record.network,
+      };
+      let location = Location::checked(declared, self.seen(&record.public_key).as_ref());
       let holder = Holder {
         node: NodeId::of(&record.public_key).0,
         capacity: record.capacity,
-        country: record.country,
-        network: record.network,
+        country: location.country,
+        network: location.network,
       };
       if standing.counts(&record.public_key, now()) {
         keys.push(record.public_key);

@@ -24,6 +24,7 @@ toml.workspace = true
 ciborium.workspace = true
 blake3.workspace = true
 n0-future.workspace = true
+maxminddb.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros", "net", "io-util", "sync"] }
 
 [dev-dependencies]

@@ -132,6 +132,20 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: false,
     default: || Value::None,
   },
+  // IP data files in the MaxMind DB format, such as DB-IP's IP to Country
+  // Lite and IP to ASN Lite, to check where holders are.
+  OptionSpec {
+    name: "ip_data.country_file",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "ip_data.network_file",
+    kind: Kind::Path,
+    catalog: false,
+    default: || Value::None,
+  },
   OptionSpec {
     name: "network.dht_per_range",
     kind: Kind::Count,
@@ -392,6 +406,20 @@ impl NodeConfig {
       command,
       bridges,
     }))
+  }
+
+  /// The IP data files from `ip_data.country_file` and `ip_data.network_file`, opened.
+  pub fn ip_data(&self) -> Result<crate::locate::IpData, NodeError> {
+    let path = |name: &str| -> Result<Option<std::path::PathBuf>, NodeError> {
+      Ok(match self.get(name, Scope::Global)?.0 {
+        Value::Text(path) => Some(path.into()),
+        _ => None,
+      })
+    };
+    crate::locate::IpData::open(
+      path("ip_data.country_file")?.as_deref(),
+      path("ip_data.network_file")?.as_deref(),
+    )
   }
 
   fn relay_only(&self) -> Result<bool, NodeError> {

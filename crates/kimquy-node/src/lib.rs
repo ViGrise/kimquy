@@ -9,6 +9,7 @@ mod commands;
 mod config;
 mod control;
 mod import;
+pub mod locate;
 mod node;
 mod provider;
 mod publish;

@@ -4,6 +4,7 @@ use kimquy_catalog::tree::{self, MemoryNodes, NodeHash, NodeSource, NodeStore};
 use kimquy_catalog::{BranchRoot, CatalogHead, CatalogId};
 use kimquy_net::{Network, Peer};
 
+use crate::locate::Location;
 use crate::{Catalogs, NodeError};
 
 /// How long a holder may take to connect or answer during a sync.
@@ -23,13 +24,14 @@ pub struct SyncReport {
 }
 
 /// Publishes the node's head of `catalog` to the DHT and announces the node
-/// as a holder with `capacity` bytes. The trees must already be in
+/// as a holder with `capacity` bytes at `location`. The trees must already be in
 /// [`Catalogs::nodes`], as [`kimquy_catalog::Branch::commit`] writes them.
 pub async fn publish_catalog(
   network: &Network,
   catalogs: &Catalogs,
   catalog: CatalogId,
   capacity: u64,
+  location: &Location,
 ) -> Result<(), NodeError> {
   let head = catalogs
     .head(&catalog)?
@@ -40,7 +42,12 @@ pub async fn publish_catalog(
     .await?;
   network
     .dht()
-    .announce_holder(catalog.0, capacity, None, None)
+    .announce_holder(
+      catalog.0,
+      capacity,
+      location.country.clone(),
+      location.network.clone(),
+    )
     .await?;
   Ok(())
 }

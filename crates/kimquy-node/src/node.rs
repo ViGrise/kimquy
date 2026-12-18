@@ -21,6 +21,7 @@ use kimquy_store::Store;
 use kimquy_wire::Wire;
 use tokio::sync::Notify;
 
+mod locations;
 mod read;
 mod replicate;
 
@@ -28,6 +29,7 @@ pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
 
 use crate::control::ControlServer;
+use crate::locate::{IpData, Location};
 use crate::{
   Catalogs, Commands, Importer, NodeConfig, NodeError, NodeProvider, Publisher, lock,
   publish_catalog, sync_catalog,
@@ -80,6 +82,12 @@ pub struct Node {
   sources: Vec<Arc<dyn Source>>,
   /// The pluggable transport relay connections go through, while it runs.
   _wire: Option<Wire>,
+  /// Country and network data for IP addresses.
+  ip_data: IpData,
+  /// Where this node saw each holder, from the addresses it was reached at.
+  seen: Mutex<HashMap<[u8; 32], Location>>,
+  /// Locations of relays by URL, with when they were looked up.
+  relays: Mutex<HashMap<String, (Location, u64)>>,
 }
 
 impl Node {
@@ -123,6 +131,9 @@ impl Node {
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
       sources: start_sources(folder, &config).await?,
+      ip_data: config.ip_data()?,
+      seen: Mutex::new(HashMap::new()),
+      relays: Mutex::new(HashMap::new()),
       _wire: wire,
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
@@ -186,13 +197,14 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
+    let location = self.own_location().await;
     for catalog in self.held()? {
       let quota = self.config.quota(catalog)?;
       if quota > 0
         && self.catalogs.head(&catalog)?.is_some()
         && !report.announced.contains(&catalog)
       {
-        match publish_catalog(&self.network, &self.catalogs, catalog, quota).await {
+        match publish_catalog(&self.network, &self.catalogs, catalog, quota, &location).await {
           Ok(()) => report.announced.push(catalog),
           Err(e) => report.failed.push((catalog, e.to_string())),
         }

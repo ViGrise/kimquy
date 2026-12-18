@@ -155,12 +155,12 @@ Vectors: `tests/vectors/audit-v1.json`.
 
 ## 5. Placement
 
-Every node that knows a catalog's holders computes the same placement. A holder is its NodeID, its capacity, and its declared country and network.
+Every node that knows a catalog's holders computes the same placement from the same holders. A holder is its NodeID, its capacity, and the country and network it counts under: those its holder record declares, or those a node saw where it checks declarations with IP data ([design](design.md), "Diversity limit").
 
 - For shard `index` of group `group` of file `content`, a holder's draw `x` is the first 8 bytes, read little-endian, of `BLAKE3-derive-key("kimquy-placement-v1", NodeID ‖ ContentID ‖ group as 4 bytes ‖ index as 2 bytes)`.
 - `L = -log2(max(x, 1) / 2^64)` in fixed point with 32 fractional bits: with `s` the number of leading zero bits of `x`, take `y` as `x << s` shifted right by one bit, a Q62 number in `[1, 2)`, and a result of 0; repeat 32 times: set `y = y² >> 62` in 128-bit arithmetic and shift the result left by one bit; when `y ≥ 2^63`, halve `y` and set the result's lowest bit. Then `L = (s + 1) × 2^32 − result`.
 - A holder scores `capacity / L`. Scores are compared without division: holder A beats B when `capacity_A × L_B > capacity_B × L_A`, in 128-bit arithmetic; equal scores go to the higher NodeID. Holders with capacity 0 get nothing.
-- Shards are assigned in index order, each to the best holder that holds no shard of the group yet and keeps within the diversity limits: no country and no network may hold more than `floor(shards × percent / 100)` shards of the group, and at least 1. A holder with no declared country or network is not limited on that count. A shard no holder can take stays unassigned.
+- Shards are assigned in index order, each to the best holder that holds no shard of the group yet and keeps within the diversity limits: no country and no network may hold more than `floor(shards × percent / 100)` shards of the group, and at least 1. A holder with no country or network is not limited on that count. A shard no holder can take stays unassigned.
 
 Vectors: `tests/vectors/placement-v1.json`, with `neg_log2` samples, one draw, and the placement of three groups on twelve holders.
 
