@@ -320,6 +320,20 @@ impl Store {
     Ok(owners)
   }
 
+  /// The files `owner` keeps.
+  pub fn owned_by(&self, owner: Owner) -> Result<Vec<ContentId>, StoreError> {
+    let txn = self.db.begin_read()?;
+    let table = txn.open_table(OWNERS)?;
+    let mut contents = Vec::new();
+    for entry in table.iter()? {
+      let (content, holder) = entry?.0.value();
+      if holder == owner.0 {
+        contents.push(ContentId(content));
+      }
+    }
+    Ok(contents)
+  }
+
   /// Records that `owner` no longer keeps a file. When no owner is left,
   /// deletes the file's shards, whole file, layout record and owner list, and
   /// returns how many shards were deleted.

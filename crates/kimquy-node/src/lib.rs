@@ -15,7 +15,7 @@ mod sync;
 pub use catalogs::Catalogs;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
-pub use node::{Node, SEARCH_FOLDER, Upkeep};
+pub use node::{Audits, Node, Replication, SEARCH_FOLDER, Upkeep};
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};

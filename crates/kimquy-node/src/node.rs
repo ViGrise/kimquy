@@ -11,11 +11,17 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
+use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
+use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
 use kimquy_store::Store;
 use tokio::sync::Notify;
+
+mod replicate;
+
+pub use replicate::{Audits, Replication};
 
 use crate::control::ControlServer;
 use crate::{
@@ -37,6 +43,10 @@ pub struct Upkeep {
   pub announced: Vec<CatalogId>,
   /// Catalogs whose search entries were rebuilt.
   pub indexed: Vec<CatalogId>,
+  /// What replication did for each catalog the node holds.
+  pub replicated: Vec<(CatalogId, Replication)>,
+  /// What the audits of each catalog's holders found.
+  pub audits: Vec<(CatalogId, Audits)>,
   /// Catalogs that failed to sync or publish, with the reason. A failure
   /// leaves the other catalogs and later rounds unaffected.
   pub failed: Vec<(CatalogId, String)>,
@@ -53,6 +63,12 @@ pub struct Node {
   catalogs: Catalogs,
   store: Arc<Store>,
   publisher: Publisher,
+  /// Audit results of other holders, from this node's own audits.
+  standing: Mutex<Standing>,
+  /// Layout records of files this node holds no shard of.
+  layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
+  /// When each catalog's holders were last audited.
+  audited: Mutex<HashMap<CatalogId, u64>>,
 }
 
 impl Node {
@@ -77,6 +93,9 @@ impl Node {
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     Ok(Self {
       publisher: Publisher::new(folder, Arc::clone(&store), catalogs.clone()),
+      standing: Mutex::new(Standing::default()),
+      layouts: Mutex::new(HashMap::new()),
+      audited: Mutex::new(HashMap::new()),
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),
@@ -126,12 +145,7 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
-    let held = self
-      .config
-      .subscriptions()
-      .into_iter()
-      .chain(self.published()?);
-    for catalog in held {
+    for catalog in self.held()? {
       let quota = self.config.quota(catalog)?;
       if quota > 0
         && self.catalogs.head(&catalog)?.is_some()
@@ -141,6 +155,16 @@ impl Node {
           Ok(()) => report.announced.push(catalog),
           Err(e) => report.failed.push((catalog, e.to_string())),
         }
+      }
+    }
+    for catalog in self.held()? {
+      let quota = self.config.quota(catalog)?;
+      match self.maintain(catalog, quota, true, false).await {
+        Ok((replication, audits)) => {
+          report.replicated.push((catalog, replication));
+          report.audits.push((catalog, audits));
+        }
+        Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
     report.indexed = self.index().await?;
@@ -221,6 +245,20 @@ impl Node {
     Ok(rebuilt)
   }
 
+  /// Audits every other holder of `catalog` once. Upkeep audits a sample
+  /// that follows the catalog's daily budget.
+  pub async fn audit_holders(&self, catalog: CatalogId) -> Result<Audits, NodeError> {
+    let quota = self.config.quota(catalog)?;
+    Ok(self.maintain(catalog, quota, false, true).await?.1)
+  }
+
+  /// Catalogs the node subscribes to or publishes.
+  fn held(&self) -> Result<Vec<CatalogId>, NodeError> {
+    let mut held = self.config.subscriptions();
+    held.extend(self.published()?);
+    Ok(held)
+  }
+
   /// Catalogs the node publishes: those whose heads it keeps without
   /// subscribing to them.
   fn published(&self) -> Result<Vec<CatalogId>, NodeError> {
@@ -274,6 +312,12 @@ impl Node {
     self.network.shutdown().await?;
     Ok(())
   }
+}
+
+fn now() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |d| d.as_secs())
 }
 
 /// Reads the node key, or creates one from the operating system's random

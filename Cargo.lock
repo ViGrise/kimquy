@@ -2067,6 +2067,7 @@ dependencies = [
  "kimquy-replicate",
  "kimquy-search",
  "kimquy-store",
+ "n0-future",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

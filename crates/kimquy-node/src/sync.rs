@@ -6,6 +6,9 @@ use kimquy_net::{Network, Peer};
 
 use crate::{Catalogs, NodeError};
 
+/// How long a holder may take to connect or answer during a sync.
+const PEER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// What a sync found and fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncReport {
@@ -55,19 +58,24 @@ pub async fn sync_catalog(
   if let Some(bytes) = network.dht().head(catalog.0).await? {
     merge(catalogs, &bytes);
   }
-  let mut peers = Vec::new();
   let holders = network.dht().holders(catalog.0).await;
-  for holder in &holders {
-    if holder.public_key == network.public_key() {
-      continue;
-    }
-    let Ok(key) = iroh::PublicKey::from_bytes(&holder.public_key) else {
-      continue;
-    };
-    let Ok(peer) = network.connect(key).await else {
-      continue;
-    };
-    if let Ok(Some(bytes)) = peer.head(&catalog.0).await {
+  let others = holders
+    .iter()
+    .filter(|h| h.public_key != network.public_key())
+    .filter_map(|h| iroh::PublicKey::from_bytes(&h.public_key).ok());
+  // Holders are asked at once, so unreachable ones cost one timeout in all.
+  let answers = n0_future::join_all(others.map(|key| async move {
+    let peer = tokio::time::timeout(PEER_TIMEOUT, network.connect(key))
+      .await
+      .ok()?
+      .ok()?;
+    let head = tokio::time::timeout(PEER_TIMEOUT, peer.head(&catalog.0)).await;
+    Some((peer, head.ok().and_then(Result::ok).flatten()))
+  }))
+  .await;
+  let mut peers = Vec::new();
+  for (peer, head) in answers.into_iter().flatten() {
+    if let Some(bytes) = head {
       merge(catalogs, &bytes);
     }
     peers.push(peer);
@@ -127,7 +135,7 @@ async fn fetch_tree(
 /// checks the bytes against the hash.
 async fn fetch_object(peers: &[Peer], hash: &NodeHash) -> Result<Vec<u8>, NodeError> {
   for peer in peers {
-    if let Ok(Some(bytes)) = peer.object(&hash.0).await {
+    if let Ok(Ok(Some(bytes))) = tokio::time::timeout(PEER_TIMEOUT, peer.object(&hash.0)).await {
       return Ok(bytes);
     }
   }
