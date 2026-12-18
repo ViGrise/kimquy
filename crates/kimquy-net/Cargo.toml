@@ -15,7 +15,7 @@ blake3.workspace = true
 ciborium.workspace = true
 iroh.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
 iroh = { workspace = true, features = ["test-utils"] }

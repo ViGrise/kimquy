@@ -1,12 +1,14 @@
 //! Networking for Kimquy.
 //!
-//! Iroh endpoints with Kimquy's own relays, and the fetch protocol that moves
-//! objects, shards and catalog heads between nodes. What a node serves comes
+//! Iroh endpoints with Kimquy's own relays, a Kademlia DHT over Iroh
+//! connections ([`dht`]), and the fetch protocol that moves objects, shards
+//! and catalog heads between nodes. What a node serves comes
 //! from a [`Provider`], which decides what it may share (subscriptions,
 //! blocklists, license rules); the network layer moves bytes and checks
 //! object hashes. See `docs/design.md`, section 4.
 
 mod config;
+pub mod dht;
 mod protocol;
 
 use std::fmt;
@@ -20,10 +22,11 @@ use kimquy_content::HASH_LEN;
 use kimquy_content::cbor::CborError;
 use kimquy_erasure::ShardId;
 
-pub use config::{AddressMode, NetConfig};
+pub use config::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig};
 pub use iroh::EndpointAddr as PeerAddr;
 pub use protocol::{FETCH_ALPN, Request};
 
+use dht::{DHT_ALPN, Dht, DhtHandler};
 use protocol::{ERROR, FOUND, MAX_ERROR, MAX_REQUEST, NOT_FOUND};
 
 /// Errors from the network layer.
@@ -58,7 +61,7 @@ impl From<CborError> for NetError {
   }
 }
 
-fn stream_error(e: impl fmt::Display) -> NetError {
+pub(crate) fn stream_error(e: impl fmt::Display) -> NetError {
   NetError::Stream(e.to_string())
 }
 
@@ -71,30 +74,67 @@ pub trait Provider: Send + Sync + 'static {
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>>;
   /// What the node knows of a catalog's headers and branch roots.
   fn head(&self, catalog: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
+  /// Merges a catalog head received from the DHT with the one kept for
+  /// `catalog`, after checking it. Returns the head to keep, or `None` to
+  /// refuse `incoming` and keep `existing`.
+  fn merge_head(
+    &self,
+    catalog: &[u8; HASH_LEN],
+    existing: Option<&[u8]>,
+    incoming: &[u8],
+  ) -> io::Result<Option<Vec<u8>>>;
 }
 
 /// A running node endpoint that serves its [`Provider`] and fetches from peers.
 pub struct Network {
   router: Router,
+  dht: Dht,
 }
 
 impl Network {
   /// Starts an endpoint for `config` that serves `provider`.
   pub async fn bind(config: &NetConfig, provider: Arc<dyn Provider>) -> Result<Self, NetError> {
-    Self::bind_with(config.endpoint_builder()?, provider).await
+    Self::bind_with(config, config.endpoint_builder()?, provider).await
   }
 
   /// Starts an endpoint from a prepared builder, such as one from
   /// [`NetConfig::endpoint_builder`] with test settings added.
-  pub async fn bind_with(builder: Builder, provider: Arc<dyn Provider>) -> Result<Self, NetError> {
+  pub async fn bind_with(
+    config: &NetConfig,
+    builder: Builder,
+    provider: Arc<dyn Provider>,
+  ) -> Result<Self, NetError> {
+    let nonce = match config.pow_nonce {
+      Some(nonce) => nonce,
+      None => {
+        let public_key = *iroh::SecretKey::from_bytes(&config.secret_key)
+          .public()
+          .as_bytes();
+        tokio::task::spawn_blocking(move || dht::find_pow(&public_key))
+          .await
+          .map_err(|e| NetError::Bind(e.to_string()))?
+      }
+    };
     let endpoint = builder
       .bind()
       .await
       .map_err(|e| NetError::Bind(e.to_string()))?;
+    let dht = Dht::new(
+      endpoint.clone(),
+      nonce,
+      config.dht_per_range,
+      Arc::clone(&provider),
+    )?;
     let router = Router::builder(endpoint)
       .accept(FETCH_ALPN, FetchHandler { provider })
+      .accept(DHT_ALPN, DhtHandler(dht.clone()))
       .spawn();
-    Ok(Self { router })
+    Ok(Self { router, dht })
+  }
+
+  /// The node's view of the DHT.
+  pub fn dht(&self) -> &Dht {
+    &self.dht
   }
 
   /// The node's public key, which is also its Iroh endpoint ID. The

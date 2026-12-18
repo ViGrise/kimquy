@@ -80,6 +80,10 @@ unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
 
+# Proof-of-work and content hashing run often in tests; an unoptimized BLAKE3 makes them slow.
+[profile.dev.package.blake3]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

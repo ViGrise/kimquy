@@ -1,4 +1,4 @@
-//! Wire test vectors for fetch requests. A failure means the wire format
+//! Wire test vectors for fetch requests and DHT messages. A failure means the wire format
 //! changed, which needs a new ALPN version and a decision-log entry.
 
 use std::error::Error;
@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use kimquy_content::ContentId;
 use kimquy_erasure::ShardId;
 use kimquy_net::Request;
+use kimquy_net::dht::{
+  AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
+};
 use serde_json::{Value, json};
 
 fn hex(bytes: &[u8]) -> String {
@@ -36,6 +39,62 @@ fn fetch_request_vectors_match() -> Result<(), Box<dyn Error>> {
   }
   let actual = json!(actual);
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/fetch-v1.json");
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  assert_eq!(
+    actual,
+    expected,
+    "actual vectors:\n{}",
+    serde_json::to_string_pretty(&actual)?
+  );
+  Ok(())
+}
+
+#[test]
+fn dht_vectors_match() -> Result<(), Box<dyn Error>> {
+  let secret = iroh::SecretKey::from_bytes(&[0x44; 32]);
+  let nonce = find_pow(secret.public().as_bytes());
+  let address = AddressRecord::sign(
+    &secret,
+    nonce,
+    Some("https://relay.example.org./".into()),
+    vec!["192.0.2.7:4433".parse()?],
+    1_800_000_000,
+  )?;
+  let holder = HolderRecord::sign(
+    &secret,
+    nonce,
+    [0x55; 32],
+    1 << 40,
+    Some("VN".into()),
+    Some("AS64500".into()),
+    1_800_000_000,
+  )?;
+  let find_value = DhtRequest {
+    from: Some(address.clone()),
+    query: Query::FindValue(ValueKind::Holder, [0x55; 32]),
+  };
+  let find_node = DhtRequest {
+    from: None,
+    query: Query::FindNode(NodeId([0x66; 32])),
+  };
+  let answer = DhtResponse {
+    from: Some(address.clone()),
+    nodes: vec![address.clone()],
+    values: vec![holder.encode()?],
+    stored: false,
+  };
+  assert_eq!(DhtRequest::decode(&find_value.encode()?)?, find_value);
+  assert_eq!(DhtResponse::decode(&answer.encode()?)?, answer);
+
+  let actual = json!({
+    "pow_nonce": nonce,
+    "address_record": hex(&address.encode()?),
+    "holder_record": hex(&holder.encode()?),
+    "find_value": hex(&find_value.encode()?),
+    "find_node": hex(&find_node.encode()?),
+    "answer": hex(&answer.encode()?),
+  });
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/dht-v1.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

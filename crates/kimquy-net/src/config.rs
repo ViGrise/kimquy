@@ -28,7 +28,17 @@ pub struct NetConfig {
   pub relays: Vec<String>,
   /// Local address and port to bind for direct connections; any when `None`.
   pub bind: Option<std::net::SocketAddr>,
+  /// Proof-of-work nonce for the node key (`dht::find_pow`); computed at
+  /// start when `None`. Nodes keep it with their key.
+  pub pow_nonce: Option<u64>,
+  /// `network.dht_per_range`: DHT contacts per routing-table bucket from one
+  /// IP range (/24, /48) or behind one relay. Raise it only on a private
+  /// network where many nodes share a range.
+  pub dht_per_range: usize,
 }
+
+/// Default of [`NetConfig::dht_per_range`].
+pub const DEFAULT_DHT_PER_RANGE: usize = 2;
 
 impl std::fmt::Debug for NetConfig {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -36,6 +46,7 @@ impl std::fmt::Debug for NetConfig {
       .field("address", &self.address)
       .field("relays", &self.relays)
       .field("bind", &self.bind)
+      .field("dht_per_range", &self.dht_per_range)
       .finish_non_exhaustive()
   }
 }
@@ -52,6 +63,11 @@ impl NetConfig {
       return Err(NetError::Config(
         "network.address = \"relay-only\" opens no direct path, so a bind address has no use"
           .into(),
+      ));
+    }
+    if self.dht_per_range == 0 {
+      return Err(NetError::Config(
+        "network.dht_per_range must be at least 1".into(),
       ));
     }
     self.relay_urls().map(|_| ())

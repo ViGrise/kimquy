@@ -9,7 +9,7 @@ use std::sync::Arc;
 use iroh::tls::CaTlsConfig;
 use kimquy_content::ContentId;
 use kimquy_erasure::ShardId;
-use kimquy_net::{AddressMode, NetConfig, NetError, Network, Provider};
+use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, NetError, Network, Provider};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -37,6 +37,15 @@ impl Provider for Fixed {
     Ok(self.shards.get(&id).cloned())
   }
 
+  fn merge_head(
+    &self,
+    _catalog: &[u8; 32],
+    _existing: Option<&[u8]>,
+    _incoming: &[u8],
+  ) -> io::Result<Option<Vec<u8>>> {
+    Ok(None)
+  }
+
   fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
     if catalog == &[0xee; 32] {
       return Err(io::Error::other("/secret/path/heads is unreadable"));
@@ -52,6 +61,8 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
     address,
     relays,
     bind,
+    pow_nonce: None,
+    dht_per_range: DEFAULT_DHT_PER_RANGE,
   }
 }
 
@@ -128,10 +139,15 @@ async fn a_relay_only_node_serves_without_revealing_its_address() -> TestResult 
   };
 
   let hidden_cfg = config(1, AddressMode::RelayOnly, relays.clone());
-  let hidden = Network::bind_with(trust_test_relay(&hidden_cfg)?, provider(false)).await?;
+  let hidden =
+    Network::bind_with(&hidden_cfg, trust_test_relay(&hidden_cfg)?, provider(false)).await?;
   let client_cfg = config(2, AddressMode::Public, relays);
-  let client =
-    Network::bind_with(trust_test_relay(&client_cfg)?, Arc::new(Fixed::default())).await?;
+  let client = Network::bind_with(
+    &client_cfg,
+    trust_test_relay(&client_cfg)?,
+    Arc::new(Fixed::default()),
+  )
+  .await?;
   tokio::time::timeout(std::time::Duration::from_secs(20), hidden.online()).await?;
 
   assert!(
@@ -172,6 +188,8 @@ fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
     address: AddressMode::RelayOnly,
     relays: vec![],
     bind: None,
+    pow_nonce: None,
+    dht_per_range: DEFAULT_DHT_PER_RANGE,
   };
   assert!(matches!(cfg.validate(), Err(NetError::Config(_))));
 }
