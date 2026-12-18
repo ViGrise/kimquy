@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
 
-use kimquy_catalog::CatalogId;
+use kimquy_catalog::{CatalogId, License};
 use kimquy_net::{AddressMode, NetConfig};
 use toml::{Table, Value as Toml};
 
@@ -47,6 +47,8 @@ pub enum Value {
   List(Vec<String>),
   /// A whole number, or a size in bytes.
   Number(u64),
+  /// On or off.
+  Flag(bool),
   /// Unset, for an option whose default is to have no value.
   None,
 }
@@ -57,6 +59,7 @@ impl fmt::Display for Value {
       Value::Text(t) => write!(f, "{t:?}"),
       Value::List(items) => write!(f, "{items:?}"),
       Value::Number(n) => write!(f, "{n}"),
+      Value::Flag(on) => write!(f, "{on}"),
       Value::None => write!(f, "(none)"),
     }
   }
@@ -69,6 +72,7 @@ enum Kind {
   List,
   Count,
   Size,
+  Flag,
 }
 
 /// A declared option.
@@ -119,7 +123,30 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Number(0),
   },
+  // `open` stands for every SPDX license and public domain; `unknown` and
+  // `LicenseRef-own-work` replicate only when listed (design rule 3).
+  OptionSpec {
+    name: "licenses.allow",
+    kind: Kind::List,
+    catalog: true,
+    default: || Value::List(vec![OPEN_LICENSES.into()]),
+  },
+  OptionSpec {
+    name: "audits.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "healing.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
 ];
+
+/// The `licenses.allow` entry for every SPDX license and public domain.
+const OPEN_LICENSES: &str = "open";
 
 fn spec(name: &str) -> Option<&'static OptionSpec> {
   OPTIONS.iter().find(|o| o.name == name)
@@ -187,7 +214,11 @@ impl NodeConfig {
   }
 
   fn list(&self, name: &str) -> Result<Vec<String>, NodeError> {
-    match self.get(name, Scope::Global)?.0 {
+    self.list_in(name, Scope::Global)
+  }
+
+  fn list_in(&self, name: &str, scope: Scope) -> Result<Vec<String>, NodeError> {
+    match self.get(name, scope)?.0 {
       Value::List(items) => Ok(items),
       other => Err(config_error(format!("{name} is {other}, expected a list"))),
     }
@@ -197,6 +228,25 @@ impl NodeConfig {
   /// catalog searchable and readable without holding its content.
   pub fn quota(&self, catalog: CatalogId) -> Result<u64, NodeError> {
     self.number("storage.quota", Scope::Catalog(catalog))
+  }
+
+  /// Whether the on-off option `name` is on for `catalog`.
+  pub fn enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
+    match self.get(name, Scope::Catalog(catalog))?.0 {
+      Value::Flag(on) => Ok(on),
+      other => Err(config_error(format!(
+        "{name} is {other}, expected true or false"
+      ))),
+    }
+  }
+
+  /// Whether the node replicates content of `catalog` under `license`
+  /// (`licenses.allow`).
+  pub fn allows(&self, catalog: CatalogId, license: &License) -> Result<bool, NodeError> {
+    let allowed = self.list_in("licenses.allow", Scope::Catalog(catalog))?;
+    Ok(allowed.iter().any(|entry| {
+      entry == license.id() || (entry == OPEN_LICENSES && license.auto_replicates_by_default())
+    }))
   }
 
   /// Catalogs the node subscribes to: each `[catalog."<CatalogID>"]` table.
@@ -301,6 +351,8 @@ fn read_value(spec: &OptionSpec, value: Toml) -> Result<Value, NodeError> {
       Value::Number(parse_size(&text).ok_or_else(|| wrong("a size, such as \"500 GiB\""))?)
     }
     (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
+    (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
+    (Kind::Flag, _) => return Err(wrong("true or false")),
   })
 }
 
@@ -335,6 +387,23 @@ mod tests {
   use super::*;
 
   const CATALOG: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+  #[test]
+  fn only_open_licenses_replicate_unless_the_operator_opts_in() -> Result<(), NodeError> {
+    let config = NodeConfig::parse(&format!(
+      "[catalog.\"{CATALOG}\"]\nlicenses.allow = [\"open\", \"LicenseRef-own-work\"]\n"
+    ))?;
+    let opted: CatalogId = CATALOG.parse()?;
+    let other = CatalogId([2; 32]);
+    let open = License::Spdx("CC-BY-4.0".into());
+    assert!(config.allows(other, &open)?);
+    assert!(!config.allows(other, &License::OwnWork)?);
+    assert!(!config.allows(other, &License::Unknown)?);
+    assert!(config.allows(opted, &License::OwnWork)?);
+    assert!(!config.allows(opted, &License::Unknown)?);
+    assert!(NodeConfig::parse("[audits]\nenabled = \"no\"\n").is_err());
+    Ok(())
+  }
 
   #[test]
   fn the_narrowest_scope_that_sets_an_option_wins() -> Result<(), NodeError> {

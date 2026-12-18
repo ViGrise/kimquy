@@ -257,7 +257,7 @@ impl Node {
 
   /// One replication round for `catalog` with `quota` bytes: releases files
   /// the catalog no longer lists (design rule 4), then, for every file with
-  /// a license that replicates by default (design rule 3), fetches or
+  /// a license `licenses.allow` accepts (design rule 3), fetches or
   /// rebuilds the shards placement assigns this node and hands over the
   /// ones it assigns elsewhere.
   async fn replicate(
@@ -285,7 +285,7 @@ impl Node {
         .whole_file_path(content)
         .map_err(store_error)?
         .is_some();
-      if whole || !record.license.auto_replicates_by_default() {
+      if whole || !self.config.allows(catalog, &record.license)? {
         continue;
       }
       let Some(layout) = self.layout(&mut peers, holders, record).await? else {
@@ -309,6 +309,7 @@ impl Node {
           quota,
           used: &mut used,
           held: &held,
+          healing: self.config.enabled("healing.enabled", catalog)?,
           report: &mut report,
         };
         round.run().await?;
@@ -337,7 +338,11 @@ impl Node {
     } else {
       Replication::default()
     };
-    let audits = self.audit(catalog, params, &view, &holders, every).await?;
+    let audits = if self.config.enabled("audits.enabled", catalog)? {
+      self.audit(catalog, params, &view, &holders, every).await?
+    } else {
+      Audits::default()
+    };
     Ok((replication, audits))
   }
 
@@ -384,11 +389,12 @@ impl Node {
       .unwrap_or(AUDITS_PER_HOLDER_PER_DAY);
     let auditors = holders.keys.len().saturating_sub(1).max(1);
     let chance = f64::from(per_day) * elapsed as f64 / 86_400.0 / auditors as f64;
-    let records: Vec<&Record> = view
-      .iter()
-      .map(|(_, v)| &v.entry)
-      .filter(|r| r.license.auto_replicates_by_default())
-      .collect();
+    let mut records = Vec::new();
+    for (_, visible) in view.iter() {
+      if self.config.allows(catalog, &visible.entry.license)? {
+        records.push(&visible.entry);
+      }
+    }
     let chosen: Vec<[u8; 32]> = holders.keys[1..]
       .iter()
       .copied()
@@ -509,6 +515,8 @@ struct GroupRound<'a, 'b> {
   quota: u64,
   used: &'b mut u64,
   held: &'b HashSet<ShardId>,
+  /// `healing.enabled`: whether this node rebuilds groups.
+  healing: bool,
   report: &'b mut Replication,
 }
 
@@ -609,6 +617,7 @@ impl GroupRound<'_, '_> {
               }
             }
             Heal::Wait => self.report.waiting += 1,
+            Heal::Rebuild if !self.healing => self.report.waiting += 1,
             Heal::Rebuild => {
               if self.rebuild(&placed, index, claimed).await? {
                 self.report.rebuilt += 1;
