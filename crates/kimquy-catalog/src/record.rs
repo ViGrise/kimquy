@@ -191,7 +191,7 @@ impl Record {
           scheme: source.text("scheme")?,
           id: source.text("id")?,
         };
-        source.finish()?;
+        crate::header::closed(source, "source")?;
         Ok(entry)
       })
       .collect::<Result<Vec<_>, CatalogError>>()?;

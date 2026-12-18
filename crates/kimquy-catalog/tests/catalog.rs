@@ -336,3 +336,30 @@ fn heads_from_different_peers_merge_to_what_counts() -> TestResult {
   assert_eq!(ab.headers.len(), 1, "superseded headers are dropped");
   Ok(())
 }
+
+#[test]
+fn a_source_entry_takes_no_extension_keys() -> TestResult {
+  use ciborium::Value;
+  use kimquy_catalog::Record;
+  let mut record = record(1, 100);
+  record.sources = vec![kimquy_catalog::SourceRef {
+    scheme: "http".into(),
+    id: "https://example.org/1".into(),
+  }];
+  let bytes = record.encode()?;
+  assert_eq!(Record::decode(&bytes)?, record);
+  let Value::Map(mut entries) = ciborium::from_reader::<Value, _>(&bytes[..])? else {
+    return Err("a record is a map".into());
+  };
+  for (key, value) in &mut entries {
+    if key == &Value::Text("sources".into())
+      && let Value::Array(sources) = value
+      && let Some(Value::Map(source)) = sources.first_mut()
+    {
+      source.push((Value::Text("x-mirror".into()), Value::Bool(true)));
+    }
+  }
+  let extended = kimquy_content::cbor::canonical_bytes(Value::Map(entries))?;
+  assert!(Record::decode(&extended).is_err());
+  Ok(())
+}

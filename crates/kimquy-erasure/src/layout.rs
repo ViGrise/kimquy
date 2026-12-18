@@ -186,7 +186,12 @@ impl LayoutRecord {
       },
       other => return Err(ErasureError::Layout(format!("unknown codec {other}"))),
     };
-    codec_fields.finish()?;
+    // The codec decides how shards are rebuilt, so it takes no extension keys.
+    if !codec_fields.finish()?.is_empty() {
+      return Err(ErasureError::Layout(
+        "the codec takes no extension keys".into(),
+      ));
+    }
     let hashes = fields.bytes("shard_hashes")?;
     if hashes.len() % HASH_LEN != 0 {
       return Err(ErasureError::Layout(
@@ -250,6 +255,19 @@ mod tests {
     entries.push((Value::Text("x-note".into()), Value::Text("kept".into())));
     let extended = canonical_bytes(Value::Map(entries.clone()))?;
     assert_eq!(LayoutRecord::decode(&extended)?.encode()?, extended);
+
+    let mut codec_extended = entries.clone();
+    for (key, value) in &mut codec_extended {
+      if key == &Value::Text("codec".into())
+        && let Value::Map(codec) = value
+      {
+        codec.push((Value::Text("x-note".into()), Value::Bool(true)));
+      }
+    }
+    assert!(
+      LayoutRecord::decode(&canonical_bytes(Value::Map(codec_extended))?).is_err(),
+      "the codec map is closed"
+    );
 
     entries.push((Value::Text("surprise".into()), Value::Bool(true)));
     let unknown = canonical_bytes(Value::Map(entries))?;
