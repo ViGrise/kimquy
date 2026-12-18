@@ -17,6 +17,7 @@ kimquy-search.workspace = true
 kimquy-net.workspace = true
 iroh.workspace = true
 kimquy-replicate.workspace = true
+kimquy-sources.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 ciborium.workspace = true

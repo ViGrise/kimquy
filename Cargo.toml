@@ -60,6 +60,8 @@ n0-future = "0.3.2"
 data-encoding = "2.11.1"
 bao = "0.13.1"
 getrandom = "0.4.4"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 toml = "1.2.3"
 clap = { version = "4.6.10", features = ["derive"] }
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
@@ -72,7 +74,6 @@ tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "l
 #   ed25519-dalek, ciborium, serde -> kimquy-catalog
 #   tantivy                -> kimquy-search
 #   iroh                   -> kimquy-net
-#   reqwest                -> kimquy-sources
 #   librqbit               -> kimquy-bittorrent
 #   snow, quinn, rustls    -> kimquy-wire (custom Wire only)
 #   tokio, tracing, thiserror, notify -> shared

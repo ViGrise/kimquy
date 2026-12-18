@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_catalog::{
   Branch, CatalogHead, CatalogId, CompressionCodec, Genesis, Header, HeaderChain, License,
-  PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, Tombstone,
+  PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
 };
 use kimquy_content::{CodecChoice, CompressionOptions, ContentId};
 use kimquy_erasure::{EncodeOptions, ShardId, ShardSink, encode_file};
@@ -31,6 +31,8 @@ pub struct FileInfo {
   pub license: License,
   /// Credit text the license requires.
   pub attribution: Option<String>,
+  /// External sources of the same file, such as an archive's URL.
+  pub sources: Vec<SourceRef>,
 }
 
 /// A change to the catalogs a node publishes.
@@ -341,7 +343,7 @@ fn publish_file(
     language: None,
     description: None,
     identifiers: Default::default(),
-    sources: vec![],
+    sources: info.sources,
     license: info.license,
     attribution: info.attribution,
     replication: PublisherParams::default(),

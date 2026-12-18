@@ -55,6 +55,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
         jurisdictions: Jurisdictions::everywhere(),
       },
       attribution: None,
+      sources: vec![],
     },
   )?;
   let image = originals.path().join("map.png");
@@ -73,6 +74,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
       media_type: None,
       license: License::Spdx("CC-BY-4.0".into()),
       attribution: Some("Example Library".into()),
+      sources: vec![],
     },
   )?;
   publisher.upkeep().await?;

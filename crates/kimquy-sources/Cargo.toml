@@ -10,6 +10,14 @@ publish.workspace = true
 
 [dependencies]
 kimquy-content.workspace = true
+kimquy-erasure.workspace = true
+blake3.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

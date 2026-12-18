@@ -43,6 +43,9 @@ pub struct Replication {
   pub missing: usize,
   /// Assigned shards left out because the catalog's quota is used up.
   pub over_quota: usize,
+  /// Assigned shards rebuilt from an external source, because too few
+  /// shards of their group were left on holders.
+  pub from_sources: usize,
   /// Assigned shards left for later: the group has enough live shards, or
   /// another holder rebuilds it.
   pub waiting: usize,
@@ -304,6 +307,7 @@ impl Node {
           peers: &mut peers,
           holders,
           layout: &layout,
+          record,
           group,
           owner,
           quota,
@@ -510,6 +514,7 @@ struct GroupRound<'a, 'b> {
   peers: &'b mut Peers<'a>,
   holders: &'b Holders,
   layout: &'b LayoutRecord,
+  record: &'b Record,
   group: usize,
   owner: Owner,
   quota: u64,
@@ -621,6 +626,8 @@ impl GroupRound<'_, '_> {
             Heal::Rebuild => {
               if self.rebuild(&placed, index, claimed).await? {
                 self.report.rebuilt += 1;
+              } else if self.rebuild_from_sources(&placed, index, claimed).await? {
+                self.report.from_sources += 1;
               } else {
                 self.report.missing += 1;
               }
@@ -720,6 +727,62 @@ impl GroupRound<'_, '_> {
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     let rebuilt =
       encode_group(&group, params).map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    self.keep_rebuilt(&rebuilt, placed, wanted, claims)?;
+    Ok(true)
+  }
+
+  /// Rebuilds the group from the external sources the file's record names,
+  /// in the order the record lists them, with the sources enabled for the
+  /// catalog; keeps shards as [`GroupRound::rebuild`] does.
+  async fn rebuild_from_sources(
+    &mut self,
+    placed: &[Option<usize>],
+    wanted: usize,
+    claims: &[Option<BTreeSet<usize>>],
+  ) -> Result<bool, NodeError> {
+    let catalog = CatalogId(self.owner.0);
+    for reference in &self.record.sources {
+      let source = self
+        .node
+        .sources
+        .iter()
+        .find(|s| s.schemes().contains(&reference.scheme.as_str()));
+      let Some(source) = source else {
+        continue;
+      };
+      if !self.node.config.source_enabled(source.name(), catalog)? {
+        continue;
+      }
+      let (source, identifier, layout, group) = (
+        Arc::clone(source),
+        reference.id.clone(),
+        self.layout.clone(),
+        self.group,
+      );
+      let scratch = self.node.folder.join("tmp");
+      let fetched = tokio::task::spawn_blocking(move || {
+        kimquy_sources::group_shards(source.as_ref(), &identifier, &layout, group, &scratch)
+      })
+      .await
+      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+      // A source that fails or sends other bytes is skipped for the next one.
+      if let Ok(shards) = fetched {
+        self.keep_rebuilt(&shards, placed, wanted, claims)?;
+        return Ok(true);
+      }
+    }
+    Ok(false)
+  }
+
+  /// Keeps shard `wanted` of a whole rebuilt group, and every lost shard
+  /// placement assigns to a holder that answered, for that holder to fetch.
+  fn keep_rebuilt(
+    &mut self,
+    rebuilt: &[Vec<u8>],
+    placed: &[Option<usize>],
+    wanted: usize,
+    claims: &[Option<BTreeSet<usize>>],
+  ) -> Result<(), NodeError> {
     let live: BTreeSet<usize> = claims.iter().flatten().flatten().copied().collect();
     let answered = |h: usize| claims.get(h).is_some_and(Option::is_some);
     let lost = placed.iter().enumerate().filter(|&(index, holder)| {
@@ -739,6 +802,6 @@ impl GroupRound<'_, '_> {
         self.keep(index, bytes)?;
       }
     }
-    Ok(true)
+    Ok(())
   }
 }

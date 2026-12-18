@@ -32,7 +32,7 @@ const MAX_NOTE: usize = 2048;
 /// info hash or an HTTP URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
-  /// Source scheme, such as `btih` or `https`.
+  /// Source scheme, such as `btih` or `http`.
   pub scheme: String,
   /// Identifier within the scheme.
   pub id: String,

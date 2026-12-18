@@ -72,6 +72,7 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
         media_type: None,
         license: License::Spdx("CC0-1.0".into()),
         attribution: None,
+        sources: vec![],
       },
     })?;
   assert!(matches!(reply, Reply::Content(_)));

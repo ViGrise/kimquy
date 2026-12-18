@@ -147,6 +147,7 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
         media_type: None,
         license: License::Spdx("CC0-1.0".into()),
         attribution: None,
+        sources: vec![],
       },
     )?;
     files.insert(content, bytes);

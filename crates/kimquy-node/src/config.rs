@@ -137,6 +137,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  // Built-in sources are on with a public address and off in relay-only
+  // mode, where they would show the node's address to third parties.
+  OptionSpec {
+    name: "sources.http.enabled",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::None,
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,
@@ -144,6 +152,9 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Flag(true),
   },
 ];
+
+/// Options of built-in sources that show the node's address.
+const EXPOSING_SOURCES: [&str; 1] = ["sources.http.enabled"];
 
 /// The `licenses.allow` entry for every SPDX license and public domain.
 const OPEN_LICENSES: &str = "open";
@@ -187,6 +198,7 @@ impl NodeConfig {
       }
     }
     config.net_config([0; 32])?.validate()?;
+    config.check_sources()?;
     Ok(config)
   }
 
@@ -237,6 +249,41 @@ impl NodeConfig {
       other => Err(config_error(format!(
         "{name} is {other}, expected true or false"
       ))),
+    }
+  }
+
+  fn relay_only(&self) -> Result<bool, NodeError> {
+    Ok(matches!(self.get("network.address", Scope::Global)?.0, Value::Text(w) if w == "relay-only"))
+  }
+
+  /// Refuses a source that shows the node's address when the node runs relay-only.
+  fn check_sources(&self) -> Result<(), NodeError> {
+    if !self.relay_only()? {
+      return Ok(());
+    }
+    let scopes = std::iter::once(&self.global).chain(self.catalogs.values());
+    for values in scopes {
+      for name in EXPOSING_SOURCES {
+        if values.get(name) == Some(&Value::Flag(true)) {
+          return Err(config_error(format!(
+            "{name} = true shows the node's address to third parties, which network.address = \"relay-only\" forbids"
+          )));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// Whether the external source `name` may be used for `catalog`:
+  /// `sources.<name>.enabled`, or by default whether the node has a public
+  /// address.
+  pub fn source_enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
+    match self
+      .get(&format!("sources.{name}.enabled"), Scope::Catalog(catalog))?
+      .0
+    {
+      Value::Flag(on) => Ok(on),
+      _ => Ok(!self.relay_only()?),
     }
   }
 
@@ -387,6 +434,20 @@ mod tests {
   use super::*;
 
   const CATALOG: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+  #[test]
+  fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeError> {
+    let catalog: CatalogId = CATALOG.parse()?;
+    let relay_only =
+      "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
+    assert!(!NodeConfig::parse(relay_only)?.source_enabled("http", catalog)?);
+    assert!(NodeConfig::parse("")?.source_enabled("http", catalog)?);
+    let refused = NodeConfig::parse(&format!(
+      "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
+    ));
+    assert!(refused.is_err());
+    Ok(())
+  }
 
   #[test]
   fn only_open_licenses_replicate_unless_the_operator_opts_in() -> Result<(), NodeError> {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ciborium::Value;
-use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
+use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason, SourceRef};
 use kimquy_content::ContentId;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -85,6 +85,21 @@ fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8
       .text("path", &info.path)
       .text("title", &info.title)
       .opt("media_type", info.media_type.clone().map(Value::Text))
+      .value(
+        "sources",
+        Value::Array(
+          info
+            .sources
+            .iter()
+            .map(|s| {
+              Value::Array(vec![
+                Value::Text(s.scheme.clone()),
+                Value::Text(s.id.clone()),
+              ])
+            })
+            .collect(),
+        ),
+      )
       .value("license", info.license.encode(info.attribution.as_deref())?),
     Request::Unpublish {
       catalog,
@@ -129,6 +144,18 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
       let path = fields.text("path").map_err(cbor)?;
       let title = fields.text("title").map_err(cbor)?;
       let media_type = fields.text_opt("media_type").map_err(cbor)?;
+      let sources = fields
+        .array("sources")
+        .map_err(cbor)?
+        .into_iter()
+        .map(|pair| match pair {
+          Value::Array(pair) => match <[Value; 2]>::try_from(pair) {
+            Ok([Value::Text(scheme), Value::Text(id)]) => Ok(SourceRef { scheme, id }),
+            _ => Err(invalid("a source is a scheme and an identifier")),
+          },
+          _ => Err(invalid("a source is a scheme and an identifier")),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
       let (license, attribution) = License::decode(fields.take("license").map_err(cbor)?)?;
       Request::Publish {
         catalog,
@@ -139,6 +166,7 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
           media_type,
           license,
           attribution,
+          sources,
         },
       }
     }

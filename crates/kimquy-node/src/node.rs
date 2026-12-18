@@ -16,6 +16,7 @@ use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
+use kimquy_sources::{HttpSource, Source};
 use kimquy_store::Store;
 use tokio::sync::Notify;
 
@@ -69,6 +70,8 @@ pub struct Node {
   layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
   /// When each catalog's holders were last audited.
   audited: Mutex<HashMap<CatalogId, u64>>,
+  /// External sources, used when holders cannot rebuild a group.
+  sources: Vec<Arc<dyn Source>>,
 }
 
 impl Node {
@@ -96,6 +99,7 @@ impl Node {
       standing: Mutex::new(Standing::default()),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
+      sources: vec![Arc::new(HttpSource::new())],
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),

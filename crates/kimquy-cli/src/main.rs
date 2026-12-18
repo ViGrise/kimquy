@@ -7,7 +7,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use kimquy_catalog::{
   BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Jurisdictions, License, PublisherParams,
-  Record, RemovalReason,
+  Record, RemovalReason, SourceRef,
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
@@ -100,6 +100,10 @@ enum Command {
     /// MIME type; guessed from the file name when not given.
     #[arg(long = "type")]
     media_type: Option<String>,
+    /// An external source of the same file, as scheme=identifier, such as
+    /// http=https://example.org/book.epub; repeat for several.
+    #[arg(long = "source")]
+    sources: Vec<String>,
   },
   /// Removes a file from a catalog this node publishes, with a signed tombstone.
   Unpublish {
@@ -379,8 +383,21 @@ fn run(cli: Cli) -> Result<(), String> {
       title,
       path,
       media_type,
+      sources,
     } => {
       let license = parse_license(&license, basis, jurisdictions)?;
+      let sources = sources
+        .iter()
+        .map(|s| {
+          let (scheme, id) = s
+            .split_once('=')
+            .ok_or_else(|| format!("--source {s}: expected scheme=identifier"))?;
+          Ok(SourceRef {
+            scheme: scheme.into(),
+            id: id.into(),
+          })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
       let file_name = file
         .file_name()
         .and_then(|n| n.to_str())
@@ -392,6 +409,7 @@ fn run(cli: Cli) -> Result<(), String> {
         media_type,
         license,
         attribution,
+        sources,
       };
       let request = Request::Publish {
         catalog,
