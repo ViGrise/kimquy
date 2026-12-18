@@ -1,6 +1,6 @@
 //! A publish folder: the node publishes licensed files from where they are,
-//! keeps unlicensed and ignored files out, publishes edits as new versions,
-//! and leaves the operator's files alone.
+//! keeps unlicensed and ignored files out, publishes edits as new versions
+//! that keep the old ones, and leaves the operator's files alone.
 
 mod common;
 
@@ -105,7 +105,8 @@ async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> Test
   reader.read(record.content_id, &out).await?;
   assert_eq!(fs::read(&out)?, fs::read(&kieu)?);
 
-  // An edit is published as a new version that replaces the old one.
+  // An edit is published as a new version that names the old one, which
+  // stays in the catalog.
   let second = publisher.upkeep().await?;
   assert_eq!(report(&second.folders)?.unchanged, 1);
   fs::write(&kieu, "Chữ tâm kia mới bằng ba chữ tài.\n".repeat(4_000))?;
@@ -114,10 +115,10 @@ async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> Test
   let edited = view
     .iter()
     .map(|(_, v)| v.entry.clone())
-    .find(|r| r.path == "poems/kieu.txt")
+    .find(|r| r.path == "poems/kieu.txt" && r.content_id != record.content_id)
     .ok_or("the edit is not listed")?;
   assert_eq!(edited.replaces, Some(record.content_id));
-  assert!(view.get(&record.content_id.0).is_none());
+  assert!(view.get(&record.content_id.0).is_some());
 
   // A file removed with unpublish stays in the folder and is not published again.
   publisher.publisher().unpublish_file(

@@ -13,10 +13,11 @@ use crate::{NodeError, parse_license, parse_source};
 /// Suffix of a file's sidecar.
 pub const SIDECAR_SUFFIX: &str = ".kimquy.toml";
 
-/// What happens to a published file that leaves its folder.
+/// What happens to a published version of a file that the folder no
+/// longer holds, because the file left the folder or its content changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OnDelete {
-  /// It stays in the catalog; `kimquy folder status` lists it.
+pub enum Retire {
+  /// It stays in the catalog, and holders keep it.
   Keep,
   /// A tombstone removes it from the catalog.
   Unpublish,
@@ -32,7 +33,9 @@ pub struct PublishFolder {
   /// Settings for every file that its sidecar does not override.
   pub defaults: FileSettings,
   /// What happens to a published file that leaves the folder.
-  pub on_delete: OnDelete,
+  pub on_delete: Retire,
+  /// What happens to the earlier version of a file whose content changes.
+  pub on_change: Retire,
 }
 
 /// How one file is published. Unset fields fall back to the folder's, then
@@ -117,12 +120,8 @@ pub(crate) fn read_folders(value: Value) -> Result<Vec<PublishFolder>, NodeError
       Some(Value::String(id)) => id.parse()?,
       _ => return Err(invalid("folder.catalog", "the CatalogID its files enter")),
     };
-    let on_delete = match table.remove("on_delete") {
-      None => OnDelete::Keep,
-      Some(Value::String(word)) if word == "keep" => OnDelete::Keep,
-      Some(Value::String(word)) if word == "unpublish" => OnDelete::Unpublish,
-      Some(_) => return Err(invalid("folder.on_delete", "\"keep\" or \"unpublish\"")),
-    };
+    let on_delete = read_retire(&mut table, "on_delete")?;
+    let on_change = read_retire(&mut table, "on_change")?;
     let license = take_text(&mut table, "default_license")?;
     let mut defaults = read_settings(table, "folder", &["title", "sources"])?;
     defaults.license = license;
@@ -141,9 +140,22 @@ pub(crate) fn read_folders(value: Value) -> Result<Vec<PublishFolder>, NodeError
       catalog,
       defaults,
       on_delete,
+      on_change,
     });
   }
   Ok(folders)
+}
+
+fn read_retire(table: &mut Table, key: &str) -> Result<Retire, NodeError> {
+  match table.remove(key) {
+    None => Ok(Retire::Keep),
+    Some(Value::String(word)) if word == "keep" => Ok(Retire::Keep),
+    Some(Value::String(word)) if word == "unpublish" => Ok(Retire::Unpublish),
+    Some(_) => Err(invalid(
+      &format!("folder.{key}"),
+      "\"keep\" or \"unpublish\"",
+    )),
+  }
 }
 
 /// Reads the sidecar of a file, `<file>.kimquy.toml`, if it has one.

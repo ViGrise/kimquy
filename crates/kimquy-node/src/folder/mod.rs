@@ -15,7 +15,7 @@ use kimquy_content::ContentId;
 use kimquy_store::{LinkedFile, Owner, Store};
 
 pub(crate) use settings::read_folders;
-pub use settings::{FileSettings, OnDelete, PublishFolder, SIDECAR_SUFFIX};
+pub use settings::{FileSettings, PublishFolder, Retire, SIDECAR_SUFFIX};
 pub use walk::IGNORE_FILE;
 
 use crate::node::MAX_LISTED;
@@ -214,6 +214,7 @@ impl PublishFolders {
           encoding: settings.encoding.clone(),
           link: true,
           replaces: old,
+          unpublish_replaced: folder.on_change == Retire::Unpublish,
         },
       )?;
       if let Some(old) = old {
@@ -229,7 +230,7 @@ impl PublishFolders {
       report.left.push(relative_name(&root, path));
       if apply {
         self.release(folder.catalog, link.content)?;
-        if folder.on_delete == OnDelete::Unpublish {
+        if folder.on_delete == Retire::Unpublish {
           self.publisher.unpublish_file(
             folder.catalog,
             link.content,

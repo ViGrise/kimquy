@@ -28,8 +28,10 @@ pub struct Placing {
   /// Serve the file from where it is, such as a publish folder, instead of
   /// keeping a copy in the store.
   pub link: bool,
-  /// The earlier version of the file, which a tombstone removes.
+  /// The earlier version of the file, which the record names.
   pub replaces: Option<ContentId>,
+  /// Whether a tombstone also removes the earlier version from the catalog.
+  pub unpublish_replaced: bool,
 }
 
 /// What a published file is called and how it may be used.
@@ -436,7 +438,7 @@ fn publish_file(
       .entries()
       .get(&content_id.0)
       .map_or(record.time, |old| old.added);
-    let replaced = record.replaces;
+    let replaced = record.replaces.filter(|_| placing.unpublish_replaced);
     branch.add(record)?;
     if let Some(old) = replaced {
       branch.remove(Tombstone {

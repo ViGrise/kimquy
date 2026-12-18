@@ -25,7 +25,7 @@ pub use commands::Commands;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
 pub use folder::{
-  FileSettings, FolderReport, IGNORE_FILE, Names, OnDelete, PublishFolder, PublishFolders,
+  FileSettings, FolderReport, IGNORE_FILE, Names, PublishFolder, PublishFolders, Retire,
   SIDECAR_SUFFIX,
 };
 pub use import::{Imported, Importer};

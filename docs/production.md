@@ -21,12 +21,13 @@ path = "~/Kimquy/data"
 catalog = "<catalog-id>"
 default_license = "CC-BY-4.0"
 on_delete = "keep"
+on_change = "keep"
 ```
 
 - **Scan:** the node scans each folder at the start of every upkeep round, and after each command that reaches it. A file is hashed when it is new or its size or modification time changed; a file that changes while it is hashed waits for the next round.
 - **No copy:** the node links the file where it is and serves its shards from it, so a published file takes no disk in the store. The node only reads files in the folder; it never moves, changes or deletes them.
 - **Licenses and settings:** `default_license`, `basis`, `jurisdictions`, `attribution`, and the `coding` and `compression` tables of the folder apply to every file in it. A sidecar `<file>.kimquy.toml` beside a file sets the same keys with `license` in place of `default_license`, plus `title` and `sources` (`scheme=identifier`), and wins over the folder. A file without a license stays pending and is not published.
-- **Edits:** a file whose content changes is published as a new version whose record replaces the old one, and a tombstone removes the old version.
+- **Edits:** a file whose content changes is published as a new version whose record names the old one in `replaces`. With `on_change = "keep"`, the default, the old version stays in the catalog and its holders keep it, so an edit never loses a version; with `on_change = "unpublish"`, a tombstone removes the old version, for folders whose files are updated often. Either way the node serves only the current version from the folder.
 - **Removed files:** a published file that leaves the folder stays in the catalog with `on_delete = "keep"`, the default, and is removed by a tombstone with `on_delete = "unpublish"`; either way the node stops serving it from the folder and holds its shards like any other holder. A file removed with `kimquy unpublish` is not published again while its content stays the same. A missing folder, such as an unmounted drive, is reported and changes nothing.
 - **What is shared:** regular files inside the folder, under their paths in it. Symbolic links are not followed, hidden names (starting with `.`) and the store folder are left out, and `.kimquyignore` at the root of the folder excludes files in `.gitignore` syntax. Two publish folders may not overlap.
 - **Status:** `kimquy folder status` lists, per folder, the published files, the files pending a license, the files that left it, the files skipped with the reason, and the files the next scan checks. `kimquy run` prints a folder's state when a scan publishes, a file leaves, or the folder cannot be scanned.
