@@ -134,6 +134,12 @@ async fn addresses_and_heads_resolve_through_the_dht() -> TestResult {
   let peer = nodes[15].connect(addr).await?;
   assert_eq!(peer.public_key(), nodes[8].public_key());
 
+  // Iroh resolves a bare public key through the DHT.
+  let key = iroh::PublicKey::from_bytes(&nodes[13].public_key())?;
+  nodes[13].dht().publish_address().await?;
+  let peer = nodes[6].connect(key).await?;
+  assert_eq!(peer.public_key(), nodes[13].public_key());
+
   let catalog = [0x4e; 32];
   nodes[2]
     .dht()

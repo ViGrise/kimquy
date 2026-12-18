@@ -26,7 +26,7 @@ pub use config::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig};
 pub use iroh::EndpointAddr as PeerAddr;
 pub use protocol::{FETCH_ALPN, Request};
 
-use dht::{DHT_ALPN, Dht, DhtHandler};
+use dht::{DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use protocol::{ERROR, FOUND, MAX_ERROR, MAX_REQUEST, NOT_FOUND};
 
 /// Errors from the network layer.
@@ -125,6 +125,10 @@ impl Network {
       config.dht_per_range,
       Arc::clone(&provider),
     )?;
+    endpoint
+      .address_lookup()
+      .map_err(|e| NetError::Bind(e.to_string()))?
+      .add(DhtLookup::new(&dht));
     let router = Router::builder(endpoint)
       .accept(FETCH_ALPN, FetchHandler { provider })
       .accept(DHT_ALPN, DhtHandler(dht.clone()))
@@ -160,7 +164,7 @@ impl Network {
     self.router.endpoint()
   }
 
-  /// Opens a connection to a peer.
+  /// Opens a connection to a peer. A bare public key is resolved through the DHT.
   pub async fn connect(&self, addr: impl Into<EndpointAddr>) -> Result<Peer, NetError> {
     let connection = self
       .endpoint()

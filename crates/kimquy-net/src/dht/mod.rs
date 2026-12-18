@@ -6,6 +6,7 @@
 //! [`Provider`] checks and merges. Lookups follow [`PATHS`] disjoint paths
 //! until the [`K`] closest nodes of each path have answered.
 
+mod lookup;
 mod message;
 mod records;
 mod store;
@@ -21,6 +22,7 @@ use iroh::protocol::{AcceptError, ProtocolHandler};
 use iroh::{Endpoint, EndpointAddr, SecretKey};
 use tokio::task::JoinSet;
 
+pub(crate) use lookup::DhtLookup;
 pub use message::{DHT_ALPN, DhtRequest, DhtResponse, Query};
 pub use records::{AddressRecord, HolderRecord, NodeId, POW_BITS, find_pow, pow_valid};
 pub use store::ValueKind;
@@ -42,7 +44,17 @@ pub struct Dht {
   inner: Arc<Inner>,
 }
 
-struct Inner {
+impl Dht {
+  pub(crate) fn downgrade(&self) -> std::sync::Weak<Inner> {
+    Arc::downgrade(&self.inner)
+  }
+
+  pub(crate) fn upgrade(weak: &std::sync::Weak<Inner>) -> Option<Self> {
+    weak.upgrade().map(|inner| Self { inner })
+  }
+}
+
+pub(crate) struct Inner {
   endpoint: Endpoint,
   secret: SecretKey,
   nonce: u64,

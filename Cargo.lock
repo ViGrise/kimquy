@@ -2027,6 +2027,7 @@ dependencies = [
  "iroh",
  "kimquy-content",
  "kimquy-erasure",
+ "n0-future",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
