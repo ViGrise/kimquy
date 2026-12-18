@@ -15,6 +15,8 @@ struct Record {
   lost_at: Option<u64>,
   /// Whether the holder has passed an audit since it last lost standing.
   proven: bool,
+  /// When the holder first passed an audit without losing standing since.
+  proven_since: Option<u64>,
 }
 
 /// Audit results per holder public key.
@@ -28,8 +30,10 @@ impl Standing {
   pub fn record(&mut self, holder: [u8; 32], passed: bool, now: u64) {
     let record = self.0.entry(holder).or_default();
     if passed {
+      let since = record.proven_since.unwrap_or(now);
       *record = Record {
         proven: true,
+        proven_since: Some(since),
         ..Record::default()
       };
       return;
@@ -38,6 +42,7 @@ impl Standing {
     if record.failures >= FAILURES_BEFORE_LOST && record.lost_at.is_none() {
       record.lost_at = Some(now);
       record.proven = false;
+      record.proven_since = None;
     }
   }
 
@@ -48,6 +53,7 @@ impl Standing {
     let record = self.0.entry(holder).or_default();
     record.failures = record.failures.max(FAILURES_BEFORE_LOST);
     record.proven = false;
+    record.proven_since = None;
     if record.lost_at.is_none() {
       record.lost_at = Some(now);
     }
@@ -66,6 +72,13 @@ impl Standing {
   /// says it holds count toward a group's live shards.
   pub fn proven(&self, holder: &[u8; 32]) -> bool {
     self.0.get(holder).is_some_and(|r| r.proven)
+  }
+
+  /// Since when `holder` has passed this node's audits without losing
+  /// standing. The span can only be earned by holding data through this
+  /// node's own audits, so a new identity starts with none.
+  pub fn proven_since(&self, holder: &[u8; 32]) -> Option<u64> {
+    self.0.get(holder).and_then(|r| r.proven_since)
   }
 
   /// Whether `holder`'s shards count at `now`: it has not lost standing, or
@@ -88,6 +101,26 @@ impl Standing {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn proven_since_counts_from_the_first_pass_and_ends_with_standing() {
+    let mut standing = Standing::default();
+    let holder = [3; 32];
+    standing.record(holder, true, 100);
+    standing.record(holder, false, 200);
+    standing.record(holder, true, 300);
+    assert_eq!(
+      standing.proven_since(&holder),
+      Some(100),
+      "a failure in between keeps it"
+    );
+    for at in [400, 500, 600] {
+      standing.record(holder, false, at);
+    }
+    assert_eq!(standing.proven_since(&holder), None);
+    standing.record(holder, true, 100 + LOST_FOR + 700);
+    assert_eq!(standing.proven_since(&holder), Some(100 + LOST_FOR + 700));
+  }
 
   #[test]
   fn one_wrong_shard_takes_standing_for_a_day() {
