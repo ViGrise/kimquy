@@ -1,0 +1,175 @@
+//! The `catalog` commands: create, list, files and status.
+
+use std::path::Path;
+
+use kimquy_catalog::{BlockEntry, CatalogKind, DirectoryEntry, PublisherParams, Record};
+use kimquy_erasure::CodingParams;
+use kimquy_node::locate::Location;
+use kimquy_node::{CatalogStatus, Catalogs, ControlClient, HolderStanding, Node, Reply, Request};
+
+use super::args::CatalogCommand;
+use super::{absolute, change, error, hex, load_config};
+
+pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Result<(), String> {
+  let catalogs = Catalogs::open(store).map_err(error)?;
+  match command {
+    CatalogCommand::Create {
+      name,
+      contact,
+      recovery_key_out,
+      coding,
+      healing_threshold,
+    } => {
+      let coding = coding.as_deref().map(parse_coding).transpose()?;
+      let request = Request::CreateCatalog {
+        name,
+        contact,
+        defaults: PublisherParams {
+          coding,
+          healing_threshold,
+          ..PublisherParams::default()
+        },
+        recovery_out: absolute(&recovery_key_out)?,
+      };
+      let Reply::Catalog(id) = change(store, config_path, request)? else {
+        return Err("the node sent no catalog".into());
+      };
+      println!("{id}");
+      eprintln!(
+        "recovery key written to {}; move it offline",
+        recovery_key_out.display()
+      );
+      Ok(())
+    }
+    CatalogCommand::List => {
+      for id in catalogs.known().map_err(error)? {
+        let Some(head) = catalogs.head(&id).map_err(error)? else {
+          continue;
+        };
+        let header = match head.verify() {
+          Ok((verified, _)) => verified.header,
+          Err(e) => {
+            println!("{id}  (does not verify: {e})");
+            continue;
+          }
+        };
+        let entries = match header.kind {
+          CatalogKind::Content => catalogs
+            .view::<Record>(&id)
+            .map(|v| v.map(|(_, v)| (v.len(), "files"))),
+          CatalogKind::Directory => catalogs
+            .view::<DirectoryEntry>(&id)
+            .map(|v| v.map(|(_, v)| (v.len(), "catalogs"))),
+          CatalogKind::Blocklist => catalogs
+            .view::<BlockEntry>(&id)
+            .map(|v| v.map(|(_, v)| (v.len(), "blocked"))),
+        };
+        match entries {
+          Ok(Some((count, what))) => println!(
+            "{id}  {}  (version {}, {count} {what})",
+            header.name, header.seq
+          ),
+          Ok(None) => {}
+          Err(e) => println!(
+            "{id}  {}  (version {}, not synced: {e})",
+            header.name, header.seq
+          ),
+        }
+      }
+      Ok(())
+    }
+    CatalogCommand::Status { catalog } => {
+      let status = match ControlClient::connect(store).map_err(error)? {
+        Some(node) => match node.send(&Request::Status { catalog }).map_err(error)? {
+          Reply::Status(status) => status,
+          _ => return Err("the node sent no status".into()),
+        },
+        None => {
+          let config = load_config(config_path)?;
+          let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+          runtime.block_on(async {
+            let node = Node::start(store, config).await.map_err(error)?;
+            node.upkeep().await.map_err(error)?;
+            let status = node.status(catalog).await;
+            node.shutdown().await.map_err(error)?;
+            status.map_err(error)
+          })?
+        }
+      };
+      print_status(&status);
+      Ok(())
+    }
+    CatalogCommand::Files { catalog } => {
+      let (_, view) = catalogs
+        .view::<Record>(&catalog)
+        .map_err(error)?
+        .ok_or("this node does not know the catalog")?;
+      for (key, visible) in view.iter() {
+        let record = &visible.entry;
+        println!(
+          "{}  {}  {} bytes  {}  {}",
+          hex(key),
+          record.path,
+          record.size,
+          record.license.id(),
+          record.title
+        );
+      }
+      Ok(())
+    }
+  }
+}
+
+fn print_status(status: &CatalogStatus) {
+  let place = |l: &Location| {
+    format!(
+      "{} {}",
+      l.country.as_deref().unwrap_or("-"),
+      l.network.as_deref().unwrap_or("-")
+    )
+  };
+  println!("holders: {}", status.holders.len());
+  for h in &status.holders {
+    let standing = match h.standing {
+      HolderStanding::Proven => "proven",
+      HolderStanding::Unproven => "not audited yet",
+      HolderStanding::Lost => "lost",
+    };
+    println!(
+      "  {}  {} bytes  counted {}  declared {}  {standing}{}",
+      hex(&h.public_key),
+      h.capacity,
+      place(&h.counted),
+      place(&h.declared),
+      if h.answered { "" } else { "  no answer" }
+    );
+  }
+  println!(
+    "files: {}, below target: {}, layout unknown: {}",
+    status.files, status.below_target, status.unknown
+  );
+  for f in &status.listed {
+    let needs = if f.fewest_live < f.data {
+      "  needs a source"
+    } else {
+      ""
+    };
+    println!(
+      "  {}  {}  {} groups below target, fewest live {} of {}{needs}",
+      f.content, f.path, f.below_target, f.fewest_live, f.target
+    );
+  }
+  let unlisted = status
+    .below_target
+    .saturating_sub(status.listed.len() as u64);
+  if unlisted > 0 {
+    println!("  and {unlisted} more");
+  }
+}
+
+fn parse_coding(text: &str) -> Result<CodingParams, String> {
+  let invalid = || format!("--coding {text}: expected data+parity, such as 10+30");
+  let (data, parity) = text.split_once('+').ok_or_else(invalid)?;
+  let count = |n: &str| n.trim().parse::<usize>().map_err(|_| invalid());
+  CodingParams::new(count(data)?, count(parity)?).map_err(|e| format!("--coding {text}: {e}"))
+}

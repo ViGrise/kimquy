@@ -1,0 +1,181 @@
+//! Command-line arguments and the help text they produce.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+use kimquy_catalog::CatalogId;
+
+/// Kimquy: a decentralized network that preserves openly licensed and
+/// public-domain content.
+#[derive(Parser)]
+#[command(name = "kimquy", version)]
+pub struct Cli {
+  /// Store folder; `$KIMQUY_STORE`, or `~/Kimquy/store`.
+  #[arg(long, global = true)]
+  pub store: Option<PathBuf>,
+  /// Configuration file; `$KIMQUY_CONFIG`, or `~/Kimquy/kimquy.toml`.
+  #[arg(long, global = true)]
+  pub config: Option<PathBuf>,
+  #[command(subcommand)]
+  pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+  /// Runs the node until interrupted.
+  Run {
+    /// Seconds between upkeep rounds.
+    #[arg(long, default_value_t = 600)]
+    interval: u64,
+  },
+  /// Searches the catalogs this node follows. Queries never leave the machine.
+  Search(SearchArgs),
+  /// Shows configuration options.
+  Config {
+    #[command(subcommand)]
+    command: ConfigCommand,
+  },
+  /// Creates and lists catalogs.
+  Catalog {
+    #[command(subcommand)]
+    command: CatalogCommand,
+  },
+  /// Publishes a file in a catalog this node publishes.
+  Publish(PublishArgs),
+  /// Reads a file that a catalog this node keeps lists, from this node's
+  /// store, other holders or the file's external sources, and checks it.
+  Get {
+    /// The file's ContentID, as 64 hexadecimal digits.
+    content_id: String,
+    /// Where to write it; must not exist.
+    #[arg(long)]
+    out: PathBuf,
+  },
+  /// Takes the files under a folder or drive that a catalog this node holds
+  /// lists, without the network.
+  Import {
+    /// The folder.
+    folder: PathBuf,
+  },
+  /// Removes a file from a catalog this node publishes, with a signed tombstone.
+  Unpublish {
+    /// The file's ContentID, as 64 hexadecimal digits.
+    content_id: String,
+    /// The catalog.
+    #[arg(long)]
+    catalog: CatalogId,
+    /// copyright, legal, error, superseded or other.
+    #[arg(long, default_value = "other")]
+    reason: String,
+    /// Free text about the removal.
+    #[arg(long)]
+    note: Option<String>,
+  },
+}
+
+#[derive(Subcommand)]
+pub enum ConfigCommand {
+  /// Prints the value in effect for each option and the scope that set it.
+  Show {
+    /// Shows the values in effect for this catalog.
+    #[arg(long)]
+    catalog: Option<CatalogId>,
+  },
+}
+
+#[derive(Subcommand)]
+pub enum CatalogCommand {
+  /// Creates a catalog published from this node.
+  Create {
+    /// Name shown to people who browse or subscribe.
+    #[arg(long)]
+    name: String,
+    /// Address for copyright complaints.
+    #[arg(long)]
+    contact: String,
+    /// New file for the recovery key. Move it offline: it is the only way
+    /// to take the catalog back if the owner key is lost or stolen.
+    #[arg(long)]
+    recovery_key_out: PathBuf,
+    /// Data and parity shards per group, such as 10+30.
+    #[arg(long)]
+    coding: Option<String>,
+    /// Live shards per group below which holders rebuild the group.
+    #[arg(long)]
+    healing_threshold: Option<u16>,
+  },
+  /// Lists the catalogs this node knows.
+  List,
+  /// Lists the files of a catalog.
+  Files {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+  /// Shows a catalog's holders, where each is counted, and the files whose
+  /// groups are below their durability target. Asks every holder about
+  /// every file.
+  Status {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+}
+
+/// The arguments of `search`.
+#[derive(Args)]
+pub struct SearchArgs {
+  /// Words to find; every word must match, accents and case are ignored.
+  pub query: Vec<String>,
+  /// Only this catalog.
+  #[arg(long)]
+  pub catalog: Option<CatalogId>,
+  /// Only this license id, such as CC0-1.0 or public-domain.
+  #[arg(long)]
+  pub license: Option<String>,
+  /// Only this language (BCP 47 tag).
+  #[arg(long)]
+  pub lang: Option<String>,
+  /// Only this MIME type.
+  #[arg(long = "type")]
+  pub media_type: Option<String>,
+  /// Search catalogs listed by directories instead of files.
+  #[arg(long)]
+  pub catalogs: bool,
+  /// Most results.
+  #[arg(long, default_value_t = 20)]
+  pub limit: usize,
+}
+
+/// The arguments of `publish`.
+#[derive(Args)]
+pub struct PublishArgs {
+  /// The file.
+  pub file: PathBuf,
+  /// The catalog, as 64 hexadecimal digits.
+  #[arg(long)]
+  pub catalog: CatalogId,
+  /// License: an SPDX expression, `public-domain`, `LicenseRef-own-work` or `unknown`.
+  #[arg(long)]
+  pub license: String,
+  /// Why the work is in the public domain; required with `public-domain`.
+  #[arg(long)]
+  pub basis: Option<String>,
+  /// Country codes where the public-domain claim holds; `*` for everywhere.
+  #[arg(long = "jurisdiction")]
+  pub jurisdictions: Vec<String>,
+  /// Credit text the license requires.
+  #[arg(long)]
+  pub attribution: Option<String>,
+  /// Title; the file name when not given.
+  #[arg(long)]
+  pub title: Option<String>,
+  /// Path in the catalog; the file name when not given.
+  #[arg(long)]
+  pub path: Option<String>,
+  /// MIME type; guessed from the file name when not given.
+  #[arg(long = "type")]
+  pub media_type: Option<String>,
+  /// An external source of the same file, as scheme=identifier, such as
+  /// http=https://example.org/book.epub; repeat for several.
+  #[arg(long = "source")]
+  pub sources: Vec<String>,
+}

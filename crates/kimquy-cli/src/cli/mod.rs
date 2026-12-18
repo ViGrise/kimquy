@@ -1,0 +1,84 @@
+//! Command dispatch and the helpers the commands share.
+
+mod args;
+mod catalog;
+mod config;
+mod get;
+mod import;
+mod publish;
+mod run;
+mod search;
+
+use std::path::{Path, PathBuf};
+
+use kimquy_node::{Commands, ControlClient, NodeConfig, Reply, Request};
+
+pub use args::Cli;
+use args::Command;
+
+/// Runs the command the arguments name.
+pub fn run(cli: Cli) -> Result<(), String> {
+  let store = cli
+    .store
+    .unwrap_or_else(|| home_path("KIMQUY_STORE", "store"));
+  let config_path = cli
+    .config
+    .unwrap_or_else(|| home_path("KIMQUY_CONFIG", "kimquy.toml"));
+  match cli.command {
+    Command::Run { interval } => run::run(&store, &config_path, interval),
+    Command::Search(args) => search::search(&store, args),
+    Command::Config { command } => config::config(&config_path, command),
+    Command::Catalog { command } => catalog::catalog(&store, &config_path, command),
+    Command::Publish(args) => publish::publish(&store, &config_path, args),
+    Command::Unpublish {
+      content_id,
+      catalog,
+      reason,
+      note,
+    } => publish::unpublish(&store, &config_path, content_id, catalog, reason, note),
+    Command::Get { content_id, out } => get::get(&store, &config_path, content_id, out),
+    Command::Import { folder } => import::import(&store, &config_path, folder),
+  }
+}
+
+fn home_path(variable: &str, default: &str) -> PathBuf {
+  if let Some(path) = std::env::var_os(variable) {
+    return PathBuf::from(path);
+  }
+  let home = std::env::var_os("HOME")
+    .or_else(|| std::env::var_os("USERPROFILE"))
+    .unwrap_or_default();
+  PathBuf::from(home).join("Kimquy").join(default)
+}
+
+fn load_config(path: &Path) -> Result<NodeConfig, String> {
+  match std::fs::read_to_string(path) {
+    Ok(text) => NodeConfig::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(NodeConfig::default()),
+    Err(e) => Err(format!("{}: {e}", path.display())),
+  }
+}
+
+/// Applies a change through the node running on the store folder, or
+/// directly to the store when no node runs there.
+fn change(folder: &Path, config: &Path, request: Request) -> Result<Reply, String> {
+  match ControlClient::connect(folder).map_err(error)? {
+    Some(node) => node.send(&request).map_err(error),
+    None => Commands::open(folder, load_config(config)?)
+      .and_then(|commands| commands.apply(request))
+      .map_err(error),
+  }
+}
+
+/// The node reads and writes request paths from its own working folder.
+fn absolute(path: &Path) -> Result<PathBuf, String> {
+  std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn error(e: kimquy_node::NodeError) -> String {
+  e.to_string()
+}
+
+fn hex(bytes: &[u8]) -> String {
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
