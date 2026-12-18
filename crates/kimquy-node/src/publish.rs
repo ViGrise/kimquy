@@ -78,6 +78,12 @@ pub enum Request {
     /// A path that does not exist yet.
     out: PathBuf,
   },
+  /// Reports a catalog's holders and durability; see [`crate::Node::status`].
+  /// Only a running node answers it.
+  Status {
+    /// The catalog.
+    catalog: CatalogId,
+  },
   /// Takes files from a folder; see [`crate::Importer::import`].
   Import {
     /// The folder.
@@ -86,7 +92,7 @@ pub enum Request {
 }
 
 /// What a [`Request`] made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
   /// The created catalog.
   Catalog(CatalogId),
@@ -98,6 +104,8 @@ pub enum Reply {
   Imported(crate::Imported),
   /// Where a read file's shards came from.
   Read(crate::ReadReport),
+  /// A catalog's holders and durability.
+  Status(crate::CatalogStatus),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at

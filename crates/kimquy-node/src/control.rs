@@ -22,8 +22,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
+use crate::locate::Location;
 use crate::publish::write_secret;
-use crate::{FileInfo, Imported, Node, NodeError, ReadReport, Reply, Request};
+use crate::{
+  CatalogStatus, FileInfo, FileStatus, HolderStanding, HolderStatus, Imported, Node, NodeError,
+  ReadReport, Reply, Request,
+};
 
 /// File in the store folder that names a running node's control port and
 /// cookie.
@@ -106,6 +110,7 @@ fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8
       .bytes("content", &content.0)
       .text("out", path_text(out)?),
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
+    Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
     Request::Unpublish {
       catalog,
       content,
@@ -185,6 +190,9 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
       content: ContentId(fields.hash("content").map_err(cbor)?),
       out: absolute(fields.text("out").map_err(cbor)?)?,
     },
+    "status" => Request::Status {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
     "import" => Request::Import {
       folder: absolute(fields.text("folder").map_err(cbor)?)?,
     },
@@ -215,6 +223,7 @@ fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, NodeError> {
         .uint("mismatched", imported.mismatched)
         .build(),
     ),
+    Ok(Reply::Status(status)) => MapBuilder::new().value("status", encode_status(status)),
     Err(message) => MapBuilder::new().text("error", message),
   };
   canonical_bytes(map.build()).map_err(|e| invalid(e.0))
@@ -243,6 +252,9 @@ fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
       from_sources: counts.uint("from_sources").map_err(cbor)?,
     }));
   }
+  if let Some(status) = fields.take_opt("status") {
+    return Ok(Reply::Status(decode_status(status)?));
+  }
   if let Some(imported) = fields.take_opt("imported") {
     let mut counts = Fields::new(imported).map_err(cbor)?;
     return Ok(Reply::Imported(Imported {
@@ -252,6 +264,106 @@ fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
     }));
   }
   Err(invalid("the node sent a reply this command does not know"))
+}
+
+fn text_opt(value: &Option<String>) -> Option<Value> {
+  value.clone().map(Value::Text)
+}
+
+fn standing_name(standing: HolderStanding) -> &'static str {
+  match standing {
+    HolderStanding::Proven => "proven",
+    HolderStanding::Unproven => "unproven",
+    HolderStanding::Lost => "lost",
+  }
+}
+
+fn encode_status(status: &CatalogStatus) -> Value {
+  let holders = status
+    .holders
+    .iter()
+    .map(|h| {
+      MapBuilder::new()
+        .bytes("public_key", &h.public_key)
+        .uint("capacity", h.capacity)
+        .opt("declared_country", text_opt(&h.declared.country))
+        .opt("declared_network", text_opt(&h.declared.network))
+        .opt("country", text_opt(&h.counted.country))
+        .opt("network", text_opt(&h.counted.network))
+        .text("standing", standing_name(h.standing))
+        .bool("answered", h.answered)
+        .build()
+    })
+    .collect();
+  let listed = status
+    .listed
+    .iter()
+    .map(|f| {
+      MapBuilder::new()
+        .bytes("content", &f.content.0)
+        .text("path", &f.path)
+        .uint("below_target", u64::from(f.below_target))
+        .uint("fewest_live", u64::from(f.fewest_live))
+        .uint("target", u64::from(f.target))
+        .uint("data", u64::from(f.data))
+        .build()
+    })
+    .collect();
+  MapBuilder::new()
+    .value("holders", Value::Array(holders))
+    .uint("files", status.files)
+    .uint("unknown", status.unknown)
+    .uint("below_target", status.below_target)
+    .value("listed", Value::Array(listed))
+    .build()
+}
+
+fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let small = |n: u64| u32::try_from(n).map_err(|_| invalid("a count in the status is too large"));
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let mut holders = Vec::new();
+  for holder in fields.array("holders").map_err(cbor)? {
+    let mut h = Fields::new(holder).map_err(cbor)?;
+    holders.push(HolderStatus {
+      public_key: h.hash("public_key").map_err(cbor)?,
+      capacity: h.uint("capacity").map_err(cbor)?,
+      declared: Location {
+        country: h.text_opt("declared_country").map_err(cbor)?,
+        network: h.text_opt("declared_network").map_err(cbor)?,
+      },
+      counted: Location {
+        country: h.text_opt("country").map_err(cbor)?,
+        network: h.text_opt("network").map_err(cbor)?,
+      },
+      standing: match h.text("standing").map_err(cbor)?.as_str() {
+        "proven" => HolderStanding::Proven,
+        "unproven" => HolderStanding::Unproven,
+        "lost" => HolderStanding::Lost,
+        other => return Err(invalid(format!("unknown standing {other}"))),
+      },
+      answered: h.bool_opt("answered").map_err(cbor)? == Some(true),
+    });
+  }
+  let mut listed = Vec::new();
+  for file in fields.array("listed").map_err(cbor)? {
+    let mut f = Fields::new(file).map_err(cbor)?;
+    listed.push(FileStatus {
+      content: ContentId(f.hash("content").map_err(cbor)?),
+      path: f.text("path").map_err(cbor)?,
+      below_target: small(f.uint("below_target").map_err(cbor)?)?,
+      fewest_live: small(f.uint("fewest_live").map_err(cbor)?)?,
+      target: small(f.uint("target").map_err(cbor)?)?,
+      data: small(f.uint("data").map_err(cbor)?)?,
+    });
+  }
+  Ok(CatalogStatus {
+    holders,
+    files: fields.uint("files").map_err(cbor)?,
+    unknown: fields.uint("unknown").map_err(cbor)?,
+    below_target: fields.uint("below_target").map_err(cbor)?,
+    listed,
+  })
 }
 
 fn frame_length(bytes: [u8; 4]) -> io::Result<usize> {
@@ -349,6 +461,11 @@ async fn answer(
       .read(content, &out)
       .await
       .map(Reply::Read)
+      .map_err(|e| e.to_string()),
+    Ok(Request::Status { catalog }) => node
+      .status(catalog)
+      .await
+      .map(Reply::Status)
       .map_err(|e| e.to_string()),
     Ok(request) => match tokio::task::spawn_blocking({
       let commands = node.commands();

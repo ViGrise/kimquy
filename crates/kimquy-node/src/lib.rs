@@ -20,7 +20,10 @@ pub use commands::Commands;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
 pub use import::{Imported, Importer};
-pub use node::{Audits, Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep};
+pub use node::{
+  Audits, CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED, Node, ReadReport,
+  Replication, SEARCH_FOLDER, Upkeep,
+};
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};

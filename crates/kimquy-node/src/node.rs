@@ -25,9 +25,11 @@ mod locations;
 mod pace;
 mod read;
 mod replicate;
+mod status;
 
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
+pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
 
 use crate::control::ControlServer;
 use crate::locate::{IpData, Location};

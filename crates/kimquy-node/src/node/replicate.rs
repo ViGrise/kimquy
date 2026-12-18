@@ -80,7 +80,18 @@ pub(super) struct Holders {
 }
 
 impl Holders {
-  fn place(&self, content: &ContentId, group: usize, shards: usize) -> Vec<Option<usize>> {
+  /// The placement entry of holder `index`: its capacity and the country
+  /// and network it counts under.
+  pub(super) fn entry(&self, index: usize) -> Option<&Holder> {
+    self.placement.get(index)
+  }
+
+  pub(super) fn place(
+    &self,
+    content: &ContentId,
+    group: usize,
+    shards: usize,
+  ) -> Vec<Option<usize>> {
     place_group(
       &self.placement,
       &content.0,
@@ -90,7 +101,7 @@ impl Holders {
     )
   }
 
-  fn threshold(&self, layout: &LayoutRecord) -> usize {
+  pub(super) fn threshold(&self, layout: &LayoutRecord) -> usize {
     let params = layout.params();
     self.threshold.map_or_else(
       || default_threshold(params.data(), params.total()),
@@ -134,6 +145,11 @@ impl<'a> Peers<'a> {
       self.open.insert(key, peer);
     }
     self.open.get(&key).and_then(Option::as_ref)
+  }
+
+  /// Whether the holder `key` was reached this round, once it was tried.
+  pub(super) fn reached(&self, key: &[u8; 32]) -> Option<bool> {
+    self.open.get(key).map(Option::is_some)
   }
 
   /// The shards of `content` the holder `key` says it holds, or `None` when

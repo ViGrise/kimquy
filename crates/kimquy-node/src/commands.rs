@@ -72,6 +72,9 @@ impl Commands {
       Request::Read { .. } => Err(NodeError::Unavailable(
         "reading a file needs the network, which only a running node has".into(),
       )),
+      Request::Status { .. } => Err(NodeError::Unavailable(
+        "a catalog's status needs the network, which only a running node has".into(),
+      )),
     }
   }
 }

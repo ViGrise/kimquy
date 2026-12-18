@@ -60,7 +60,7 @@ kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attributio
 kimquy run
 ```
 
-`kimquy get <content-id> --out <file>` reads a file from the network and checks it. `kimquy import <folder>` takes the listed files from a folder or drive without the network. `kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change catalogs reach a running node through its control channel, or open the store themselves when no node runs.
+`kimquy get <content-id> --out <file>` reads a file from the network and checks it. `kimquy import <folder>` takes the listed files from a folder or drive without the network. `kimquy catalog status <catalog>` shows the catalog's holders, where each is counted, and the files below their durability target. `kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change catalogs reach a running node through its control channel, or open the store themselves when no node runs.
 
 ## Configuration
 

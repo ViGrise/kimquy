@@ -11,8 +11,10 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
+use kimquy_node::locate::Location;
 use kimquy_node::{
-  Catalogs, Commands, ControlClient, FileInfo, Node, NodeConfig, Origin, Reply, Request, Scope,
+  CatalogStatus, Catalogs, Commands, ControlClient, FileInfo, HolderStanding, Node, NodeConfig,
+  Origin, Reply, Request, Scope,
 };
 use kimquy_search::{HitKind, Search, SearchIndex};
 
@@ -174,6 +176,60 @@ enum CatalogCommand {
     /// The catalog.
     catalog: CatalogId,
   },
+  /// Shows a catalog's holders, where each is counted, and the files whose
+  /// groups are below their durability target. Asks every holder about
+  /// every file.
+  Status {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+}
+
+fn print_status(status: &CatalogStatus) {
+  let place = |l: &Location| {
+    format!(
+      "{} {}",
+      l.country.as_deref().unwrap_or("-"),
+      l.network.as_deref().unwrap_or("-")
+    )
+  };
+  println!("holders: {}", status.holders.len());
+  for h in &status.holders {
+    let standing = match h.standing {
+      HolderStanding::Proven => "proven",
+      HolderStanding::Unproven => "not audited yet",
+      HolderStanding::Lost => "lost",
+    };
+    println!(
+      "  {}  {} bytes  counted {}  declared {}  {standing}{}",
+      hex(&h.public_key),
+      h.capacity,
+      place(&h.counted),
+      place(&h.declared),
+      if h.answered { "" } else { "  no answer" }
+    );
+  }
+  println!(
+    "files: {}, below target: {}, layout unknown: {}",
+    status.files, status.below_target, status.unknown
+  );
+  for f in &status.listed {
+    let needs = if f.fewest_live < f.data {
+      "  needs a source"
+    } else {
+      ""
+    };
+    println!(
+      "  {}  {}  {} groups below target, fewest live {} of {}{needs}",
+      f.content, f.path, f.below_target, f.fewest_live, f.target
+    );
+  }
+  let unlisted = status
+    .below_target
+    .saturating_sub(status.listed.len() as u64);
+  if unlisted > 0 {
+    println!("  and {unlisted} more");
+  }
 }
 
 fn main() -> ExitCode {
@@ -366,6 +422,27 @@ fn run(cli: Cli) -> Result<(), String> {
               ),
             }
           }
+          Ok(())
+        }
+        CatalogCommand::Status { catalog } => {
+          let status = match ControlClient::connect(&store).map_err(error)? {
+            Some(node) => match node.send(&Request::Status { catalog }).map_err(error)? {
+              Reply::Status(status) => status,
+              _ => return Err("the node sent no status".into()),
+            },
+            None => {
+              let config = load_config(&config_path)?;
+              let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+              runtime.block_on(async {
+                let node = Node::start(&store, config).await.map_err(error)?;
+                node.upkeep().await.map_err(error)?;
+                let status = node.status(catalog).await;
+                node.shutdown().await.map_err(error)?;
+                status.map_err(error)
+              })?
+            }
+          };
+          print_status(&status);
           Ok(())
         }
         CatalogCommand::Files { catalog } => {

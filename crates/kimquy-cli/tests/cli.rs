@@ -198,7 +198,7 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
         .output()?,
     )
   };
-  let result = (|| -> Result<(String, String), Box<dyn Error>> {
+  let result = (|| -> Result<(String, String, String), Box<dyn Error>> {
     let catalog = in_home(&[
       "catalog",
       "create",
@@ -218,12 +218,17 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
       "--license",
       "CC0-1.0",
     ])?;
-    Ok((catalog, content))
+    let status = in_home(&["catalog", "status", catalog.trim()])?;
+    Ok((catalog, content, status))
   })();
   // A node killed outright leaves its control file behind.
   node.kill()?;
   node.wait()?;
-  let (catalog, content) = result?;
+  let (catalog, content, status) = result?;
+  assert!(
+    status.starts_with("holders: 1\n") && status.contains("files: 1, below target:"),
+    "{status}"
+  );
   assert!(home.path().join("recovery.key").exists());
   assert!(control.exists());
 
