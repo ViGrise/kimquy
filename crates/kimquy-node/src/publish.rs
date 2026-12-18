@@ -35,7 +35,8 @@ pub struct FileInfo {
   pub sources: Vec<SourceRef>,
 }
 
-/// A change to the catalogs a node publishes.
+/// A change a command asks of a node: to the catalogs it publishes, or to
+/// what its store holds.
 #[derive(Debug, Clone)]
 pub enum Request {
   /// Creates a catalog; see [`Publisher::create_catalog`].
@@ -69,6 +70,11 @@ pub enum Request {
     /// Free text about the removal.
     note: Option<String>,
   },
+  /// Takes files from a folder; see [`crate::Importer::import`].
+  Import {
+    /// The folder.
+    folder: PathBuf,
+  },
 }
 
 /// What a [`Request`] made.
@@ -80,6 +86,8 @@ pub enum Reply {
   Content(ContentId),
   /// The file was removed.
   Removed,
+  /// What an import took.
+  Imported(crate::Imported),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at
@@ -100,46 +108,6 @@ impl Publisher {
       store,
       catalogs,
       changing: Arc::new(Mutex::new(())),
-    }
-  }
-
-  /// Opens the store and catalogs of `folder`. Only one process may hold a
-  /// store, so this fails while a node runs on it.
-  pub fn open(folder: &Path) -> Result<Self, NodeError> {
-    let catalogs = Catalogs::open(folder)?;
-    let store = Store::open(folder).map_err(|e| {
-      NodeError::Unavailable(format!(
-        "cannot open the store in {} ({e})",
-        folder.display()
-      ))
-    })?;
-    Ok(Self::new(folder, Arc::new(store), catalogs))
-  }
-
-  /// Applies `request`.
-  pub fn apply(&self, request: Request) -> Result<Reply, NodeError> {
-    match request {
-      Request::CreateCatalog {
-        name,
-        contact,
-        defaults,
-        recovery_out,
-      } => self
-        .create_catalog(&name, &contact, defaults, &recovery_out)
-        .map(Reply::Catalog),
-      Request::Publish {
-        catalog,
-        file,
-        info,
-      } => self.publish_file(catalog, &file, info).map(Reply::Content),
-      Request::Unpublish {
-        catalog,
-        content,
-        reason,
-        note,
-      } => self
-        .unpublish_file(catalog, content, reason, note)
-        .map(|()| Reply::Removed),
     }
   }
 
@@ -271,7 +239,7 @@ fn create_catalog(
 
 /// The encoding a catalog's publisher parameters ask for; built-in defaults
 /// fill what they leave unset.
-fn encode_options(params: &PublisherParams) -> EncodeOptions {
+pub(crate) fn encode_options(params: &PublisherParams) -> EncodeOptions {
   let defaults = EncodeOptions::default();
   let compression = defaults.compression;
   EncodeOptions {
@@ -293,7 +261,7 @@ fn encode_options(params: &PublisherParams) -> EncodeOptions {
 
 /// Keeps nothing: encoding a published file only computes its layout, since
 /// the node serves shards from the whole file.
-struct LayoutOnly;
+pub(crate) struct LayoutOnly;
 
 impl ShardSink for LayoutOnly {
   fn put(&mut self, _: ShardId, _: &[u8]) -> io::Result<()> {

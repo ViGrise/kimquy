@@ -12,7 +12,7 @@ use kimquy_catalog::{
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
 use kimquy_node::{
-  Catalogs, ControlClient, FileInfo, Node, NodeConfig, Origin, Publisher, Reply, Request, Scope,
+  Catalogs, Commands, ControlClient, FileInfo, Node, NodeConfig, Origin, Reply, Request, Scope,
 };
 use kimquy_search::{HitKind, Search, SearchIndex};
 
@@ -105,6 +105,12 @@ enum Command {
     #[arg(long = "source")]
     sources: Vec<String>,
   },
+  /// Takes the files under a folder or drive that a catalog this node holds
+  /// lists, without the network.
+  Import {
+    /// The folder.
+    folder: PathBuf,
+  },
   /// Removes a file from a catalog this node publishes, with a signed tombstone.
   Unpublish {
     /// The file's ContentID, as 64 hexadecimal digits.
@@ -192,12 +198,12 @@ fn load_config(path: &Path) -> Result<NodeConfig, String> {
 
 /// Applies a change through the node running on the store folder, or
 /// directly to the store when no node runs there.
-fn change(folder: &Path, request: Request) -> Result<Reply, String> {
+fn change(folder: &Path, config: &Path, request: Request) -> Result<Reply, String> {
   let error = |e: kimquy_node::NodeError| e.to_string();
   match ControlClient::connect(folder).map_err(error)? {
     Some(node) => node.send(&request).map_err(error),
-    None => Publisher::open(folder)
-      .and_then(|publisher| publisher.apply(request))
+    None => Commands::open(folder, load_config(config)?)
+      .and_then(|commands| commands.apply(request))
       .map_err(error),
   }
 }
@@ -306,7 +312,7 @@ fn run(cli: Cli) -> Result<(), String> {
             },
             recovery_out: absolute(&recovery_key_out)?,
           };
-          let Reply::Catalog(id) = change(&store, request)? else {
+          let Reply::Catalog(id) = change(&store, &config_path, request)? else {
             return Err("the node sent no catalog".into());
           };
           println!("{id}");
@@ -416,7 +422,7 @@ fn run(cli: Cli) -> Result<(), String> {
         file: absolute(&file)?,
         info,
       };
-      let Reply::Content(id) = change(&store, request)? else {
+      let Reply::Content(id) = change(&store, &config_path, request)? else {
         return Err("the node sent no ContentID".into());
       };
       println!("{id}");
@@ -432,6 +438,7 @@ fn run(cli: Cli) -> Result<(), String> {
       let reason = RemovalReason::from_name(&reason).map_err(|e| e.to_string())?;
       change(
         &store,
+        &config_path,
         Request::Unpublish {
           catalog,
           content,
@@ -440,6 +447,19 @@ fn run(cli: Cli) -> Result<(), String> {
         },
       )
       .map(|_| ())
+    }
+    Command::Import { folder } => {
+      let request = Request::Import {
+        folder: absolute(&folder)?,
+      };
+      let Reply::Imported(imported) = change(&store, &config_path, request)? else {
+        return Err("the node sent no import report".into());
+      };
+      println!(
+        "imported {} of {} files hashed; {} left out because their layout differs",
+        imported.imported, imported.hashed, imported.mismatched
+      );
+      Ok(())
     }
   }
 }

@@ -5,16 +5,20 @@
 //! `docs/design.md`, sections 2 and 9.
 
 mod catalogs;
+mod commands;
 mod config;
 mod control;
+mod import;
 mod node;
 mod provider;
 mod publish;
 mod sync;
 
 pub use catalogs::Catalogs;
+pub use commands::Commands;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
+pub use import::{Imported, Importer};
 pub use node::{Audits, Node, Replication, SEARCH_FOLDER, Upkeep};
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, Publisher, Reply, Request};

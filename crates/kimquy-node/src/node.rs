@@ -26,7 +26,8 @@ pub use replicate::{Audits, Replication};
 
 use crate::control::ControlServer;
 use crate::{
-  Catalogs, NodeConfig, NodeError, NodeProvider, Publisher, lock, publish_catalog, sync_catalog,
+  Catalogs, Commands, Importer, NodeConfig, NodeError, NodeProvider, Publisher, lock,
+  publish_catalog, sync_catalog,
 };
 
 const KEY_FILE: &str = "node.key";
@@ -288,7 +289,16 @@ impl Node {
   ) -> Result<(), NodeError> {
     let control = ControlServer::open(&self.folder).await?;
     let changed = Arc::new(Notify::new());
-    let control = tokio::spawn(control.serve(self.publisher.clone(), Arc::clone(&changed)));
+    let commands = Commands::new(
+      self.publisher.clone(),
+      Importer::new(
+        &self.folder,
+        Arc::clone(&self.store),
+        self.catalogs.clone(),
+        self.config.clone(),
+      ),
+    );
+    let control = tokio::spawn(control.serve(commands, Arc::clone(&changed)));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
     let ran = loop {

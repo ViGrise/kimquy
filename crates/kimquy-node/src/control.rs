@@ -23,7 +23,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use crate::publish::write_secret;
-use crate::{FileInfo, NodeError, Publisher, Reply, Request};
+use crate::{Commands, FileInfo, Imported, NodeError, Reply, Request};
 
 /// File in the store folder that names a running node's control port and
 /// cookie.
@@ -101,6 +101,7 @@ fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8
         ),
       )
       .value("license", info.license.encode(info.attribution.as_deref())?),
+    Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
     Request::Unpublish {
       catalog,
       content,
@@ -176,6 +177,9 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
       reason: RemovalReason::from_name(&fields.text("reason").map_err(cbor)?)?,
       note: fields.text_opt("note").map_err(cbor)?,
     },
+    "import" => Request::Import {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+    },
     other => return Err(invalid(format!("unknown control request {other}"))),
   };
   fields.finish().map_err(cbor)?;
@@ -187,6 +191,14 @@ fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, NodeError> {
     Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
+    Ok(Reply::Imported(imported)) => MapBuilder::new().value(
+      "imported",
+      MapBuilder::new()
+        .uint("hashed", imported.hashed)
+        .uint("imported", imported.imported)
+        .uint("mismatched", imported.mismatched)
+        .build(),
+    ),
     Err(message) => MapBuilder::new().text("error", message),
   };
   canonical_bytes(map.build()).map_err(|e| invalid(e.0))
@@ -206,6 +218,14 @@ fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if fields.bool_opt("removed").map_err(cbor)? == Some(true) {
     return Ok(Reply::Removed);
+  }
+  if let Some(imported) = fields.take_opt("imported") {
+    let mut counts = Fields::new(imported).map_err(cbor)?;
+    return Ok(Reply::Imported(Imported {
+      hashed: counts.uint("hashed").map_err(cbor)?,
+      imported: counts.uint("imported").map_err(cbor)?,
+      mismatched: counts.uint("mismatched").map_err(cbor)?,
+    }));
   }
   Err(invalid("the node sent a reply this command does not know"))
 }
@@ -261,13 +281,13 @@ impl ControlServer {
 
   /// Answers requests until the returned future is dropped. Each change
   /// applied wakes `changed`.
-  pub(crate) async fn serve(self, publisher: Publisher, changed: Arc<Notify>) {
+  pub(crate) async fn serve(self, commands: Commands, changed: Arc<Notify>) {
     let mut connections = JoinSet::new();
     loop {
       tokio::select! {
         accepted = self.listener.accept() => {
           if let Ok((stream, _)) = accepted {
-            connections.spawn(answer(stream, self.cookie, publisher.clone(), Arc::clone(&changed)));
+            connections.spawn(answer(stream, self.cookie, commands.clone(), Arc::clone(&changed)));
           }
         }
         Some(_) = connections.join_next() => {}
@@ -285,7 +305,7 @@ impl Drop for ControlServer {
 async fn answer(
   mut stream: tokio::net::TcpStream,
   cookie: blake3::Hash,
-  publisher: Publisher,
+  commands: Commands,
   changed: Arc<Notify>,
 ) {
   let read = async {
@@ -299,7 +319,7 @@ async fn answer(
     return;
   };
   let reply = match decode_request(&bytes, &cookie) {
-    Ok(request) => match tokio::task::spawn_blocking(move || publisher.apply(request)).await {
+    Ok(request) => match tokio::task::spawn_blocking(move || commands.apply(request)).await {
       Ok(Ok(reply)) => {
         changed.notify_one();
         Ok(reply)
