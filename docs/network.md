@@ -1,0 +1,123 @@
+# Network
+
+A node is a key pair. A new node joins through several independent paths, none mandatory. This page covers identity, node roles, discovery, the fetch protocol, bootstrap, the wire layer and the defenses against Sybil and poisoning attacks. The formats and protocols are in the [specification](spec.md#4-network).
+
+## Identity
+
+- Node: an Ed25519 key pair, which is also its Iroh endpoint key. `NodeID = BLAKE3(pubkey)`.
+- Catalog: an owner key, one signer key per publishing machine and an offline recovery key, all unlinkable to node keys, and a CatalogID that survives key changes ([keys and identity](catalogs.md#keys-and-identity)).
+- No accounts, registration or CA.
+
+## Node roles
+
+| Role | Address published | Purpose |
+| --- | --- | --- |
+| Storage node | In the DHT | Holds shards of subscribed catalogs; usually run by libraries, universities, volunteers. Public by default, or relay-fronted |
+| Public relay | In the seed list and by peer exchange | An `iroh-relay` server. Forwards end-to-end encrypted traffic for nodes that cannot or choose not to connect directly. Sees the IP addresses of both ends and traffic volume, never the content |
+| Bridge | Only by invitation | A relay reachable only through a [pluggable transport](#pluggable-transports), for readers on blocked networks, like Tor bridges. Holds no data |
+
+## Relay-fronted storage nodes
+
+A storage node is public by default: its address record carries its NodeID and direct addresses. An operator can set `network.address = "relay-only"` ([configuration](configuration.md#network)) to run the node relay-fronted, to keep a home address private, or to stop censors from listing storage node addresses from the DHT for IP blocking.
+
+- The address record carries the NodeID and the URL of the node's home relay, never a direct address. An Iroh endpoint has one home relay at a time; the operator configures fallback relays for when it is unreachable.
+- The node makes only outbound connections to its relay and never sets up a direct path: its Iroh endpoint has IP transports cleared (`clear_ip_transports`) and port mapping disabled, because any direct path or hole-punching attempt shows its address to the peer.
+- Every network operation goes through the relay: shard transfers, audits and all DHT messages. A DHT node sees the address of whoever sends it a request, so a relay-fronted node never talks to a DHT directly, and never announces content on external DHTs such as BitTorrent Mainline, whose provider records carry `IP:port`.
+- [External sources](sources.md) that show the node's address are off: a BitTorrent swarm shows every peer, and an HTTP server sees its client. The node refuses a configuration that turns such a source, or BitTorrent seeding, on in this mode, unless the source's traffic goes through the configured pluggable transport.
+- Relay operators may limit bandwidth per node.
+- The node keeps every other obligation: it replicates only subscribed catalogs, honors tombstones and its blocklist, and answers audits.
+- The relay sees the node's IP address. Operators choose relays they trust, preferably in another jurisdiction. A relay is a single hop, so this gives no anonymity against the relay or against an observer who sees both sides.
+
+Relay-fronted mode is recommended to operators only after a test network shows that peers, relays other than the home relay, and DHT nodes receive no packet from the node's own address. A local test (`crates/kimquy-net/tests/fetch.rs`) already checks that a relay-only node binds no UDP socket, announces no IP address, and is reached by peers only through the relay, while a public node in the same setup gets a direct path.
+
+## Discovery
+
+- Kademlia DHT whose messages travel over Iroh connections, on the protocol `kimquy/dht/1`. Iroh provides connections, relays and address lookup, but no content DHT. Buckets hold K = 20 contacts. A lookup follows 3 disjoint paths, as in S/Kademlia: each path keeps its own shortlist and asks one node at a time, sending its next request as soon as the last one ends, no node is asked by two paths, and the lookup ends when the 20 closest nodes of every path have answered. A request that gets no answer within 5 seconds, enough for one relay hop, fails, and the node that did not answer is left out of lookups for 10 minutes unless it sends a request first, so stopped nodes that others still list cost one timeout each. Nodes that answer only with each other's contacts can capture only the paths that reach them. Every request and answer carries the sender's signed address record, and a node adds a record to its table only when it belongs to the peer on the other end of the connection. A full bucket keeps its old contacts, which have proved to stay online, and keeps newcomers as replacements for contacts that stop answering.
+- Three kinds of value: address records and holder records, each signed by the node key, and catalog heads:
+  - **Address record:** `NodeID → home relay URL`, plus direct addresses for public nodes. Iroh resolves node keys through Kimquy's DHT instead of its default DNS address lookup, so a node connects to a peer by its public key alone, and a node publishes its record again whenever its addresses change.
+  - **Holder record:** `CatalogID → NodeID`, with the capacity the node gives that catalog and its declared country and network. One record per node per catalog; a node keeps at most 256 holders per catalog, the newest. Which shards a holder keeps follows from [placement](replication.md#placement), so there is no record per file or per shard. Holder records never carry an IP address, so relay-fronted nodes can be holders.
+  - **Catalog head:** `CatalogID → ` the genesis, handoff headers, resets, latest header and latest branch roots ([catalog head](catalogs.md#catalog-head)), at most 1 MiB. The network layer cannot judge a head, so a node checks and merges it through the catalog layer and refuses what does not verify.
+- Records expire 24 hours after they were signed, and a record more than 10 minutes in the future is refused; nodes publish their records again before they expire. A node keeps at most 100,000 keys for others. Records are deterministic CBOR signed with domain prefixes, covered by `tests/vectors/dht-v1.json`.
+- Kimquy uses no n0.computer infrastructure: endpoints start from Iroh's minimal preset, which sets only the crypto provider (`ring`), with relays from Kimquy's own list and address lookup through its own DHT. Iroh's defaults rely on relays and a DNS server run by n0.computer, which would be a single point of failure.
+- Sybil resistance following S/Kademlia: `NodeID = BLAKE3(public key)`, and every record carries a proof-of-work nonce for the key: `BLAKE3-derive-key("kimquy-dht-node-pow-v1", public key ‖ nonce)` must start with 20 zero bits, about a million hashes per identity.
+- Per-bucket limits per IP range (/24 IPv4, /48 IPv6) against eclipse attacks, two contacts by default (`network.dht_per_range`). A relay-fronted node counts against its relay, so one relay cannot fill a bucket with the nodes behind it.
+
+## Fetch protocol
+
+Nodes move data with one Iroh protocol, `kimquy/fetch/1`. Each request opens its own QUIC stream and names one thing: an object by its BLAKE3 hash (catalog tree nodes, layout records), a shard by `(ContentID, group, index)`, what a node knows of a catalog's headers and branch roots by CatalogID, or which shards of a file it can serve by ContentID (`held`, answered with sorted `[group, index]` pairs). The answer is a status byte (found, not found, error) followed by the bytes.
+
+- The receiver checks everything: an object against its hash, a shard against its layout record, and catalog headers against the [owner chain](catalogs.md#key-rotation-and-recovery), so a peer cannot pass off wrong data.
+- What a node serves is decided above the network layer: only content of the catalogs it subscribes to that its blocklists and license rules allow. A failure while reading reaches the peer as a generic error, without local details such as paths.
+- Requests are deterministic CBOR, covered by `tests/vectors/fetch-v1.json`. A change to the wire format takes a new ALPN version.
+
+## Bootstrap without a server
+
+1. Built-in seed list of nodes and relays run by many independent operators, extended by `network.seeds`.
+2. Peer exchange: every DHT message carries the sender's address record, which names its home relay, so nodes learn relays and peers from each other as they talk.
+3. Invite strings: `kimquy1:` followed by the node's signed address record in unpadded base64url. The record carries the public key, proof of work, relay and direct addresses, so the receiver verifies it before use; transport parameters join it with [pluggable transports](#pluggable-transports). Similar to a WireGuard config or a Tor bridge line; shared by QR, message or file.
+4. Peer cache from previous runs: up to 200 address records, newest first, tried before the seeds.
+
+Any one working source is enough to join.
+
+While it runs, a node repeats an upkeep round: it refreshes its DHT neighborhood and address record, syncs each subscribed catalog, publishes the head and a holder record of each catalog it gives space to, drops expired DHT records and saves its peer cache. A catalog that fails to sync or publish is reported and retried in the next round without stopping the others.
+
+## Wire layer
+
+The Wire layer makes Kimquy traffic hard to identify and block. Iroh relay connections already run as HTTPS upgraded to WebSocket on TCP port 443, so on lightly filtered networks they look like ordinary web traffic. Where relays are blocked, Kimquy uses transports that already have reviewers and real users before it uses anything of its own.
+
+### Pluggable transports
+
+- The node runs existing pluggable transports as child processes over the standard pluggable transport protocol, as Arti does: obfs4 (`lyrebird`) and Snowflake. Their mature implementations are Go binaries; a Rust obfs4 crate exists but is still alpha.
+- The node starts the transport program the operator installs (`network.transport_command`) as a managed client of version 1 of the pluggable transport protocol and reads the SOCKS5 address it reports. Iroh's relay client takes only an HTTP CONNECT proxy, so `kimquy-wire` runs one on the loopback address: each CONNECT to a relay becomes a SOCKS5 connection through the transport to the bridge in front of that relay, with the bridge's arguments as the SOCKS username and password. The proxy opens tunnels only to relays a bridge leads to, and TLS to the relay stays end to end through the tunnel.
+- Bridges ([node roles](#node-roles)) are relays reachable only through a pluggable transport, and their addresses are shared only by invitation.
+
+[Running a node](production.md#pluggable-transports-and-bridges) describes how an operator sets up transports and bridges.
+
+### Custom Wire
+
+Built only if measurements show that the pluggable transports above are blocked where Kimquy readers live. It keeps WireGuard's cryptographic core and removes every structured plaintext field, so packets look random from the first byte, or look like a real, common protocol. It needs an independent cryptographic audit before it is recommended to users.
+
+#### Cryptographic core (no custom crypto)
+
+- Each node adds an X25519 static key for Noise.
+- Handshake: Noise `IK` (the initiator already knows the responder's static key), via the `snow` crate.
+- Primitives: X25519, ChaCha20-Poly1305, BLAKE2s, HKDF, as in WireGuard.
+- Replay protection with a TAI64N timestamp in the initiation, as in WireGuard.
+- Stateless cookie DoS protection (MAC1/MAC2), as in WireGuard.
+- Roaming: sessions are bound to keys, not IP addresses.
+
+#### Removing WireGuard's fingerprints
+
+| WireGuard trait | Kimquy Wire |
+| --- | --- |
+| Cleartext type byte plus three zero bytes | No cleartext header. Type and session index protected QUIC-style with a mask derived from the session key and a ciphertext sample |
+| Ephemeral X25519 key sent in the clear | Encoded with Elligator2 so it is indistinguishable from random (regenerate when not representable, about half the time) |
+| Fixed 148 / 92 byte handshakes | Random padding from a per-node distribution |
+| Data packet sizes leak content | Bucketed padding; records may be merged or split |
+| Session starts directly with a handshake | Optional junk packets before the handshake (like AmneziaWG's Jc) |
+| Answers any structurally valid packet | Answers only when MAC1 is valid, which requires the node's static key; probers without it see silence |
+
+#### Shells
+
+- **Raw UDP:** fast, low overhead, fully random-looking. Weakness: "fully encrypted traffic" filters may block it for looking too random. For lightly filtered networks.
+- **Mimic:** Wire runs inside a real QUIC/HTTP/3 or TLS 1.3 connection. REALITY-style: a probe without a valid key is forwarded to a real website. Higher overhead, blends with web traffic. The default shell on filtered networks.
+
+Both share the Noise core and the inner record format; only the outer shell differs, so new shells (WebRTC, WebSocket) can be added without changing the core.
+
+Remaining limit: timing and size analysis across a whole session can still reveal bulk transfers. Traffic shaping reduces this at a bandwidth cost.
+
+## Sybil and poisoning resistance
+
+Hashes and signatures already protect content, so fake nodes cannot alter data. What they can do is waste resources, hide honest nodes or publish junk catalogs.
+
+| Attack | Symptom | Defense |
+| --- | --- | --- |
+| Fake shards | Node returns wrong data | Verify each shard against the layout record and each file against its ContentID; disconnect and downgrade the node |
+| Fake storage | Node accepts shards but does not keep them | Sampled chunk audits against the layout record ([audits](replication.md#audits)); holders that fail lose standing and their shards stop counting toward durability targets |
+| DHT Sybil | Thousands of fake nodes take over a DHT region | Proof-of-work NodeIDs, per-IP-range limits, disjoint-path lookups |
+| Eclipse | New node only meets attacker nodes | Bootstrap from independent sources; keep some long-lived peers pinned |
+| Fake tombstones | A new catalog lists someone else's content and tombstones it | A tombstone affects only its own publisher's catalog; wider removal needs a blocklist feed the operator chose |
+| Junk catalogs | New publisher floods millions of meaningless records | Nodes replicate only catalogs they explicitly subscribe to; no catalog is trusted automatically |
+| Publisher impersonation | Forged catalog using a library's name | Identity is a CatalogID, not a name. Organizations publish their CatalogIDs on their official website or in DNS TXT |
+
+Local reputation: each node scores peers from its own observations (audits passed, valid blocks, uptime). There is no global score, because a global score is what a Sybil attacker wants to manipulate.

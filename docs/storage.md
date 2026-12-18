@@ -1,0 +1,55 @@
+# Storage
+
+Files are compressed when that helps, erasure-coded and addressed by hash, so any node can serve them and readers verify every byte. The byte-level formats are in the [specification](spec.md#2-content).
+
+## ContentID
+
+The BLAKE3 hash of the original file. This is the same hash iroh-blobs uses. BLAKE3 is itself a Merkle tree, so `bao` proofs can show any range of a hashed object against its root; [audits](replication.md#audits) use this inside shards.
+
+## Compression
+
+When the publisher's node adds a file, it compresses it with zstd in the seekable format (independent frames of 1 MiB of original data, then a seek table in a skippable frame) and keeps the result only if it saves at least the configured minimum, by default 10%; otherwise the file is stored as it is. The encoder is the reference C library libzstd through the `zstd` crate, at the level the publisher sets (`compression.level`, by default 19), and `zeekstd` writes the seekable format. Both use the same `zstd-safe` and `zstd-sys` crates, so one libzstd is linked; all are BSD-licensed. Standard zstd tools read the result. Text, HTML, CSV and uncompressed web archives shrink several times; PDF, images, video and `.warc.gz` files already are compressed and stay as they are. Seekable frames let a reader decompress only the frames that cover the range it reads.
+
+libzstd gives the same output for the same version and parameters, but not across versions, so the layout record names the encoder, its version and the level. Kimquy builds the bundled libzstd source of a pinned `zstd-sys` release, never a system copy, and test vectors fail if an upgrade changes the output; changing the encoder version is a format version change. The ContentID, the compression format, the group size, the coding parameters and the layout record encoding are on-disk and on-wire formats: they are versioned and covered by test vectors.
+
+## Groups and erasure coding
+
+The stored stream (compressed or original) is cut into groups of up to one 1 MiB block per data shard, 10 MiB at the default. The last group of a file is usually shorter.
+
+Each group is Reed-Solomon coded into data and parity shards; the catalog sets the counts, by default 10 data + 30 parity. Shard size is the group length divided by the data shard count, rounded up to an even number of bytes, so a short group is never padded to 10 MiB. Any set of shards as large as the data shard count reconstructs the group. At the default the network stores 4x the stored stream, and each holder keeps at most one shard of a group, a tenth of it. Every file is coded this way, however small: whole copies would need 18 copies to match the default [durability target](replication.md#durability-target).
+
+## Layout record
+
+Per ContentID, the codec, the stored stream length, the coding parameters and the BLAKE3 hash of every shard of every group. `LayoutID = BLAKE3(layout record)`, and the catalog record signed by the publisher carries both ContentID and LayoutID. Every shard, parity shards included, is verified against the layout before it is used or stored, and audits check shards against it. A reader that has read a whole file also checks the decompressed bytes against the ContentID, which catches a layout that does not match its file.
+
+## Whole files on a node
+
+A node that holds a complete file (a pinned file, or a publisher's own file) uses no more disk for it than the file's own size. It keeps one copy of the stored stream, or for the publisher the original file in the publish folder, and no shard copies or hash tree beside it. Data shards are contiguous slices of the stored stream, so the node serves them from it and computes parity shards when asked, verifying both against the layout record. The publisher's node regenerates compressed groups from the original with the encoder named in the layout record; if its encoder produces other bytes, the node keeps the compressed stream, which is smaller than the original.
+
+## Store folder
+
+The store folder holds everything a node keeps, in plain files that standard tools back up and check. The `redb` index is a cache over these files: a node that loses it rebuilds it without the network.
+
+```text
+store/
+  layouts/<LayoutID>     layout records of the files the node holds
+  owners/<ContentID>     the owners (subscribed catalogs, by CatalogID, or pins) that keep a file
+  shards/ab/cd/<hash>    shards of full groups, named by their BLAKE3 hash
+  packs/<n>.pack         shards of short groups, appended as hash, length and bytes
+  files/<path>           whole files, under the path of their catalog record
+  catalogs/heads/<CatalogID>  the verified head of each catalog the node knows
+  catalogs/nodes/ab/<hash>  catalog tree nodes, named by their BLAKE3 hash and shared by catalogs
+  index.redb             index rebuilt from the folders above
+  node.key, node.pow     the node's secret key (readable by its owner only) and proof-of-work nonce
+  control                port and cookie of the running node's control channel (readable by its owner only)
+  keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only)
+  peers                  peer cache: address records of recent contacts
+  search/v<version>/     local search index, rebuilt from the catalogs
+```
+
+- **Shards:** identical shards are stored once. A shard file or pack entry is checked against its hash when read, and a shard that fails counts as missing, so self-healing replaces it. Packs keep short shards at their exact size; a pack whose deleted entries pass half its size is rewritten.
+- **Whole files** (`storage.pin = "full"`, [configuration](configuration.md#storage)) are the files themselves, under readable paths, like a BitTorrent download folder: any program opens them. A whole file replaces the shards of it the node held. The node serves shards from it: data shards are slices of the stored stream, parity shards are computed on request, and for a compressed file the stored stream is regenerated frame by frame with the encoder the layout names. The node notices a whole file that changed, by size and modification time, and then by its hash; the node stops serving a changed file and fetches the file again.
+- **Owners:** a file stays while any owner keeps it. When the last owner releases it, its shards, whole file, layout record and owner list are deleted.
+- **Recheck:** `kimquy store reindex` rebuilds the index from the folder, like a BitTorrent recheck: it reads the layout records and owner lists, hashes every shard file, pack entry and whole file, and indexes what matches. The node runs it when it starts without an index. What does not match a layout is ignored and left to self-healing.
+- **Catalog trees:** tree nodes of subscribed catalogs are stored once per hash. A node is written only after its whole subtree, so a stored node always means its subtree is there, and syncing a new version fetches only what is missing ([trees and sync](catalogs.md#trees-and-sync)).
+- **One layout per file:** the store keys shards by ContentID, group and index, so it holds one layout per ContentID; a different layout for a ContentID it already holds is refused.

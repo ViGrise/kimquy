@@ -1,0 +1,90 @@
+# Workspace architecture
+
+The workspace is split into crates that each own one layer or one part of a layer. Each layer talks only to its neighbors, so a layer can be swapped (for example Iroh instead of a custom Network + Wire) without touching the rest.
+
+## Layers
+
+| Layer | Contents |
+| --- | --- |
+| Application | CLI, reader client, optional web search gateway |
+| Catalog and search | Signed records, mandatory license, tombstones, local Tantivy index |
+| Replication | Catalog subscriptions, rendezvous placement, sampled audits, self-healing, diversity limits |
+| Storage | BLAKE3 ContentID, optional zstd compression, layout records, Reed-Solomon 10+30, a store folder of plain files with a rebuildable index |
+| Network | Iroh connections and relays, Kademlia DHT over Iroh, multi-source bootstrap, shard transfer, external sources (BitTorrent, HTTP, iroh-blobs, plugins) |
+| Wire | Existing pluggable transports (obfs4, Snowflake); a custom Noise-based Wire only if those are blocked |
+
+The pages for each layer are [catalogs](catalogs.md), [replication](replication.md), [storage](storage.md), [network](network.md) with the wire layer, and [external sources](sources.md).
+
+## Crates
+
+| Crate | Purpose | Main libraries |
+| --- | --- | --- |
+| `kimquy-content` | ContentID, compression, groups, deterministic CBOR | `blake3`, `bao`, `zstd`, `zeekstd`, `ciborium` |
+| `kimquy-erasure` | Shard encode and reconstruct, layout records | `reed-solomon-simd` |
+| `kimquy-store` | Store folder: shards, packs, whole files, owners, rebuildable index | `redb` |
+| `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `ed25519-dalek`, `ciborium` |
+| `kimquy-search` | Local full-text index, metadata and content text | `tantivy` |
+| `kimquy-net` | Iroh endpoints and relays, Kademlia DHT, shard transfer | `iroh` |
+| `kimquy-sources` | Source contract, shared verification, HTTP, iroh-blobs, offline import, plugin host | `ureq`, `rustls`, `serde_json`, `iroh-blobs` |
+| `kimquy-bittorrent` | BitTorrent source: fetching, then torrent creation and seeding | `librqbit` |
+| `kimquy-wire` | Pluggable transport processes; custom Wire if needed | custom Wire: `snow`, `quinn`, `rustls` |
+| `kimquy-replicate` | Placement, diversity limits, audits, self-healing | |
+| `kimquy-node` / `kimquy-cli` | Daemon and command line | `tokio`, `clap`, `maxminddb` |
+
+[Development](development.md#code-organization) holds the code organization rules.
+
+## Dependency direction
+
+```text
+kimquy-cli -> kimquy-node, kimquy-catalog, kimquy-content, kimquy-erasure, kimquy-store, kimquy-search
+kimquy-node -> kimquy-net, kimquy-replicate, kimquy-sources, kimquy-bittorrent, kimquy-wire, kimquy-search, kimquy-catalog, kimquy-store, kimquy-erasure, kimquy-content
+kimquy-bittorrent -> kimquy-sources, kimquy-content
+kimquy-sources -> kimquy-erasure, kimquy-content
+kimquy-net -> kimquy-erasure, kimquy-content
+kimquy-replicate -> kimquy-catalog, kimquy-erasure, kimquy-content
+kimquy-search -> kimquy-catalog, kimquy-content
+kimquy-catalog -> kimquy-erasure, kimquy-content
+kimquy-store -> kimquy-erasure, kimquy-content
+kimquy-erasure -> kimquy-content
+kimquy-wire -> no Kimquy crate
+kimquy-content -> no Kimquy crate
+```
+
+The arrows follow the crate manifests. `kimquy-content` does not depend on networking.
+
+## Source organization
+
+```text
+crates/kimquy-content/src/      ContentID, compression and frames, groups, chunk proofs, deterministic CBOR
+crates/kimquy-erasure/src/      Coding parameters, group encoding, file encoding, layout records
+crates/kimquy-store/src/store/  Store, index tables, shard sink, packs, whole files, reindex
+crates/kimquy-catalog/src/
+  header/                       Signed header; genesis, owner handoffs and resets
+  tree/                         Merkle search tree: nodes, node stores, build, queries and proofs, sync
+crates/kimquy-search/src/       Index schema, index updates, queries
+crates/kimquy-net/src/          Network, peers, fetch and audit handlers, provider, stream framing
+  dht/                          Kademlia: records, routing table, lookups, RPC, request handler
+crates/kimquy-sources/src/      Source contract, shared verification, HTTP, iroh-blobs, plugins
+crates/kimquy-bittorrent/src/   BitTorrent source and btih identifiers
+crates/kimquy-wire/src/         Pluggable transport clients, SOCKS5, CONNECT proxy, bridges
+crates/kimquy-replicate/src/    Placement, audits, standing, healing decisions
+crates/kimquy-node/src/
+  config/                       Option table, parsing, NodeConfig
+  control/                      Control channel server and client, message codec
+  node/                         Node: upkeep, reads, status, IP locations, pacing
+    replicate/                  Holders, peers, group rounds, audits
+crates/kimquy-cli/src/
+  cli/                          Arguments and one file per command
+```
+
+## Runtime invariants
+
+These rules come from the design and are not weakened without an explicit decision recorded in the [decision log](design.md#decision-log):
+
+1. Every catalog record carries a license field. Values: an SPDX id (`CC-BY-4.0`, `CC0-1.0`, ...), `public-domain` with a basis, `LicenseRef-own-work`, or `unknown`. The field is never optional.
+2. Nodes only replicate catalogs they explicitly subscribe to. Nothing is pushed onto a node it did not choose.
+3. `unknown` and `LicenseRef-own-work` are not auto-replicated by other nodes unless the node operator opts in.
+4. Tombstones and local blocklists are honored. A signed tombstone from a catalog's publisher removes shards on subscribed nodes; a node may refuse any ContentID locally.
+5. Storage nodes are public by default. An operator may opt in to [relay-fronted mode](network.md#relay-fronted-storage-nodes), which hides the node's IP address behind public relays. A relay-fronted node follows rules 1-4 and 7 like any other node: no feature exempts a node from tombstones, blocklists, audits or license rules.
+6. Kimquy invents no cryptography. It uses reviewed crates (`snow`, `ed25519-dalek`, `blake3`, `rustls`). Anything in `kimquy-wire` needs an independent review before it is recommended to users.
+7. Browsing the store is read-only. Content enters the network only through a publish folder or the publish API, signed and licensed.

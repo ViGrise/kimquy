@@ -22,14 +22,14 @@ In scope:
 
 - Acceptance of a shard, file, layout record or catalog that does not match its hash or signature
 - Forgery of catalogs, tombstones or blocklist feeds, or a tombstone that removes content from a catalog other than its publisher's
-- Exposure of the IP address of a node configured with `network.address = "relay-only"` to anyone other than its home relay, as described in the [design](docs/design.md#relay-fronted-storage-nodes)
+- Exposure of the IP address of a node configured with `network.address = "relay-only"` to anyone other than its home relay, as described in the [network](docs/network.md#relay-fronted-storage-nodes)
 - Audit responses that pass for a shard the holder cannot produce
 - Replication of content from catalogs a node does not subscribe to, or of licenses its configuration excludes
 - Memory safety, denial of service with small inputs, or resource exhaustion that bypasses configured quotas and limits
 
 Out of scope:
 
-- Behavior documented as intended. Examples include relays seeing the addresses of the nodes they serve, and a holder that rebuilds challenged chunks from other holders, as described in the [design](docs/design.md#audits)
+- Behavior documented as intended. Examples include relays seeing the addresses of the nodes they serve, and a holder that rebuilds challenged chunks from other holders, as described in the [replication](docs/replication.md#audits)
 - Vulnerabilities that need a compromised host, or a node, catalog owner, signer or recovery key
 - Behavior of source plugins that an operator installs, except a plugin making the node accept data that fails verification
 - Volumetric denial of service against a node

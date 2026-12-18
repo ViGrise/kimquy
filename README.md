@@ -9,7 +9,7 @@
 
 Kimquy is a decentralized network for preserving openly licensed and public-domain knowledge. Libraries, universities, archives and volunteers choose which catalogs they replicate.
 
-[Design](docs/design.md) · [Specification](docs/spec.md) · [Development](docs/development.md) · [Issues](https://github.com/ViGrise/kimquy/issues) · [Contributing](#contributing)
+[Documentation](#documentation) · [Specification](docs/spec.md) · [Development](docs/development.md) · [Issues](https://github.com/ViGrise/kimquy/issues) · [Contributing](#contributing)
 
 </div>
 
@@ -41,18 +41,18 @@ flowchart TD
 3. Nodes check each other and rebuild lost pieces elsewhere.
 4. A reader rebuilds the file from enough pieces, verifies every byte, and falls back to external sources when needed.
 
-See the [design](docs/design.md) for the full architecture and roadmap, and the [specification](docs/spec.md) for the formats and protocols other implementations need.
+See the [architecture](docs/architecture.md) for the layers and crates, the [design](docs/design.md) for goals and the roadmap, and the [specification](docs/spec.md) for the formats and protocols other implementations need.
 
 ## Installation
 
-Kimquy has no release yet. Build from source:
+Kimquy has no release yet. Build from source ([installation](docs/installation.md)):
 
 ```bash
 scripts/build.sh
 cargo run -p kimquy-cli -- --help
 ```
 
-Publish a file and run a node (the store defaults to `~/Kimquy/store`, the configuration to `~/Kimquy/kimquy.toml`):
+Publish a file and run a node (the store defaults to `~/Kimquy/store`, the configuration to `~/Kimquy/kimquy.toml`; see [store folder and configuration file](docs/installation.md#store-folder-and-configuration-file)):
 
 ```bash
 kimquy catalog create --name "My library" --contact takedown@example.org --recovery-key-out /media/usb/recovery.key
@@ -60,11 +60,11 @@ kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attributio
 kimquy run
 ```
 
-`kimquy get <content-id> --out <file>` reads a file from the network and checks it. `kimquy import <folder>` takes the listed files from a folder or drive without the network. `kimquy catalog status <catalog>` shows the catalog's holders, where each is counted, and the files below their durability target. `kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. Commands that change catalogs reach a running node through its control channel, or open the store themselves when no node runs.
+`kimquy run` prints the node's invite string; another node joins through it with `network.seeds`. [Running a node](docs/production.md) covers publishing, quotas, browsing and monitoring.
 
 ## Configuration
 
-Options are set globally, per catalog or per file. Publisher parameters, such as coding and healing thresholds, are signed into catalogs. Each `[catalog."<id>"]` table subscribes the node to that catalog. `kimquy config show` prints the value in effect for each option and the scope that set it. See [configuration](docs/design.md#configuration) in the design.
+Options are set globally, per catalog or per file. Publisher parameters, such as coding and healing thresholds, are signed into catalogs. Each `[catalog."<id>"]` table subscribes the node to that catalog. `kimquy config show` prints the value in effect for each option and the scope that set it. See [configuration](docs/configuration.md).
 
 ```toml
 [network]
@@ -79,9 +79,19 @@ storage.quota = 0   # searchable and readable, nothing held
 
 ## Documentation
 
-| Guide | Contents |
+| Guide | What it covers |
 | --- | --- |
-| [Design](docs/design.md) | Goals, architecture, storage, replication, catalogs, configuration and roadmap |
+| [Installation](docs/installation.md) | Building from source, store folder and configuration file locations, first run |
+| [Running a node](docs/production.md) | Publishing, relay-only operation, transports and bridges, IP data files, quotas, browsing and monitoring |
+| [Configuration](docs/configuration.md) | Scopes, validation, operator options and publisher parameters |
+| [Architecture](docs/architecture.md) | Layers, crates, dependency direction and runtime invariants |
+| [Network](docs/network.md) | Identity, node roles, discovery, fetch protocol, bootstrap, wire layer, Sybil resistance |
+| [Replication](docs/replication.md) | Subscriptions, placement, diversity limit, self-healing and audits |
+| [Storage](docs/storage.md) | ContentID, compression, erasure coding, layout records and the store folder |
+| [External sources](docs/sources.md) | Source contract, built-in sources, plugins and BitTorrent |
+| [Catalogs](docs/catalogs.md) | Catalog structure, licensing, search, directories, removal and complaints |
+| [Design](docs/design.md) | Goals, threat model, roadmap, open questions and the decision log |
+| [Specification](docs/spec.md) | Formats and protocols, with normative test vectors |
 | [Development](docs/development.md) | Build, tests, code organization and documentation rules |
 | [Security policy](SECURITY.md) | Vulnerability reporting and scope |
 
@@ -93,7 +103,7 @@ Kimquy is in early development. Content addressing, compression, erasure coding,
 
 [Bug reports](https://github.com/ViGrise/kimquy/issues), design feedback and [pull requests](https://github.com/ViGrise/kimquy/pulls) are welcome. Before you share configuration and logs, remove keys and secrets from them.
 
-For code changes, read the [design](docs/design.md) first. Keep changes within the owning crate. Before you submit changes, run the default checks:
+For code changes, read the [architecture](docs/architecture.md) first. Keep changes within the owning crate. Before you submit changes, run the default checks:
 
 ```bash
 scripts/test.sh

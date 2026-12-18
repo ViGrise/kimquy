@@ -1,0 +1,132 @@
+# Configuration
+
+Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
+
+The configuration file defaults to `~/Kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `audits`, `healing`, `blocklist`, `cache` and `search`, followed by the publisher parameters.
+
+```toml
+[network]
+address = "public"
+
+[storage]
+quota = "500 GiB"
+
+[healing]
+bandwidth = "5 MiB"
+
+[catalog."<catalog-id>"]
+storage.quota = "200 GiB"
+sources.http.enabled = false
+```
+
+## Scopes
+
+An option is set globally, per catalog, or per file (ContentID); the file scope is designed and not built yet. The most specific scope that sets an option wins; an option not set anywhere takes its built-in default. A built-in default may follow another option, as source options follow `network.address`, but anything set explicitly is used as set.
+
+`kimquy config show [--catalog <key>]` prints the value in effect for each option and the scope that set it.
+
+## Validation
+
+A combination that breaks a guarantee is rejected when the configuration loads, with an error that names both options, for example `network.address = "relay-only"` with `bittorrent.seed = true`. Nothing is overridden silently.
+
+## Operator options and publisher parameters
+
+- **Operator options** live in the node's configuration file and affect only that node. Each `[catalog."<CatalogID>"]` table subscribes the node to that catalog and holds its catalog-scope options; an empty table subscribes with the global values.
+- **Publisher parameters** are signed into the catalog and the layout records, so every holder follows the same values. A publisher sets them per catalog, per publish folder, and per file in a `.kimquy.toml` sidecar. Holders cannot weaken them for content they hold; they only choose whether to hold it.
+- **Protocol constants** are fixed by the format version and are not options: BLAKE3, the 1 MiB block and torrent piece size, 1 MiB compression frames, 1 KiB audit chunks and 8 chunks per challenge.
+
+## Operator option reference
+
+The node accepts the options that `kimquy config show` prints and refuses any other name. Options marked *(not built yet)* are part of the design; the node refuses them until they are built.
+
+### `network`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `network.address` (`public`, `relay-only`) | global | `public` |
+| `network.relays`; `network.home_relay` *(not built yet)* | global | Kimquy seed list |
+| `network.transport` (`direct`, `obfs4`, `snowflake`), `network.bridges`, `network.transport_command` (the transport program) | global | `direct` |
+| `network.seeds` (invite strings) | global | Kimquy seed list |
+| `network.bind` (local address and port for direct connections) | global | any |
+| `network.dht_per_range` (DHT contacts per bucket from one IP range or relay; raise only on a private network) | global | 2 |
+
+### `ip_data`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `ip_data.country_file`, `ip_data.network_file` (IP to country and IP to ASN files in the MaxMind DB format, such as DB-IP Lite) | global | none: holders are counted where they declare |
+
+### `storage`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `storage.quota` (0 for a metadata-only catalog) | global, catalog | 0 |
+| `storage.priority` *(not built yet)* | catalog | 0 |
+| `storage.pin` (`none`, `full`) *(not built yet)* | catalog, file | `none` |
+
+### `licenses`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `licenses.allow` (license ids; `open` for every SPDX license and public domain) | global, catalog | `["open"]`: excludes `unknown` and `LicenseRef-own-work` |
+
+### `sources`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog | `enabled`: built-in sources on with a public address, off with `relay-only`; plugins off. `fetch_for_*`: on |
+| `sources.<name>.rate`, `sources.order` *(not built yet)* | global, catalog | no limit; Kimquy holders, then iroh-blobs, BitTorrent, HTTP |
+| `sources.reader_wait` (seconds), `sources.reader_min_rate` (bytes per second; 0 waits for holders) | global, catalog | 5; 256 KiB |
+| `sources.<plugin>.command`, `sources.<plugin>.exposes_address` (plugins only; `<plugin>` starts with `x-`) | global | none; true |
+
+### `bittorrent`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `bittorrent.seed` *(not built yet)* | global, catalog, file | on with a public address, off with `relay-only` |
+| `bittorrent.upload_rate`, `bittorrent.download_rate` *(not built yet)* | global, catalog | no limit |
+| `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |
+
+### `audits`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `audits.enabled` | global, catalog | on |
+
+### `healing`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `healing.enabled`, `healing.bandwidth` | global, catalog | on, no limit |
+
+### `blocklist`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `blocklist.feeds`, `blocklist.local` *(not built yet)* | global | none |
+
+### `cache`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `cache.mount_size` *(not built yet)* | global | 1 GiB |
+
+### `search`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `search.index_content` *(not built yet)* | global, catalog | off |
+
+## Publisher parameters
+
+Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold`; the folder scope and torrent creation are not built yet.
+
+| Publisher parameter | Scopes | Default |
+| --- | --- | --- |
+| `license` (`default_license` in a folder) | catalog, folder, file | none: files without a license stay pending |
+| `coding.data`, `coding.parity` | catalog, folder, file | 10, 30 |
+| `healing.threshold` | catalog, folder, file | 36 (90% of the shards) |
+| `placement.max_share_per_country`, `placement.max_share_per_network` | catalog | 25% |
+| `audits.per_holder_per_day` | catalog | 20 |
+| `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` | catalog, folder, file | `auto`, 19, 10% |
+| `bittorrent.create_torrent` | catalog, folder, file | on |

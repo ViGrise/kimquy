@@ -10,9 +10,9 @@ Run commands from the repository root.
 
 ## Code organization
 
-Each crate owns one layer of the [design](design.md#2-layered-architecture) and talks only to its neighbors. New modules live in their own directory with `mod.rs`; leaf child modules are files inside that directory. Unit tests sit next to the code, and integration tests live in each crate's `tests/`. Formats that go on disk or on the wire have test vectors in `tests/vectors/`.
+Each crate owns one layer of the [architecture](architecture.md#layers) and talks only to its neighbors. A module with child modules lives in its own directory with `mod.rs`; leaf child modules are files inside that directory, named for their responsibility. `lib.rs` and `mod.rs` hold the module doc, the module declarations and the re-exports that keep the public API stable. Unit tests sit next to the code: inline in a leaf file, or in `tests.rs` inside a module directory. Integration tests live in each crate's `tests/`. The `kimquy` binary has a thin `main.rs`, and `src/cli/` holds the arguments and one file per command. The source tree is in [architecture](architecture.md#source-organization). Formats that go on disk or on the wire have test vectors in `tests/vectors/`.
 
-Behavior that an operator or publisher may change is a scoped option with a default. See [configuration](design.md#configuration).
+Behavior that an operator or publisher may change is a scoped option with a default. See [configuration](configuration.md).
 
 Dependency audit policy lives in `.config/deny.toml`. Dependabot updates the pinned workflow actions weekly.
 
@@ -30,5 +30,5 @@ Commit messages follow Conventional Commits, as in Rilgate:
 - Fold each change into the section that owns the topic. Do not append a paragraph, section or note for a new feature or fix. Rewrite the existing text so the page reads as if it was written once.
 - One topic has one canonical section. Other pages keep one sentence and a link.
 - Write what is true. Do not use "now", "no longer", "previously", "new" or version-specific wording. Commits and release notes hold the history; the design's decision log records why a rule changed.
-- The configuration tables in the design follow the order of the option groups. A new option goes into its group.
+- The configuration tables in [configuration](configuration.md) follow the order of the option groups. A new option goes into its group.
 - When a change renames or removes a heading, update every link to its anchor.
