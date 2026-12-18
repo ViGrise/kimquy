@@ -19,6 +19,7 @@ use kimquy_store::{Owner, StoreError};
 
 use super::{Node, lock, now};
 use crate::NodeError;
+use crate::config::SourcePurpose;
 use crate::locate::Location;
 
 /// How long a holder may take to connect, send a shard or answer an audit.
@@ -779,7 +780,13 @@ impl GroupRound<'_, '_> {
     let catalog = CatalogId(self.owner.0);
     match self
       .node
-      .group_from_sources(catalog, self.record, self.layout, self.group)
+      .group_from_sources(
+        catalog,
+        self.record,
+        self.layout,
+        self.group,
+        SourcePurpose::Healing,
+      )
       .await
     {
       Ok(shards) => {

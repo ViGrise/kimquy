@@ -72,6 +72,7 @@ enum Kind {
   List,
   Count,
   Size,
+  Seconds,
   Flag,
   Path,
 }
@@ -181,6 +182,33 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::None,
   },
+  OptionSpec {
+    name: "sources.http.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.http.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  // A reader waits `reader_wait` seconds for a group from holders, plus the
+  // time the group takes at `reader_min_rate` bytes per second, then reads
+  // it from the file's sources. A rate of 0 waits for holders.
+  OptionSpec {
+    name: "sources.reader_wait",
+    kind: Kind::Seconds,
+    catalog: true,
+    default: || Value::Number(5),
+  },
+  OptionSpec {
+    name: "sources.reader_min_rate",
+    kind: Kind::Size,
+    catalog: true,
+    default: || Value::Number(256 << 10),
+  },
   // Source plugins are programs the operator names; each is off until
   // enabled, and is assumed to show the node's address until the operator
   // states otherwise.
@@ -203,6 +231,18 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Flag(false),
   },
   OptionSpec {
+    name: "sources.<plugin>.fetch_for_readers",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sources.<plugin>.fetch_for_healing",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,
     catalog: true,
@@ -212,6 +252,15 @@ pub const OPTIONS: &[OptionSpec] = &[
 
 /// The placeholder for a plugin's name in [`OptionSpec::name`].
 const PLUGIN: &str = "<plugin>";
+
+/// Why an external source is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourcePurpose {
+  /// For a reader of a file.
+  Reading,
+  /// To rebuild a group below its healing threshold.
+  Healing,
+}
 
 /// A source plugin from `sources.<plugin>.command`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -510,6 +559,45 @@ impl NodeConfig {
     }
   }
 
+  /// Whether the external source `name` may be used for `catalog` and
+  /// `purpose`: it is enabled, and `sources.<name>.fetch_for_readers` or
+  /// `.fetch_for_healing` is on.
+  pub fn source_used(
+    &self,
+    name: &str,
+    catalog: CatalogId,
+    purpose: SourcePurpose,
+  ) -> Result<bool, NodeError> {
+    let flag = match purpose {
+      SourcePurpose::Reading => "fetch_for_readers",
+      SourcePurpose::Healing => "fetch_for_healing",
+    };
+    Ok(
+      self.source_enabled(name, catalog)?
+        && self.enabled(&format!("sources.{name}.{flag}"), catalog)?,
+    )
+  }
+
+  /// How long a reader of `catalog` waits for `bytes` from holders before
+  /// it reads them from sources: `sources.reader_wait` plus the time the
+  /// bytes take at `sources.reader_min_rate`. `None` with a rate of 0.
+  pub fn reader_patience(
+    &self,
+    catalog: CatalogId,
+    bytes: u64,
+  ) -> Result<Option<std::time::Duration>, NodeError> {
+    let scope = Scope::Catalog(catalog);
+    let rate = self.number("sources.reader_min_rate", scope)?;
+    if rate == 0 {
+      return Ok(None);
+    }
+    let wait = self.number("sources.reader_wait", scope)?;
+    Ok(Some(
+      std::time::Duration::from_secs(wait)
+        + std::time::Duration::from_secs_f64(bytes as f64 / rate as f64),
+    ))
+  }
+
   /// Whether the node replicates content of `catalog` under `license`
   /// (`licenses.allow`).
   pub fn allows(&self, catalog: CatalogId, license: &License) -> Result<bool, NodeError> {
@@ -634,6 +722,8 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
       Value::Number(parse_size(&text).ok_or_else(|| wrong("a size, such as \"500 GiB\""))?)
     }
     (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
+    (Kind::Seconds, Toml::Integer(n)) if n >= 0 => Value::Number(n as u64),
+    (Kind::Seconds, _) => return Err(wrong("a whole number of seconds")),
     (Kind::Path, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
     (Kind::Path, _) => return Err(wrong("a file path")),
     (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),

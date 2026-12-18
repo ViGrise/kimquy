@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kimquy_catalog::{License, PublisherParams, SourceRef};
+use kimquy_catalog::{CatalogId, License, PublisherParams, SourceRef};
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
 use kimquy_node::{FileInfo, Node, NodeConfig};
@@ -35,6 +35,27 @@ done
   fs::write(&path, script)?;
   fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
   Ok(path)
+}
+
+/// A node that follows `catalog` without holding content, with the source
+/// plugin `x-file` and the catalog options `options`.
+#[cfg(unix)]
+async fn start_reader(
+  folder: &Path,
+  invite: &str,
+  plugin: &Path,
+  catalog: CatalogId,
+  options: &str,
+) -> Result<Node, Box<dyn Error>> {
+  let node = Node::start(
+    folder,
+    NodeConfig::parse(&format!(
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[sources.x-file]\ncommand = {plugin:?}\nenabled = true\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{options}"
+    ))?,
+  )
+  .await?;
+  node.upkeep().await?;
+  Ok(node)
 }
 
 #[cfg(unix)]
@@ -78,17 +99,9 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
   )?;
   publisher.upkeep().await?;
 
-  // A reader that follows the catalog without holding content.
-  let reader = Node::start(
-    reader_folder.path(),
-    NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources.x-file]\ncommand = {:?}\nenabled = true\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
-      publisher.network().invite()?,
-      file_plugin(work.path())?,
-    ))?,
-  )
-  .await?;
-  reader.upkeep().await?;
+  let invite = publisher.network().invite()?;
+  let plugin = file_plugin(work.path())?;
+  let reader = start_reader(reader_folder.path(), &invite, &plugin, catalog, "").await?;
   let first = work.path().join("first.txt");
   let report = reader.read(content, &first).await?;
   assert_eq!(fs::read(&first)?, text);
@@ -106,6 +119,30 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
       .await
       .is_err()
   );
+
+  // A reader that accepts no wait reads from the source while holders are
+  // there, unless the source is off for readers.
+  let impatient = "sources.reader_wait = 0\nsources.reader_min_rate = \"1 TiB\"\n";
+  let folder = tempfile::tempdir()?;
+  let fast = start_reader(folder.path(), &invite, &plugin, catalog, impatient).await?;
+  let report = fast.read(content, &work.path().join("fast.txt")).await?;
+  assert!(
+    report.from_sources == 1 && report.from_holders == 0,
+    "{report:?}"
+  );
+  fast.shutdown().await?;
+  let folder = tempfile::tempdir()?;
+  let options = format!("{impatient}sources.x-file.fetch_for_readers = false\n");
+  let holders_only = start_reader(folder.path(), &invite, &plugin, catalog, &options).await?;
+  let report = holders_only
+    .read(content, &work.path().join("holders.txt"))
+    .await?;
+  assert_eq!(fs::read(work.path().join("holders.txt"))?, text);
+  assert!(
+    report.from_holders >= 4 && report.from_sources == 0,
+    "{report:?}"
+  );
+  holders_only.shutdown().await?;
 
   publisher.shutdown().await?;
   let second = work.path().join("second.txt");

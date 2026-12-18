@@ -1,10 +1,13 @@
 //! Reading a file from the network: shards from the store, then from the
 //! catalog's holders, then from external sources, rebuilt and checked
-//! against the ContentID.
+//! against the ContentID. A group that holders do not deliver within the
+//! reader's patience (`sources.reader_wait`, `sources.reader_min_rate`) is
+//! read from sources, and from holders again when no source answers.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::{ContentId, OriginalWriter};
@@ -13,6 +16,7 @@ use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
 use super::Node;
 use super::replicate::{Holders, Peers};
 use crate::NodeError;
+use crate::config::SourcePurpose;
 
 /// Where the shards of a read came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -23,6 +27,14 @@ pub struct ReadReport {
   pub from_holders: u64,
   /// Groups rebuilt from external sources.
   pub from_sources: u64,
+}
+
+/// The group a reader may read from sources when holders are too slow.
+struct Late<'a> {
+  catalog: CatalogId,
+  record: &'a Record,
+  layout: &'a LayoutRecord,
+  group: usize,
 }
 
 fn unavailable(message: impl Into<String>) -> NodeError {
@@ -111,6 +123,12 @@ impl Node {
     let mut decoder = GroupDecoder::new(params);
     let content = layout.content_id();
     for group in 0..layout.group_count() {
+      let group_len = layout.group_len(group).unwrap_or_default();
+      let mut deadline = self
+        .config
+        .reader_patience(catalog, group_len)?
+        .map(|patience| Instant::now() + patience);
+      let mut sources_tried = false;
       let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
       let mut found = 0;
       let id = |index: usize| ShardId {
@@ -128,9 +146,24 @@ impl Node {
           report.from_store += 1;
         }
       }
-      for &key in &holders.keys[1..] {
+      'holders: for &key in &holders.keys[1..] {
         if found == params.data() {
           break;
+        }
+        let late = Late {
+          catalog,
+          record,
+          layout,
+          group,
+        };
+        if let Some(rebuilt) = self
+          .when_late(&late, &mut deadline, &mut sources_tried)
+          .await
+        {
+          shards = rebuilt;
+          found = params.data();
+          report.from_sources += 1;
+          break 'holders;
         }
         let claimed: Vec<usize> = match peers.held(key, content).await {
           Some(pairs) => pairs
@@ -147,6 +180,15 @@ impl Node {
           let Some(hash) = layout.shard_hash(group, index) else {
             continue;
           };
+          if let Some(rebuilt) = self
+            .when_late(&late, &mut deadline, &mut sources_tried)
+            .await
+          {
+            shards = rebuilt;
+            found = params.data();
+            report.from_sources += 1;
+            break 'holders;
+          }
           if shards.get(index).is_some_and(Option::is_none)
             && let Some(bytes) = peers.shard(key, id(index), hash).await
           {
@@ -157,13 +199,17 @@ impl Node {
         }
       }
       if found < params.data() {
+        if sources_tried {
+          return Err(unavailable(format!(
+            "too few shards of group {group} on holders, and no source of the file answered"
+          )));
+        }
         let rebuilt = self
-          .group_from_sources(catalog, record, layout, group)
+          .group_from_sources(catalog, record, layout, group, SourcePurpose::Reading)
           .await?;
         shards = rebuilt.into_iter().map(Some).collect();
         report.from_sources += 1;
       }
-      let group_len = layout.group_len(group).unwrap_or_default();
       decoder
         .decode(&shards, group_len, &mut writer)
         .map_err(|e| unavailable(e.to_string()))?;
@@ -175,14 +221,43 @@ impl Node {
     Ok(report)
   }
 
+  /// Every shard of the group in `late`, from its sources, once `deadline`
+  /// has passed. Sources are tried once per group: `deadline` is cleared
+  /// and `tried` set.
+  async fn when_late(
+    &self,
+    late: &Late<'_>,
+    deadline: &mut Option<Instant>,
+    tried: &mut bool,
+  ) -> Option<Vec<Option<Vec<u8>>>> {
+    if deadline.is_none_or(|d| Instant::now() < d) {
+      return None;
+    }
+    *deadline = None;
+    *tried = true;
+    let shards = self
+      .group_from_sources(
+        late.catalog,
+        late.record,
+        late.layout,
+        late.group,
+        SourcePurpose::Reading,
+      )
+      .await
+      .ok()?;
+    Some(shards.into_iter().map(Some).collect())
+  }
+
   /// Every shard of a group, from the first external source of `record`
-  /// that is enabled for `catalog` and returns bytes matching the layout.
+  /// that `catalog` uses for `purpose` and that returns bytes matching the
+  /// layout.
   pub(super) async fn group_from_sources(
     &self,
     catalog: CatalogId,
     record: &Record,
     layout: &LayoutRecord,
     group: usize,
+    purpose: SourcePurpose,
   ) -> Result<Vec<Vec<u8>>, NodeError> {
     for reference in &record.sources {
       let source = self
@@ -192,7 +267,7 @@ impl Node {
       let Some(source) = source else {
         continue;
       };
-      if !self.config.source_enabled(source.name(), catalog)? {
+      if !self.config.source_used(source.name(), catalog, purpose)? {
         continue;
       }
       let (source, identifier, layout) = (Arc::clone(source), reference.id.clone(), layout.clone());
