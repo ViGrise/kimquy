@@ -41,6 +41,18 @@ impl Standing {
     }
   }
 
+  /// Takes `holder`'s standing at `now` for sending bytes that fail their
+  /// hash. A holder checks every shard it reads against its hash, so a wrong
+  /// shard means a faulty or hostile holder, and one is enough.
+  pub fn misbehaved(&mut self, holder: [u8; 32], now: u64) {
+    let record = self.0.entry(holder).or_default();
+    record.failures = record.failures.max(FAILURES_BEFORE_LOST);
+    record.proven = false;
+    if record.lost_at.is_none() {
+      record.lost_at = Some(now);
+    }
+  }
+
   /// Whether `holder` failed its last audit without losing standing yet, so
   /// it is challenged again.
   pub fn pending(&self, holder: &[u8; 32]) -> bool {
@@ -76,6 +88,17 @@ impl Standing {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn one_wrong_shard_takes_standing_for_a_day() {
+    let mut standing = Standing::default();
+    let holder = [2; 32];
+    standing.record(holder, true, 100);
+    standing.misbehaved(holder, 100);
+    assert!(!standing.proven(&holder));
+    assert!(!standing.counts(&holder, 100 + LOST_FOR - 1));
+    assert!(standing.counts(&holder, 100 + LOST_FOR));
+  }
 
   #[test]
   fn three_failures_in_a_row_take_standing_for_a_day() {
