@@ -69,6 +69,9 @@ impl Commands {
         .unpublish_file(catalog, content, reason, note)
         .map(|()| Reply::Removed),
       Request::Import { folder } => self.importer.import(&folder).map(Reply::Imported),
+      Request::Read { .. } => Err(NodeError::Unavailable(
+        "reading a file needs the network, which only a running node has".into(),
+      )),
     }
   }
 }

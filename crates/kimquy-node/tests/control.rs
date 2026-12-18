@@ -75,7 +75,21 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
         sources: vec![],
       },
     })?;
-  assert!(matches!(reply, Reply::Content(_)));
+  let Reply::Content(content) = reply else {
+    return Err("no ContentID".into());
+  };
+  let copy = offline.path().join("copy.txt");
+  let read = ControlClient::connect(folder.path())?
+    .ok_or("no node")?
+    .send(&Request::Read {
+      content,
+      out: copy.clone(),
+    })?;
+  assert!(
+    matches!(read, Reply::Read(r) if r.from_store > 0),
+    "{read:?}"
+  );
+  assert_eq!(fs::read(&copy)?, fs::read(&text)?);
   assert!(!offline.path().join("guessed.key").exists());
 
   let _ = stop.send(());

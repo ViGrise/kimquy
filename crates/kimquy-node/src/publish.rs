@@ -70,6 +70,14 @@ pub enum Request {
     /// Free text about the removal.
     note: Option<String>,
   },
+  /// Writes a file read from the network to `out`; see [`crate::Node::read`].
+  /// Only a running node answers it.
+  Read {
+    /// The file.
+    content: ContentId,
+    /// A path that does not exist yet.
+    out: PathBuf,
+  },
   /// Takes files from a folder; see [`crate::Importer::import`].
   Import {
     /// The folder.
@@ -88,6 +96,8 @@ pub enum Reply {
   Removed,
   /// What an import took.
   Imported(crate::Imported),
+  /// Where a read file's shards came from.
+  Read(crate::ReadReport),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at

@@ -68,8 +68,8 @@ fn store_error(e: StoreError) -> NodeError {
 
 /// The holders placement uses for a catalog: this node first, then every
 /// holder with a current record whose shards this node counts.
-struct Holders {
-  keys: Vec<[u8; 32]>,
+pub(super) struct Holders {
+  pub(super) keys: Vec<[u8; 32]>,
   placement: Vec<Holder>,
   limits: Limits,
   /// `healing.threshold`, when the catalog sets it.
@@ -101,14 +101,14 @@ type Claims = Vec<(u32, u16)>;
 
 /// Connections opened during one round; `None` for a holder that could not
 /// be reached in time.
-struct Peers<'a> {
+pub(super) struct Peers<'a> {
   node: &'a Node,
   open: HashMap<[u8; 32], Option<Peer>>,
   held: HashMap<([u8; 32], ContentId), Option<Claims>>,
 }
 
 impl<'a> Peers<'a> {
-  fn new(node: &'a Node) -> Self {
+  pub(super) fn new(node: &'a Node) -> Self {
     Self {
       node,
       open: HashMap::new(),
@@ -132,7 +132,7 @@ impl<'a> Peers<'a> {
 
   /// The shards of `content` the holder `key` says it holds, or `None` when
   /// it does not answer.
-  async fn held(&mut self, key: [u8; 32], content: ContentId) -> Option<&[(u32, u16)]> {
+  pub(super) async fn held(&mut self, key: [u8; 32], content: ContentId) -> Option<&[(u32, u16)]> {
     if !self.held.contains_key(&(key, content)) {
       let answer = match self.get(key).await {
         Some(peer) => tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
@@ -147,7 +147,12 @@ impl<'a> Peers<'a> {
   }
 
   /// Shard `id` from the holder `key`, when it matches `hash`.
-  async fn shard(&mut self, key: [u8; 32], id: ShardId, hash: &[u8; 32]) -> Option<Vec<u8>> {
+  pub(super) async fn shard(
+    &mut self,
+    key: [u8; 32],
+    id: ShardId,
+    hash: &[u8; 32],
+  ) -> Option<Vec<u8>> {
     let peer = self.get(key).await?;
     let bytes = tokio::time::timeout(PEER_TIMEOUT, peer.shard(id))
       .await
@@ -159,7 +164,12 @@ impl<'a> Peers<'a> {
 
 impl Node {
   /// The holders of `catalog` this node places shards on.
-  async fn holders(&self, catalog: CatalogId, quota: u64, params: &PublisherParams) -> Holders {
+  pub(super) async fn holders(
+    &self,
+    catalog: CatalogId,
+    quota: u64,
+    params: &PublisherParams,
+  ) -> Holders {
     let me = self.network.public_key();
     let mut keys = vec![me];
     let mut placement = vec![Holder {
@@ -226,7 +236,7 @@ impl Node {
 
   /// The layout record of `record`'s file: from the store, the round's
   /// cache, or a holder, checked against the record.
-  async fn layout(
+  pub(super) async fn layout(
     &self,
     peers: &mut Peers<'_>,
     holders: &Holders,
@@ -741,37 +751,17 @@ impl GroupRound<'_, '_> {
     claims: &[Option<BTreeSet<usize>>],
   ) -> Result<bool, NodeError> {
     let catalog = CatalogId(self.owner.0);
-    for reference in &self.record.sources {
-      let source = self
-        .node
-        .sources
-        .iter()
-        .find(|s| s.schemes().contains(&reference.scheme.as_str()));
-      let Some(source) = source else {
-        continue;
-      };
-      if !self.node.config.source_enabled(source.name(), catalog)? {
-        continue;
-      }
-      let (source, identifier, layout, group) = (
-        Arc::clone(source),
-        reference.id.clone(),
-        self.layout.clone(),
-        self.group,
-      );
-      let scratch = self.node.folder.join("tmp");
-      let fetched = tokio::task::spawn_blocking(move || {
-        kimquy_sources::group_shards(source.as_ref(), &identifier, &layout, group, &scratch)
-      })
+    match self
+      .node
+      .group_from_sources(catalog, self.record, self.layout, self.group)
       .await
-      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-      // A source that fails or sends other bytes is skipped for the next one.
-      if let Ok(shards) = fetched {
+    {
+      Ok(shards) => {
         self.keep_rebuilt(&shards, placed, wanted, claims)?;
-        return Ok(true);
+        Ok(true)
       }
+      Err(_) => Ok(false),
     }
-    Ok(false)
   }
 
   /// Keeps shard `wanted` of a whole rebuilt group, and every lost shard

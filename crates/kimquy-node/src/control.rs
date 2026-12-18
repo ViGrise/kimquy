@@ -23,7 +23,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use crate::publish::write_secret;
-use crate::{Commands, FileInfo, Imported, NodeError, Reply, Request};
+use crate::{FileInfo, Imported, Node, NodeError, ReadReport, Reply, Request};
 
 /// File in the store folder that names a running node's control port and
 /// cookie.
@@ -101,6 +101,10 @@ fn encode_request(cookie: &[u8; COOKIE_LEN], request: &Request) -> Result<Vec<u8
         ),
       )
       .value("license", info.license.encode(info.attribution.as_deref())?),
+    Request::Read { content, out } => map
+      .text("op", "read")
+      .bytes("content", &content.0)
+      .text("out", path_text(out)?),
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
     Request::Unpublish {
       catalog,
@@ -177,6 +181,10 @@ fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Request, NodeEr
       reason: RemovalReason::from_name(&fields.text("reason").map_err(cbor)?)?,
       note: fields.text_opt("note").map_err(cbor)?,
     },
+    "read" => Request::Read {
+      content: ContentId(fields.hash("content").map_err(cbor)?),
+      out: absolute(fields.text("out").map_err(cbor)?)?,
+    },
     "import" => Request::Import {
       folder: absolute(fields.text("folder").map_err(cbor)?)?,
     },
@@ -191,6 +199,14 @@ fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, NodeError> {
     Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
+    Ok(Reply::Read(read)) => MapBuilder::new().value(
+      "read",
+      MapBuilder::new()
+        .uint("from_store", read.from_store)
+        .uint("from_holders", read.from_holders)
+        .uint("from_sources", read.from_sources)
+        .build(),
+    ),
     Ok(Reply::Imported(imported)) => MapBuilder::new().value(
       "imported",
       MapBuilder::new()
@@ -218,6 +234,14 @@ fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if fields.bool_opt("removed").map_err(cbor)? == Some(true) {
     return Ok(Reply::Removed);
+  }
+  if let Some(read) = fields.take_opt("read") {
+    let mut counts = Fields::new(read).map_err(cbor)?;
+    return Ok(Reply::Read(ReadReport {
+      from_store: counts.uint("from_store").map_err(cbor)?,
+      from_holders: counts.uint("from_holders").map_err(cbor)?,
+      from_sources: counts.uint("from_sources").map_err(cbor)?,
+    }));
   }
   if let Some(imported) = fields.take_opt("imported") {
     let mut counts = Fields::new(imported).map_err(cbor)?;
@@ -279,20 +303,22 @@ impl ControlServer {
     })
   }
 
-  /// Answers requests until the returned future is dropped. Each change
-  /// applied wakes `changed`.
-  pub(crate) async fn serve(self, commands: Commands, changed: Arc<Notify>) {
+  /// Answers requests for `node` until `stop` is notified, then ends every
+  /// open connection before it returns. Each change applied wakes `changed`.
+  pub(crate) async fn serve(self, node: Arc<Node>, changed: Arc<Notify>, stop: Arc<Notify>) {
     let mut connections = JoinSet::new();
     loop {
       tokio::select! {
         accepted = self.listener.accept() => {
           if let Ok((stream, _)) = accepted {
-            connections.spawn(answer(stream, self.cookie, commands.clone(), Arc::clone(&changed)));
+            connections.spawn(answer(stream, self.cookie, Arc::clone(&node), Arc::clone(&changed)));
           }
         }
         Some(_) = connections.join_next() => {}
+        () = stop.notified() => break,
       }
     }
+    connections.shutdown().await;
   }
 }
 
@@ -305,7 +331,7 @@ impl Drop for ControlServer {
 async fn answer(
   mut stream: tokio::net::TcpStream,
   cookie: blake3::Hash,
-  commands: Commands,
+  node: Arc<Node>,
   changed: Arc<Notify>,
 ) {
   let read = async {
@@ -319,7 +345,17 @@ async fn answer(
     return;
   };
   let reply = match decode_request(&bytes, &cookie) {
-    Ok(request) => match tokio::task::spawn_blocking(move || commands.apply(request)).await {
+    Ok(Request::Read { content, out }) => node
+      .read(content, &out)
+      .await
+      .map(Reply::Read)
+      .map_err(|e| e.to_string()),
+    Ok(request) => match tokio::task::spawn_blocking({
+      let commands = node.commands();
+      move || commands.apply(request)
+    })
+    .await
+    {
       Ok(Ok(reply)) => {
         changed.notify_one();
         Ok(reply)

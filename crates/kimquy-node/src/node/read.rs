@@ -1,0 +1,214 @@
+//! Reading a file from the network: shards from the store, then from the
+//! catalog's holders, then from external sources, rebuilt and checked
+//! against the ContentID.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use kimquy_catalog::{CatalogId, CatalogKind, Record};
+use kimquy_content::{ContentId, OriginalWriter};
+use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
+
+use super::Node;
+use super::replicate::{Holders, Peers};
+use crate::NodeError;
+
+/// Where the shards of a read came from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadReport {
+  /// Shards from this node's store.
+  pub from_store: u64,
+  /// Shards from other holders.
+  pub from_holders: u64,
+  /// Groups rebuilt from external sources.
+  pub from_sources: u64,
+}
+
+fn unavailable(message: impl Into<String>) -> NodeError {
+  NodeError::Unavailable(message.into())
+}
+
+impl Node {
+  /// The catalog that lists `content`, and its record, among the catalogs
+  /// the node keeps; a tombstoned file is listed by none.
+  fn find(&self, content: ContentId) -> Result<Option<(CatalogId, Record)>, NodeError> {
+    for catalog in self.catalogs.known()? {
+      let Some(head) = self.catalogs.head(&catalog)? else {
+        continue;
+      };
+      if head.verify()?.0.header.kind != CatalogKind::Content {
+        continue;
+      }
+      if let Ok(Some((_, view))) = self.catalogs.view::<Record>(&catalog)
+        && let Some(visible) = view.get(&content.0)
+      {
+        return Ok(Some((catalog, visible.entry.clone())));
+      }
+    }
+    Ok(None)
+  }
+
+  /// Writes the file `content` to `out`, a path that must not exist. Every
+  /// shard is checked against the layout record and the whole file against
+  /// the ContentID before `out` appears.
+  pub async fn read(&self, content: ContentId, out: &Path) -> Result<ReadReport, NodeError> {
+    if out.exists() {
+      return Err(unavailable(format!("{} already exists", out.display())));
+    }
+    let (catalog, record) = self
+      .find(content)?
+      .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;
+    let defaults = self
+      .catalogs
+      .head(&catalog)?
+      .ok_or_else(|| unavailable("the catalog's head is gone"))?
+      .verify()?
+      .0
+      .header
+      .defaults;
+    let holders = self
+      .holders(catalog, self.config.quota(catalog)?, &defaults)
+      .await;
+    let mut peers = Peers::new(self);
+    let layout = self
+      .layout(&mut peers, &holders, &record)
+      .await?
+      .ok_or_else(|| unavailable(format!("no holder has the layout record of {content}")))?;
+    let partial = PathBuf::from(format!("{}.kimquy-part", out.display()));
+    let result = self
+      .read_into(catalog, &record, &layout, &holders, &mut peers, &partial)
+      .await;
+    match result {
+      Ok(report) => {
+        fs::rename(&partial, out)?;
+        Ok(report)
+      }
+      Err(e) => {
+        let _ = fs::remove_file(&partial);
+        Err(e)
+      }
+    }
+  }
+
+  async fn read_into(
+    &self,
+    catalog: CatalogId,
+    record: &Record,
+    layout: &Arc<LayoutRecord>,
+    holders: &Holders,
+    peers: &mut Peers<'_>,
+    partial: &Path,
+  ) -> Result<ReadReport, NodeError> {
+    let mut report = ReadReport::default();
+    let file = fs::OpenOptions::new()
+      .write(true)
+      .create_new(true)
+      .open(partial)?;
+    let mut writer =
+      OriginalWriter::new(layout.codec(), file).map_err(|e| unavailable(e.to_string()))?;
+    let params = layout.params();
+    let mut decoder = GroupDecoder::new(params);
+    let content = layout.content_id();
+    for group in 0..layout.group_count() {
+      let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
+      let mut found = 0;
+      let id = |index: usize| ShardId {
+        content_id: content,
+        group: group as u32,
+        index: index as u16,
+      };
+      for (index, slot) in shards.iter_mut().enumerate() {
+        if found == params.data() {
+          break;
+        }
+        if let Ok(Some(bytes)) = self.store.get_shard(id(index)) {
+          *slot = Some(bytes);
+          found += 1;
+          report.from_store += 1;
+        }
+      }
+      for &key in &holders.keys[1..] {
+        if found == params.data() {
+          break;
+        }
+        let claimed: Vec<usize> = match peers.held(key, content).await {
+          Some(pairs) => pairs
+            .iter()
+            .filter(|&&(g, _)| g as usize == group)
+            .map(|&(_, index)| usize::from(index))
+            .collect(),
+          None => continue,
+        };
+        for index in claimed {
+          if found == params.data() {
+            break;
+          }
+          let Some(hash) = layout.shard_hash(group, index) else {
+            continue;
+          };
+          if shards.get(index).is_some_and(Option::is_none)
+            && let Some(bytes) = peers.shard(key, id(index), hash).await
+          {
+            shards[index] = Some(bytes);
+            found += 1;
+            report.from_holders += 1;
+          }
+        }
+      }
+      if found < params.data() {
+        let rebuilt = self
+          .group_from_sources(catalog, record, layout, group)
+          .await?;
+        shards = rebuilt.into_iter().map(Some).collect();
+        report.from_sources += 1;
+      }
+      let group_len = layout.group_len(group).unwrap_or_default();
+      decoder
+        .decode(&shards, group_len, &mut writer)
+        .map_err(|e| unavailable(e.to_string()))?;
+    }
+    let decoded = writer.finish().map_err(|e| unavailable(e.to_string()))?;
+    if decoded.content_id != content {
+      return Err(unavailable("the rebuilt file does not match its ContentID"));
+    }
+    Ok(report)
+  }
+
+  /// Every shard of a group, from the first external source of `record`
+  /// that is enabled for `catalog` and returns bytes matching the layout.
+  pub(super) async fn group_from_sources(
+    &self,
+    catalog: CatalogId,
+    record: &Record,
+    layout: &LayoutRecord,
+    group: usize,
+  ) -> Result<Vec<Vec<u8>>, NodeError> {
+    for reference in &record.sources {
+      let source = self
+        .sources
+        .iter()
+        .find(|s| s.schemes().contains(&reference.scheme.as_str()));
+      let Some(source) = source else {
+        continue;
+      };
+      if !self.config.source_enabled(source.name(), catalog)? {
+        continue;
+      }
+      let (source, identifier, layout) = (Arc::clone(source), reference.id.clone(), layout.clone());
+      let scratch = self.folder.join("tmp");
+      let fetched = tokio::task::spawn_blocking(move || {
+        kimquy_sources::group_shards(source.as_ref(), &identifier, &layout, group, &scratch)
+      })
+      .await
+      .map_err(|e| unavailable(e.to_string()))?;
+      // A source that fails or sends other bytes is skipped for the next one.
+      if let Ok(shards) = fetched {
+        return Ok(shards);
+      }
+    }
+    Err(unavailable(format!(
+      "too few shards of group {group} on holders, and no source of the file answered"
+    )))
+  }
+}

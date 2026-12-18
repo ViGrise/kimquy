@@ -105,6 +105,15 @@ enum Command {
     #[arg(long = "source")]
     sources: Vec<String>,
   },
+  /// Reads a file that a catalog this node keeps lists, from this node's
+  /// store, other holders or the file's external sources, and checks it.
+  Get {
+    /// The file's ContentID, as 64 hexadecimal digits.
+    content_id: String,
+    /// Where to write it; must not exist.
+    #[arg(long)]
+    out: PathBuf,
+  },
   /// Takes the files under a folder or drive that a catalog this node holds
   /// lists, without the network.
   Import {
@@ -447,6 +456,31 @@ fn run(cli: Cli) -> Result<(), String> {
         },
       )
       .map(|_| ())
+    }
+    Command::Get { content_id, out } => {
+      let content: ContentId = content_id.parse()?;
+      let out = absolute(&out)?;
+      let report = match ControlClient::connect(&store).map_err(error)? {
+        Some(node) => match node.send(&Request::Read { content, out }).map_err(error)? {
+          Reply::Read(report) => report,
+          _ => return Err("the node sent no read report".into()),
+        },
+        None => {
+          let config = load_config(&config_path)?;
+          let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+          runtime.block_on(async {
+            let node = Node::start(&store, config).await.map_err(error)?;
+            let read = node.read(content, &out).await;
+            node.shutdown().await.map_err(error)?;
+            read.map_err(error)
+          })?
+        }
+      };
+      eprintln!(
+        "{} shards from this node, {} from other holders, {} groups from sources",
+        report.from_store, report.from_holders, report.from_sources
+      );
+      Ok(())
     }
     Command::Import { folder } => {
       let request = Request::Import {

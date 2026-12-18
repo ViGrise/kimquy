@@ -20,8 +20,10 @@ use kimquy_sources::{HttpSource, Source};
 use kimquy_store::Store;
 use tokio::sync::Notify;
 
+mod read;
 mod replicate;
 
+pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
 
 use crate::control::ControlServer;
@@ -124,6 +126,19 @@ impl Node {
   /// The node's store.
   pub fn store(&self) -> &Store {
     &self.store
+  }
+
+  /// Applies the requests commands send: publishing and importing.
+  pub fn commands(&self) -> Commands {
+    Commands::new(
+      self.publisher.clone(),
+      Importer::new(
+        &self.folder,
+        Arc::clone(&self.store),
+        self.catalogs.clone(),
+        self.config.clone(),
+      ),
+    )
   }
 
   /// Applies changes to the catalogs this node publishes.
@@ -289,16 +304,13 @@ impl Node {
   ) -> Result<(), NodeError> {
     let control = ControlServer::open(&self.folder).await?;
     let changed = Arc::new(Notify::new());
-    let commands = Commands::new(
-      self.publisher.clone(),
-      Importer::new(
-        &self.folder,
-        Arc::clone(&self.store),
-        self.catalogs.clone(),
-        self.config.clone(),
-      ),
-    );
-    let control = tokio::spawn(control.serve(commands, Arc::clone(&changed)));
+    let stopping = Arc::new(Notify::new());
+    let node = Arc::new(self);
+    let control = tokio::spawn(control.serve(
+      Arc::clone(&node),
+      Arc::clone(&changed),
+      Arc::clone(&stopping),
+    ));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
     let ran = loop {
@@ -307,14 +319,16 @@ impl Node {
         () = changed.notified() => {}
         () = &mut stop => break Ok(()),
       }
-      if let Err(e) = self.upkeep().await {
+      if let Err(e) = node.upkeep().await {
         break Err(e);
       }
     };
-    control.abort();
+    stopping.notify_one();
     let _ = control.await;
     ran?;
-    self.shutdown().await
+    let node = Arc::try_unwrap(node)
+      .map_err(|_| NodeError::Unavailable("a control request still holds the node".into()))?;
+    node.shutdown().await
   }
 
   /// Saves the peer cache and closes every connection.
