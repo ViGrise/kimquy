@@ -35,7 +35,7 @@ pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LI
 use crate::control::ControlServer;
 use crate::locate::{IpData, Location};
 use crate::{
-  Catalogs, Commands, Importer, NodeConfig, NodeError, NodeProvider, Publisher, lock,
+  Blocklist, Catalogs, Commands, Importer, NodeConfig, NodeError, NodeProvider, Publisher, lock,
   publish_catalog, sync_catalog,
 };
 
@@ -90,6 +90,8 @@ pub struct Node {
   _wire: Option<Wire>,
   /// Country and network data for IP addresses.
   ip_data: IpData,
+  /// ContentIDs the node refuses to store or serve.
+  blocklist: Arc<Blocklist>,
   /// Where this node saw each holder, from the addresses it was reached at.
   seen: Mutex<HashMap<[u8; 32], Location>>,
   /// Locations of relays by URL, with when they were looked up.
@@ -122,10 +124,11 @@ impl Node {
     };
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
-    let provider = Arc::new(NodeProvider::new(
-      catalogs.clone(),
-      Some(Arc::clone(&store)),
-    ));
+    let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
+    let provider = Arc::new(
+      NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
+        .with_blocklist(Arc::clone(&blocklist)),
+    );
     let network = Network::bind(&net_config, provider).await?;
     let cached = load_peers(&folder.join(PEERS_FILE))?;
     network.join(&cached, &net_config.seed_records()?).await;
@@ -138,6 +141,7 @@ impl Node {
       audited: Mutex::new(HashMap::new()),
       sources: start_sources(folder, &config, &network).await?,
       ip_data: config.ip_data()?,
+      blocklist,
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
       _wire: wire,
@@ -197,12 +201,19 @@ impl Node {
     let mut report = Upkeep::default();
     self.network.join(&[], &[]).await;
     let _ = self.network.dht().publish_address().await;
-    for catalog in self.config.subscriptions() {
+    let mut followed = self.config.subscriptions();
+    for feed in self.config.blocklist_feeds()? {
+      if !followed.contains(&feed) {
+        followed.push(feed);
+      }
+    }
+    for catalog in followed {
       match sync_catalog(&self.network, &self.catalogs, catalog).await {
         Ok(_) => report.synced.push(catalog),
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
+    self.blocklist.refresh(&self.config, &self.catalogs)?;
     let location = self.own_location().await;
     for catalog in self.held()? {
       let quota = self.config.quota(catalog)?;

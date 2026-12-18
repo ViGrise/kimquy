@@ -9,18 +9,36 @@ use kimquy_erasure::{LayoutId, ShardId};
 use kimquy_net::Provider;
 use kimquy_store::Store;
 
-use crate::Catalogs;
+use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
 pub struct NodeProvider {
   catalogs: Catalogs,
   store: Option<Arc<Store>>,
+  blocklist: Option<Arc<Blocklist>>,
 }
 
 impl NodeProvider {
   /// Serves `catalogs`, and shards from `store` when the node holds any.
   pub fn new(catalogs: Catalogs, store: Option<Arc<Store>>) -> Self {
-    Self { catalogs, store }
+    Self {
+      catalogs,
+      store,
+      blocklist: None,
+    }
+  }
+
+  /// Serves no shard of a file `blocklist` blocks, and claims none.
+  pub fn with_blocklist(mut self, blocklist: Arc<Blocklist>) -> Self {
+    self.blocklist = Some(blocklist);
+    self
+  }
+
+  fn blocked(&self, content: &[u8; 32]) -> bool {
+    self
+      .blocklist
+      .as_ref()
+      .is_some_and(|b| b.contains(&kimquy_content::ContentId(*content)))
   }
 }
 
@@ -40,6 +58,9 @@ impl Provider for NodeProvider {
   }
 
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
+    if self.blocked(&id.content_id.0) {
+      return Ok(None);
+    }
     match &self.store {
       Some(store) => store.get_shard(id).map_err(io::Error::other),
       None => Ok(None),
@@ -50,6 +71,9 @@ impl Provider for NodeProvider {
     let Some(store) = &self.store else {
       return Ok(Vec::new());
     };
+    if self.blocked(content) {
+      return Ok(Vec::new());
+    }
     let shards = store
       .shards_of(kimquy_content::ContentId(*content))
       .map_err(io::Error::other)?;

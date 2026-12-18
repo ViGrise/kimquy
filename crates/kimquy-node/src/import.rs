@@ -14,7 +14,7 @@ use kimquy_erasure::encode_file;
 use kimquy_store::{Owner, Store};
 
 use crate::publish::{LayoutOnly, encode_options};
-use crate::{Catalogs, NodeConfig, NodeError};
+use crate::{Blocklist, Catalogs, NodeConfig, NodeError};
 
 /// What an import took.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,7 +68,11 @@ impl Importer {
   /// only when it matches the record's LayoutID, so import needs no network.
   pub fn import(&self, dir: &Path) -> Result<Imported, NodeError> {
     let mut report = Imported::default();
-    let wanted = self.wanted()?;
+    let blocklist = Blocklist::load(&self.config, &self.catalogs)?;
+    let mut wanted = self.wanted()?;
+    for candidates in wanted.values_mut() {
+      candidates.retain(|w| !blocklist.contains(&w.record.content_id));
+    }
     let skip = fs::canonicalize(&self.folder).ok();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {

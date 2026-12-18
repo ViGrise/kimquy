@@ -138,7 +138,7 @@ impl Node {
     let mut report = Replication::default();
     let owner = Owner(catalog.0);
     for content in self.store.owned_by(owner).map_err(store_error)? {
-      if view.get(&content.0).is_none() {
+      if view.get(&content.0).is_none() || self.blocklist.contains(&content) {
         self.store.release(owner, content).map_err(store_error)?;
         report.released += 1;
       }
@@ -154,7 +154,10 @@ impl Node {
         .whole_file_path(content)
         .map_err(store_error)?
         .is_some();
-      if whole || !self.config.allows(catalog, &record.license)? {
+      if whole
+        || !self.config.allows(catalog, &record.license)?
+        || self.blocklist.contains(&content)
+      {
         continue;
       }
       let Some(layout) = self.layout(&mut peers, holders, record).await? else {

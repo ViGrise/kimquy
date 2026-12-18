@@ -84,6 +84,20 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: false,
     default: || Value::None,
   },
+  // ContentIDs the node refuses to store or serve, and the blocklist feeds,
+  // by CatalogID, whose entries it refuses too.
+  OptionSpec {
+    name: "blocklist.local",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "blocklist.feeds",
+    kind: Kind::List,
+    catalog: false,
+    default: || Value::List(vec![]),
+  },
   OptionSpec {
     name: "network.dht_per_range",
     kind: Kind::Count,

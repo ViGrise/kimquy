@@ -68,6 +68,11 @@ impl Node {
     if out.exists() {
       return Err(unavailable(format!("{} already exists", out.display())));
     }
+    if self.blocklist.contains(&content) {
+      return Err(NodeError::Refused(format!(
+        "{content} is on this node's blocklist"
+      )));
+    }
     let (catalog, record) = self
       .find(content)?
       .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;

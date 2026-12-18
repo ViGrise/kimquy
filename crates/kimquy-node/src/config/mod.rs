@@ -13,6 +13,7 @@ use std::fmt;
 use std::net::SocketAddr;
 
 use kimquy_catalog::{CatalogId, License};
+use kimquy_content::ContentId;
 use kimquy_net::{AddressMode, NetConfig};
 use toml::{Table, Value as Toml};
 
@@ -149,6 +150,8 @@ impl NodeConfig {
     }
     config.net_config([0; 32])?.validate()?;
     config.check_plugins()?;
+    config.blocklist_local()?;
+    config.blocklist_feeds()?;
     config.check_sources()?;
     config.transport()?;
     Ok(config)
@@ -265,6 +268,30 @@ impl NodeConfig {
       path("ip_data.country_file")?.as_deref(),
       path("ip_data.network_file")?.as_deref(),
     )
+  }
+
+  /// The ContentIDs in `blocklist.local`.
+  pub fn blocklist_local(&self) -> Result<Vec<ContentId>, NodeError> {
+    self
+      .list("blocklist.local")?
+      .iter()
+      .map(|id| {
+        id.parse()
+          .map_err(|_| config_error(format!("blocklist.local: {id} is not a ContentID")))
+      })
+      .collect()
+  }
+
+  /// The blocklist feeds in `blocklist.feeds`.
+  pub fn blocklist_feeds(&self) -> Result<Vec<CatalogId>, NodeError> {
+    self
+      .list("blocklist.feeds")?
+      .iter()
+      .map(|id| {
+        id.parse()
+          .map_err(|_| config_error(format!("blocklist.feeds: {id} is not a CatalogID")))
+      })
+      .collect()
   }
 
   fn relay_only(&self) -> Result<bool, NodeError> {

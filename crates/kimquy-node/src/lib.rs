@@ -4,6 +4,7 @@
 //! syncs catalogs, serves and fetches shards, and runs replication. See
 //! `docs/design.md`, sections 2 and 9.
 
+mod blocklist;
 mod catalogs;
 mod commands;
 mod config;
@@ -15,6 +16,7 @@ mod provider;
 mod publish;
 mod sync;
 
+pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
 pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
