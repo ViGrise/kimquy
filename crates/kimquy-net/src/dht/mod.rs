@@ -36,7 +36,11 @@ use table::RoutingTable;
 pub const K: usize = 20;
 /// Disjoint paths of a lookup; each queries one node at a time.
 pub const PATHS: usize = 3;
-const RPC_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a node may take to answer one request; it allows for one relay hop.
+const RPC_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a node that did not answer is left out of lookups, unless it
+/// is heard from first.
+const UNREACHABLE_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// One node's view of the DHT. Cloning shares it.
 #[derive(Clone)]
@@ -63,6 +67,8 @@ pub(crate) struct Inner {
   table: Mutex<RoutingTable>,
   store: Mutex<RecordStore>,
   connections: Mutex<HashMap<[u8; 32], Connection>>,
+  /// Nodes whose last request failed, and when.
+  unreachable: Mutex<HashMap<NodeId, std::time::Instant>>,
 }
 
 impl fmt::Debug for Dht {
@@ -111,6 +117,7 @@ impl Dht {
         table: Mutex::new(RoutingTable::new(own, per_range)),
         store: Mutex::new(RecordStore::default()),
         connections: Mutex::new(HashMap::new()),
+        unreachable: Mutex::new(HashMap::new()),
       }),
     })
   }
@@ -324,16 +331,23 @@ impl Dht {
       Some((kind, key)) => Query::FindValue(kind, key),
       None => Query::FindNode(target),
     };
+    // Each path sends its next query as soon as its last one ends, so a node
+    // that does not answer holds up only its own path.
+    let mut calls = JoinSet::new();
+    let mut busy = [false; PATHS];
     loop {
-      let mut calls = JoinSet::new();
       for (path, shortlist) in paths.iter().enumerate() {
+        if busy[path] {
+          continue;
+        }
         let next = shortlist
           .values()
           .take(K)
-          .find(|r| !used.contains(&r.node_id()))
+          .find(|r| !used.contains(&r.node_id()) && !self.recently_unreachable(&r.node_id()))
           .cloned();
         let Some(record) = next else { continue };
         used.insert(record.node_id());
+        busy[path] = true;
         let dht = self.clone();
         let query = query.clone();
         calls.spawn(async move {
@@ -344,31 +358,36 @@ impl Dht {
           (path, record, result)
         });
       }
-      if calls.is_empty() {
+      let Some(Ok((path, record, result))) = calls.join_next().await else {
         break;
-      }
-      while let Some(Ok((path, record, result))) = calls.join_next().await {
-        let distance = record.node_id().distance(&target);
-        match result {
-          Ok(response) => {
-            values.extend(response.values);
-            for node in response.nodes {
-              if node.node_id() != self.inner.own {
-                paths[path]
-                  .entry(node.node_id().distance(&target))
-                  .or_insert(node);
-              }
+      };
+      busy[path] = false;
+      let distance = record.node_id().distance(&target);
+      match result {
+        Ok(response) => {
+          values.extend(response.values);
+          for node in response.nodes {
+            if node.node_id() != self.inner.own {
+              paths[path]
+                .entry(node.node_id().distance(&target))
+                .or_insert(node);
             }
-            answered.insert(distance, record);
           }
-          Err(_) => {
-            paths[path].remove(&distance);
-            lock(&self.inner.table).remove(&record.node_id());
-          }
+          answered.insert(distance, record);
+        }
+        Err(_) => {
+          paths[path].remove(&distance);
+          lock(&self.inner.table).remove(&record.node_id());
         }
       }
     }
     (answered.into_values().take(K).collect(), values)
+  }
+
+  fn recently_unreachable(&self, node: &NodeId) -> bool {
+    lock(&self.inner.unreachable)
+      .get(node)
+      .is_some_and(|at| at.elapsed() < UNREACHABLE_FOR)
   }
 
   /// Sends one request and learns the peer's contact from the answer.
@@ -381,20 +400,26 @@ impl Dht {
     let response = match result {
       Ok(Ok(response)) => response,
       Ok(Err(e)) => {
-        lock(&self.inner.connections).remove(addr.id.as_bytes());
+        self.unreachable(addr);
         return Err(e);
       }
       Err(_) => {
-        lock(&self.inner.connections).remove(addr.id.as_bytes());
+        self.unreachable(addr);
         return Err(NetError::Stream("the peer did not answer in time".into()));
       }
     };
+    lock(&self.inner.unreachable).remove(&NodeId::of(addr.id.as_bytes()));
     if let Some(from) = &response.from
       && from.public_key == *addr.id.as_bytes()
     {
       lock(&self.inner.table).insert(from.clone());
     }
     Ok(response)
+  }
+
+  fn unreachable(&self, addr: &EndpointAddr) {
+    lock(&self.inner.connections).remove(addr.id.as_bytes());
+    lock(&self.inner.unreachable).insert(NodeId::of(addr.id.as_bytes()), std::time::Instant::now());
   }
 
   async fn exchange(
@@ -435,6 +460,7 @@ impl Dht {
   async fn answer(&self, peer_key: [u8; 32], request: DhtRequest) -> DhtResponse {
     // Only a record that belongs to the connected peer enters the table.
     if let Some(from) = request.from.filter(|r| r.public_key == peer_key) {
+      lock(&self.inner.unreachable).remove(&from.node_id());
       lock(&self.inner.table).insert(from);
     }
     let mut response = DhtResponse {
