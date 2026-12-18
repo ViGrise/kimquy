@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kimquy_bittorrent::{Torrent, torrent_of_file};
 use kimquy_catalog::{
   Branch, CatalogHead, CatalogId, CompressionCodec, Genesis, Header, HeaderChain, License,
   PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
@@ -356,7 +357,8 @@ fn publish_file(
   let head = catalogs
     .head(&catalog)?
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
-  let options = encode_options(&placing.encoding.over(&head.verify()?.0.header.defaults));
+  let params = placing.encoding.over(&head.verify()?.0.header.defaults);
+  let options = encode_options(&params);
   let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
   let _ = fs::remove_file(&stored_path);
   let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
@@ -374,6 +376,21 @@ fn publish_file(
       .map_err(store_error)?;
   }
 
+  let mut info = info;
+  if params.create_torrent.unwrap_or(true) {
+    let torrent = torrent_file(store_folder, content_id, file)?;
+    let btih = torrent.btih();
+    if !info
+      .sources
+      .iter()
+      .any(|s| s.scheme == "btih" && s.id == btih)
+    {
+      info.sources.push(SourceRef {
+        scheme: "btih".into(),
+        id: btih,
+      });
+    }
+  }
   let media_type = info
     .media_type
     .unwrap_or_else(|| guess_media_type(&info.path).into());
@@ -419,6 +436,39 @@ fn publish_file(
     Ok(())
   })?;
   Ok(content_id)
+}
+
+/// The folder in the store that keeps the torrents of whole files.
+pub(crate) const TORRENTS_FOLDER: &str = "torrents";
+
+/// The infohash, in hexadecimal, of the torrent the store folder keeps for
+/// `content`, if it keeps one.
+pub(crate) fn kept_torrent(store_folder: &Path, content: ContentId) -> Option<String> {
+  let kept = store_folder.join(TORRENTS_FOLDER).join(content.to_string());
+  fs::read(kept)
+    .ok()
+    .and_then(Torrent::from_bytes)
+    .map(|t| t.btih())
+}
+
+/// The torrent of `file`, whose ContentID is `content`: kept in the store
+/// folder, or created from the file and kept. A torrent depends only on the
+/// file's bytes, so a kept one stays valid.
+pub(crate) fn torrent_file(
+  store_folder: &Path,
+  content: ContentId,
+  file: &Path,
+) -> Result<Torrent, NodeError> {
+  let kept = store_folder.join(TORRENTS_FOLDER).join(content.to_string());
+  if let Some(torrent) = fs::read(&kept).ok().and_then(Torrent::from_bytes) {
+    return Ok(torrent);
+  }
+  let torrent = torrent_of_file(file, &content.to_string())?;
+  fs::create_dir_all(store_folder.join(TORRENTS_FOLDER))?;
+  let partial = kept.with_extension("partial");
+  fs::write(&partial, &torrent.bytes)?;
+  fs::rename(&partial, &kept)?;
+  Ok(torrent)
 }
 
 fn unpublish_file(

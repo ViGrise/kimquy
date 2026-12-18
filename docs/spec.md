@@ -177,6 +177,12 @@ A source plugin is a program that the operator installs and names in `sources.<p
 
 Vectors: `tests/vectors/plugin-v1.json`, with the request lines the node writes and example replies.
 
+### Torrents
+
+The torrent a publisher creates for a file is a BitTorrent v1 single-file torrent whose bencoded info dictionary holds exactly `length` (the file's length in bytes), `name` (the file's ContentID in lowercase hexadecimal), `piece length` (1048576) and `pieces` (the SHA-1 of each 1 MiB piece, the last one shorter), with keys in sorted order. The infohash is the SHA-1 of that dictionary, and the record lists it as the `btih` source of the file in lowercase hexadecimal. The torrent file is a dictionary holding only `info`.
+
+Vectors: `tests/vectors/torrent-v1.json`, with files of three lengths, their ContentIDs and infohashes.
+
 ## 7. Versions
 
 A change to any format here takes a new format number or a new ALPN, new test vectors and a decision-log entry in the design. New optional fields go in open maps as `x-` extensions, or in a new version.

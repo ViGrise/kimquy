@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
 
+use kimquy_bittorrent::BitTorrentOptions;
 use kimquy_catalog::{CatalogId, License};
 use kimquy_content::ContentId;
 use kimquy_net::{AddressMode, NetConfig, ServeLimits};
@@ -274,6 +275,33 @@ impl NodeConfig {
     )
   }
 
+  /// Whether the node seeds the torrents of `catalog`'s whole files.
+  pub fn seeds(&self, catalog: CatalogId) -> Result<bool, NodeError> {
+    self.enabled("bittorrent.seed", catalog)
+  }
+
+  /// The BitTorrent client's options for the store folder `folder`: it
+  /// accepts peers when any catalog seeds.
+  pub fn bittorrent(&self, folder: &std::path::Path) -> Result<BitTorrentOptions, NodeError> {
+    let seeding = std::iter::once(&self.global)
+      .chain(self.catalogs.values())
+      .any(|values| values.get("bittorrent.seed") == Some(&Value::Flag(true)));
+    let bind = match self.get("bittorrent.bind", Scope::Global)?.0 {
+      Value::Text(addr) => addr
+        .parse::<SocketAddr>()
+        .map_err(|e| config_error(format!("bittorrent.bind: {e}")))?,
+      _ => SocketAddr::from(([0, 0, 0, 0], 0)),
+    };
+    Ok(BitTorrentOptions {
+      folder: folder.to_path_buf(),
+      dht: true,
+      peers: Vec::new(),
+      listen: seeding.then_some(bind),
+      upload_rate: self.number("bittorrent.upload_rate", Scope::Global)?,
+      download_rate: self.number("bittorrent.download_rate", Scope::Global)?,
+    })
+  }
+
   /// The publish folders, from the `[[folder]]` tables.
   pub fn folders(&self) -> &[PublishFolder] {
     &self.folders
@@ -366,6 +394,11 @@ impl NodeConfig {
       let source = name
         .strip_prefix("sources.")
         .and_then(|rest| rest.strip_suffix(".enabled"));
+      if name == "bittorrent.seed" && value == &Value::Flag(true) {
+        return Err(config_error(
+          "bittorrent.seed = true shows the node's address to every peer of the swarm, which network.address = \"relay-only\" forbids".into(),
+        ));
+      }
       if let Some(source) = source
         && value == &Value::Flag(true)
         && exposes(source)

@@ -248,6 +248,35 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  // Seeding the torrents of the whole files a catalog's node keeps. A swarm
+  // shows every peer's address, so it waits for the operator, as the
+  // BitTorrent source does.
+  OptionSpec {
+    name: "bittorrent.seed",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(false),
+  },
+  // The address and port the BitTorrent client accepts peers on; any when unset.
+  OptionSpec {
+    name: "bittorrent.bind",
+    kind: Kind::SocketAddr,
+    catalog: false,
+    default: || Value::None,
+  },
+  // Bytes per second the BitTorrent client uploads and downloads; 0 for no limit.
+  OptionSpec {
+    name: "bittorrent.upload_rate",
+    kind: Kind::Size,
+    catalog: false,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "bittorrent.download_rate",
+    kind: Kind::Size,
+    catalog: false,
+    default: || Value::Number(0),
+  },
   // Bytes per second the node serves on the fetch protocol: in total, to
   // every peer that is not an audited holder together, and to each such
   // peer; 0 for no limit. Audited holders draw on the total alone.

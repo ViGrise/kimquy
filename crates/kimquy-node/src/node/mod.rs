@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use kimquy_bittorrent::{BitTorrentOptions, BitTorrentSource};
+use kimquy_bittorrent::{BitTorrentClient, BitTorrentSource};
 use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
 use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::Network;
@@ -27,6 +27,7 @@ mod needs;
 mod pace;
 mod read;
 mod replicate;
+mod seed;
 mod status;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
@@ -66,6 +67,8 @@ pub struct Upkeep {
   pub audits: Vec<(CatalogId, Audits)>,
   /// What the scan of each publish folder found or published.
   pub folders: Vec<FolderReport>,
+  /// Torrents the node seeds after the round.
+  pub seeding: usize,
   /// Catalogs that failed to sync or publish, with the reason. A failure
   /// leaves the other catalogs and later rounds unaffected.
   pub failed: Vec<(CatalogId, String)>,
@@ -115,6 +118,8 @@ pub struct Node {
   audited: Mutex<HashMap<CatalogId, u64>>,
   /// External sources, used when holders cannot rebuild a group.
   sources: Vec<Arc<dyn Source>>,
+  /// The BitTorrent client, which reads `btih` sources and seeds.
+  bittorrent: Arc<BitTorrentClient>,
   /// The pluggable transport relay connections go through, while it runs.
   _wire: Option<Wire>,
   /// Country and network data for IP addresses.
@@ -171,6 +176,10 @@ impl Node {
     let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone());
+    let bittorrent = Arc::new(BitTorrentClient::new(
+      config.bittorrent(&folder.join(BITTORRENT_FOLDER))?,
+      tokio::runtime::Handle::current(),
+    ));
     Ok(Self {
       folders: PublishFolders::new(
         config.folders().to_vec(),
@@ -182,7 +191,8 @@ impl Node {
       standing,
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
-      sources: start_sources(folder, &config, &network).await?,
+      sources: start_sources(folder, &config, &network, &bittorrent).await?,
+      bittorrent,
       ip_data: config.ip_data()?,
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),
@@ -316,6 +326,7 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
+    report.seeding = self.seed().await?;
     report.indexed = self.index().await?;
     self.network.dht().expire();
     save_peers(
@@ -481,6 +492,7 @@ async fn start_sources(
   folder: &Path,
   config: &NodeConfig,
   network: &Network,
+  bittorrent: &Arc<BitTorrentClient>,
 ) -> Result<Vec<Arc<dyn Source>>, NodeError> {
   let mut sources: Vec<Arc<dyn Source>> = vec![
     Arc::new(HttpSource::new()),
@@ -488,14 +500,7 @@ async fn start_sources(
       network.endpoint().clone(),
       tokio::runtime::Handle::current(),
     )),
-    Arc::new(BitTorrentSource::new(
-      BitTorrentOptions {
-        folder: folder.join(BITTORRENT_FOLDER),
-        dht: true,
-        peers: Vec::new(),
-      },
-      tokio::runtime::Handle::current(),
-    )),
+    Arc::new(BitTorrentSource::new(Arc::clone(bittorrent))),
   ];
   for plugin in config.plugins()? {
     let scratch = folder.join("tmp");

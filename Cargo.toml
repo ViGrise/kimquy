@@ -63,6 +63,10 @@ getrandom = "0.4.4"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 toml = "1.2.3"
+# Piece hashes of the torrents a node creates; BitTorrent v1 uses SHA-1.
+sha1 = "0.11.0"
+# The error type of librqbit's storage trait, which the seeding storage implements.
+anyhow = "1.0.105"
 # Matches publish folder files against `.kimquyignore`, in `.gitignore` syntax.
 ignore = "0.4.35"
 clap = { version = "4.6.10", features = ["derive"] }

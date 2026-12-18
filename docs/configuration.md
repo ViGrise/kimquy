@@ -84,8 +84,9 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `bittorrent.seed` *(not built yet)* | global, catalog, file | on with a public address, off with `relay-only` |
-| `bittorrent.upload_rate`, `bittorrent.download_rate` *(not built yet)* | global, catalog | no limit |
+| `bittorrent.seed` (seed the torrents of the whole files the node keeps for a catalog; refused with `relay-only`) | global, catalog | off |
+| `bittorrent.bind` (local address and port the BitTorrent client accepts peers on while it seeds) | global | any |
+| `bittorrent.upload_rate`, `bittorrent.download_rate` (bytes per second) | global | no limit |
 | `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |
 
 ### `serve`
@@ -130,7 +131,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 ## Publisher parameters
 
-Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). The folder and file scopes of `healing.threshold`, and torrent creation, are not built yet.
+Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). The folder and file scopes of `healing.threshold` and `bittorrent.create_torrent` are not built yet.
 
 | Publisher parameter | Scopes | Default |
 | --- | --- | --- |
@@ -140,4 +141,4 @@ Every parameter below is part of the signed catalog format. `kimquy catalog crea
 | `placement.max_share_per_country`, `placement.max_share_per_network` | catalog | 25% |
 | `audits.per_holder_per_day` | catalog | 20 |
 | `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` | catalog, folder, file | `auto`, 19, 10% |
-| `bittorrent.create_torrent` | catalog, folder, file | on |
+| `bittorrent.create_torrent` | catalog | on |

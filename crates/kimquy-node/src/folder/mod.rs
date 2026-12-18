@@ -19,6 +19,7 @@ pub use settings::{FileSettings, OnDelete, PublishFolder, SIDECAR_SUFFIX};
 pub use walk::IGNORE_FILE;
 
 use crate::node::MAX_LISTED;
+use crate::publish::kept_torrent;
 use crate::{FileInfo, NodeError, Placing, Publisher, lock};
 
 /// File names in a report: how many there are, and the first
@@ -179,7 +180,7 @@ impl PublishFolders {
       };
       if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
         claimed.insert(link.content, name.clone());
-        if described(&branch, link.content, &info) {
+        if described(&branch, link.content, &info, &self.store_folder) {
           report.unchanged += 1;
           continue;
         }
@@ -269,14 +270,24 @@ impl PublishFolders {
   }
 }
 
-/// Whether the branch already lists `content` with `info`.
-fn described(branch: &Branch, content: ContentId, info: &FileInfo) -> bool {
+/// Whether the branch already lists `content` with `info`. The torrent the
+/// node created for the file at publish counts as part of `info`.
+fn described(branch: &Branch, content: ContentId, info: &FileInfo, store_folder: &Path) -> bool {
+  let created = kept_torrent(store_folder, content);
   branch.entries().get(&content.0).is_some_and(|record| {
+    let sources: Vec<_> = record
+      .sources
+      .iter()
+      .filter(|s| {
+        info.sources.contains(s) || !(s.scheme == "btih" && Some(&s.id) == created.as_ref())
+      })
+      .cloned()
+      .collect();
     record.path == info.path
       && record.title == info.title
       && record.license == info.license
       && record.attribution == info.attribution
-      && record.sources == info.sources
+      && sources == info.sources
   })
 }
 
