@@ -92,6 +92,17 @@ impl<'a> Peers<'a> {
       .await
       .ok()?
       .ok()??;
-    (blake3::hash(&bytes).as_bytes() == hash).then_some(bytes)
+    if blake3::hash(&bytes).as_bytes() != hash {
+      self.misbehaved(key);
+      return None;
+    }
+    Some(bytes)
+  }
+
+  /// Takes the standing of the holder `key`, which sent bytes that fail
+  /// their hash, and asks it nothing more this round.
+  pub(in crate::node) fn misbehaved(&mut self, key: [u8; 32]) {
+    crate::lock(&self.node.standing).misbehaved(key, crate::node::now());
+    self.open.insert(key, None);
   }
 }

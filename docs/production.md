@@ -53,6 +53,10 @@ A node with IP data checks the locations that holders declare ([diversity limit]
 
 HTTP and iroh-blobs sources are on for a node with a public address, so readers and healing can fetch from the archives and providers that catalog records name ([external sources](sources.md)). The BitTorrent source is off until the operator sets `sources.bittorrent.enabled = true`, globally or per catalog: a BitTorrent swarm shows the address of every peer to every other peer, including parties that watch swarms for copyright claims, and an operator such as a library or university may not want its address listed there even for lawful content. While it reads a `btih` source, the node joins the Mainline DHT and the swarm, and it may upload pieces to other peers until the read ends.
 
+## Serving limits
+
+Reading is open to any peer, and a node that only reads is welcome, so a holder protects its upload with limits on what it serves rather than by refusing readers. `serve.upload_rate` caps everything the node serves on the fetch protocol, `serve.reader_rate` caps what it serves to all peers that are not audited holders together, and `serve.peer_rate` caps each such peer ([configuration](configuration.md#serve)). A holder that passed an audit of this node is served under `serve.upload_rate` alone, so self-healing keeps moving while readers wait for their share. Audit answers and DHT messages are small and not limited.
+
 ## Quotas and subscriptions
 
 Each `[catalog."<catalog-id>"]` table subscribes the node to that catalog, and `storage.quota` sets the space the node gives it. A catalog with `storage.quota = 0` is metadata only: searchable and readable, with nothing held. `licenses.allow` limits which licenses the node holds, and `blocklist.feeds` and `blocklist.local` name the content it refuses ([removal and complaints](catalogs.md#removal-and-complaints)).

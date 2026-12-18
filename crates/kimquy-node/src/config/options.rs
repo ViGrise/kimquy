@@ -231,6 +231,27 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     default: || Value::Flag(true),
   },
+  // Bytes per second the node serves on the fetch protocol: in total, to
+  // every peer that is not an audited holder together, and to each such
+  // peer; 0 for no limit. Audited holders draw on the total alone.
+  OptionSpec {
+    name: "serve.upload_rate",
+    kind: Kind::Size,
+    catalog: false,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "serve.reader_rate",
+    kind: Kind::Size,
+    catalog: false,
+    default: || Value::Number(0),
+  },
+  OptionSpec {
+    name: "serve.peer_rate",
+    kind: Kind::Size,
+    catalog: false,
+    default: || Value::Number(0),
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,

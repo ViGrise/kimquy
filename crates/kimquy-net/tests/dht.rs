@@ -61,6 +61,7 @@ fn config(seed: u8) -> NetConfig {
     dht_per_range: 20,
     seeds: vec![],
     proxy: None,
+    serve: Default::default(),
   }
 }
 

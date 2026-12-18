@@ -108,8 +108,13 @@ impl Node {
         continue;
       };
       let fetched = tokio::time::timeout(PEER_TIMEOUT, peer.object(&record.layout_id.0)).await;
-      let Ok(Ok(Some(bytes))) = fetched else {
-        continue;
+      let bytes = match fetched {
+        Ok(Ok(Some(bytes))) => bytes,
+        Ok(Err(kimquy_net::NetError::HashMismatch)) => {
+          peers.misbehaved(key);
+          continue;
+        }
+        _ => continue,
       };
       let Ok(layout) = LayoutRecord::decode(&bytes) else {
         continue;

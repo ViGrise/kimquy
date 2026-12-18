@@ -1,6 +1,8 @@
 //! Operator options of the network layer and the Iroh endpoint they build.
 
 use iroh::endpoint::{Builder, presets};
+
+use crate::limits::ServeLimits;
 use iroh::{RelayMode, RelayUrl, SecretKey};
 
 use crate::NetError;
@@ -40,6 +42,8 @@ pub struct NetConfig {
   /// HTTP CONNECT proxy that relay connections go through, such as the one
   /// a pluggable transport runs (`http://127.0.0.1:41234`).
   pub proxy: Option<String>,
+  /// `serve.upload_rate`, `serve.reader_rate` and `serve.peer_rate`.
+  pub serve: ServeLimits,
 }
 
 /// Default of [`NetConfig::dht_per_range`].

@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/Kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `audits`, `healing`, `blocklist`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/Kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `serve`, `audits`, `healing`, `blocklist`, `cache` and `search`, followed by the publisher parameters.
 
 ```toml
 [network]
@@ -86,6 +86,16 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `bittorrent.seed` *(not built yet)* | global, catalog, file | on with a public address, off with `relay-only` |
 | `bittorrent.upload_rate`, `bittorrent.download_rate` *(not built yet)* | global, catalog | no limit |
 | `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |
+
+### `serve`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `serve.upload_rate` (bytes per second the node serves on the fetch protocol, in total) | global | 0: no limit |
+| `serve.reader_rate` (bytes per second served to every peer that is not an audited holder, together) | global | 0: no limit |
+| `serve.peer_rate` (bytes per second served to each peer that is not an audited holder) | global | 0: no limit |
+
+Holders that passed an audit of this node draw on `serve.upload_rate` alone, so readers cannot hold up the shards that healing needs ([serving limits](production.md#serving-limits)).
 
 ### `audits`
 

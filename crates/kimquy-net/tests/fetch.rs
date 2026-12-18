@@ -23,9 +23,15 @@ struct Fixed {
   shards: HashMap<ShardId, Vec<u8>>,
   heads: HashMap<[u8; 32], Vec<u8>>,
   lie: bool,
+  /// The peer served as an audited holder.
+  audited: Option<[u8; 32]>,
 }
 
 impl Provider for Fixed {
+  fn audited_holder(&self, peer: &[u8; 32]) -> bool {
+    self.audited.as_ref() == Some(peer)
+  }
+
   fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
     Ok(self.objects.get(hash).map(|b| {
       if self.lie {
@@ -85,6 +91,7 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
     dht_per_range: DEFAULT_DHT_PER_RANGE,
     seeds: vec![],
     proxy: None,
+    serve: Default::default(),
   }
 }
 
@@ -110,7 +117,52 @@ fn provider(lie: bool) -> Arc<Fixed> {
     shards: HashMap::from([(shard, vec![1, 2, 3, 4]), (AUDITED, audited_shard())]),
     heads: HashMap::from([([5; 32], b"heads".to_vec())]),
     lie,
+    audited: None,
   })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn readers_are_served_at_the_peer_rate_and_audited_holders_are_not() -> TestResult {
+  let big = vec![7; 400_000];
+  let hash = *blake3::hash(&big).as_bytes();
+  let holder_key = [12; 32];
+  let mut serving = config(10, AddressMode::Public, vec![]);
+  serving.serve.peer_rate = 500_000;
+  let server = Network::bind(
+    &serving,
+    Arc::new(Fixed {
+      objects: HashMap::from([(hash, big)]),
+      audited: Some(*iroh::SecretKey::from_bytes(&holder_key).public().as_bytes()),
+      ..Fixed::default()
+    }),
+  )
+  .await?;
+  // Two objects of 400 kB at 500 kB/s: the second waits about 0.8 s.
+  let timed = |seed: [u8; 32]| {
+    let server_addr = server.addr();
+    async move {
+      let mut client_config = config(0, AddressMode::Public, vec![]);
+      client_config.secret_key = seed;
+      let client = Network::bind(&client_config, Arc::new(Fixed::default())).await?;
+      let peer = client.connect(server_addr).await?;
+      let start = std::time::Instant::now();
+      for _ in 0..2 {
+        peer.object(&hash).await?.ok_or("no object")?;
+      }
+      let elapsed = start.elapsed();
+      client.shutdown().await?;
+      Ok::<_, Box<dyn Error>>(elapsed)
+    }
+  };
+  let reader = timed([11; 32]).await?;
+  assert!(
+    reader >= std::time::Duration::from_millis(700),
+    "{reader:?}"
+  );
+  let holder = timed(holder_key).await?;
+  assert!(holder < std::time::Duration::from_millis(500), "{holder:?}");
+  server.shutdown().await?;
+  Ok(())
 }
 
 #[tokio::test]
@@ -280,6 +332,7 @@ fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
     dht_per_range: DEFAULT_DHT_PER_RANGE,
     seeds: vec![],
     proxy: None,
+    serve: Default::default(),
   };
   assert!(matches!(cfg.validate(), Err(NetError::Config(_))));
 }

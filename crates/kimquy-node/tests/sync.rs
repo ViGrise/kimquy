@@ -33,6 +33,7 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
       dht_per_range: 20,
       seeds: vec![],
       proxy: None,
+      serve: Default::default(),
     };
     nodes.push(
       Network::bind(

@@ -10,6 +10,7 @@ use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
 use crate::handler::{AuditHandler, FetchHandler};
+use crate::limits::Limiter;
 use crate::peer::Peer;
 use crate::{FETCH_ALPN, NetConfig, NetError, Provider, bootstrap};
 
@@ -64,7 +65,13 @@ impl Network {
           provider: Arc::clone(&provider),
         },
       )
-      .accept(FETCH_ALPN, FetchHandler { provider })
+      .accept(
+        FETCH_ALPN,
+        FetchHandler {
+          provider,
+          limiter: Arc::new(Limiter::new(config.serve)),
+        },
+      )
       .accept(DHT_ALPN, DhtHandler(dht.clone()))
       .spawn();
     Ok(Self { router, dht })

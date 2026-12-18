@@ -9,12 +9,14 @@ use iroh::protocol::{AcceptError, ProtocolHandler};
 
 use crate::audit::{Answer, Challenge};
 use crate::exchange::respond;
+use crate::limits::Limiter;
 use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND};
 use crate::{NetError, Provider, Request, stream_error};
 
 #[derive(Clone)]
 pub(crate) struct FetchHandler {
   pub(crate) provider: Arc<dyn Provider>,
+  pub(crate) limiter: Arc<Limiter>,
 }
 
 impl fmt::Debug for FetchHandler {
@@ -26,11 +28,13 @@ impl fmt::Debug for FetchHandler {
 impl ProtocolHandler for FetchHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
     // Each request has its own stream, so a slow request does not hold up others.
+    let peer = *connection.remote_id().as_bytes();
     while let Ok((send, recv)) = connection.accept_bi().await {
       let provider = Arc::clone(&self.provider);
+      let limiter = Arc::clone(&self.limiter);
       tokio::spawn(async move {
         // A failed stream concerns only the peer that opened it.
-        let _ = serve(provider, send, recv).await;
+        let _ = serve(provider, &limiter, peer, send, recv).await;
       });
     }
     Ok(())
@@ -39,6 +43,8 @@ impl ProtocolHandler for FetchHandler {
 
 async fn serve(
   provider: Arc<dyn Provider>,
+  limiter: &Limiter,
+  peer: [u8; 32],
   send: SendStream,
   mut recv: RecvStream,
 ) -> Result<(), NetError> {
@@ -46,8 +52,12 @@ async fn serve(
   let (status, payload) = match Request::decode(&request) {
     Err(e) => (ERROR, e.to_string().into_bytes()),
     Ok(request) => {
+      let holder = provider.audited_holder(&peer);
       match tokio::task::spawn_blocking(move || answer(provider.as_ref(), request)).await {
-        Ok(Ok(Some(bytes))) => (FOUND, bytes),
+        Ok(Ok(Some(bytes))) => {
+          limiter.wait(peer, holder, bytes.len()).await;
+          (FOUND, bytes)
+        }
         Ok(Ok(None)) => (NOT_FOUND, Vec::new()),
         // Provider errors stay on this node: they may name local paths.
         Ok(Err(_)) | Err(_) => (ERROR, b"the peer could not read it".to_vec()),

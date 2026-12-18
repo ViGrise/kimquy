@@ -138,6 +138,7 @@ fn relay_only(seed: u8, relay: &str, proxy: Option<String>) -> NetConfig {
     dht_per_range: DEFAULT_DHT_PER_RANGE,
     seeds: vec![],
     proxy,
+    serve: Default::default(),
   }
 }
 

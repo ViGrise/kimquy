@@ -112,12 +112,13 @@ Hashes and signatures already protect content, so fake nodes cannot alter data. 
 
 | Attack | Symptom | Defense |
 | --- | --- | --- |
-| Fake shards | Node returns wrong data | Verify each shard against the layout record and each file against its ContentID; disconnect and downgrade the node |
+| Fake shards | Node returns wrong data | Verify each shard against the layout record and each file against its ContentID; a holder that sends one shard or layout record that fails its hash loses standing with the receiving node for 24 hours, and an external source that sends bytes that fail the layout is skipped for that identifier for 24 hours |
 | Fake storage | Node accepts shards but does not keep them | Sampled chunk audits against the layout record ([audits](replication.md#audits)); holders that fail lose standing and their shards stop counting toward durability targets |
 | DHT Sybil | Thousands of fake nodes take over a DHT region | Proof-of-work NodeIDs, per-IP-range limits, disjoint-path lookups |
+| Download flood | A peer fetches far more than it serves | Reading is open by design; `serve.reader_rate` and `serve.peer_rate` cap what non-holders get, and audited holders are served first ([serving limits](production.md#serving-limits)) |
 | Eclipse | New node only meets attacker nodes | Bootstrap from independent sources; keep some long-lived peers pinned |
 | Fake tombstones | A new catalog lists someone else's content and tombstones it | A tombstone affects only its own publisher's catalog; wider removal needs a blocklist feed the operator chose |
 | Junk catalogs | New publisher floods millions of meaningless records | Nodes replicate only catalogs they explicitly subscribe to; no catalog is trusted automatically |
 | Publisher impersonation | Forged catalog using a library's name | Identity is a CatalogID, not a name. Organizations publish their CatalogIDs on their official website or in DNS TXT |
 
-Local reputation: each node scores peers from its own observations (audits passed, valid blocks, uptime). There is no global score, because a global score is what a Sybil attacker wants to manipulate.
+Local reputation: each node keeps its own standing for each holder from what it observes itself: audits passed and failed, and bytes that fail their hash. There is no global score, because a global score is what a Sybil attacker wants to manipulate.

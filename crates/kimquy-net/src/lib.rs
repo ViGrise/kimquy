@@ -13,6 +13,7 @@ mod config;
 pub mod dht;
 mod exchange;
 mod handler;
+mod limits;
 mod network;
 mod peer;
 mod protocol;
@@ -24,6 +25,7 @@ use kimquy_content::cbor::CborError;
 
 pub use config::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig};
 pub use iroh::EndpointAddr as PeerAddr;
+pub use limits::ServeLimits;
 pub use network::Network;
 pub use peer::{Peer, Route};
 pub use protocol::{FETCH_ALPN, Request};

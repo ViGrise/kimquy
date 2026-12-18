@@ -12,11 +12,13 @@ use std::time::Instant;
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::{ContentId, OriginalWriter};
 use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
+use kimquy_replicate::standing::LOST_FOR;
+use kimquy_sources::SourceError;
 
-use super::Node;
 use super::replicate::{Holders, Peers};
-use crate::NodeError;
+use super::{Node, now};
 use crate::config::SourcePurpose;
+use crate::{NodeError, lock};
 
 /// Where the shards of a read came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -275,6 +277,11 @@ impl Node {
       if !self.config.source_used(source.name(), catalog, purpose)? {
         continue;
       }
+      let pair = (source.name().to_string(), reference.id.clone());
+      let flagged = lock(&self.bad_sources).get(&pair).copied();
+      if flagged.is_some_and(|at| now() < at + LOST_FOR) {
+        continue;
+      }
       let (source, identifier, layout) = (Arc::clone(source), reference.id.clone(), layout.clone());
       let scratch = self.folder.join("tmp");
       let fetched = tokio::task::spawn_blocking(move || {
@@ -282,9 +289,14 @@ impl Node {
       })
       .await
       .map_err(|e| unavailable(e.to_string()))?;
-      // A source that fails or sends other bytes is skipped for the next one.
-      if let Ok(shards) = fetched {
-        return Ok(shards);
+      // A source that fails is skipped for the next one; one that sends
+      // other bytes is also skipped for this identifier for a while.
+      match fetched {
+        Ok(shards) => return Ok(shards),
+        Err(SourceError::Mismatch) => {
+          lock(&self.bad_sources).insert(pair, now());
+        }
+        Err(_) => {}
       }
     }
     Err(unavailable(format!(

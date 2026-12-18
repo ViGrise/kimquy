@@ -1,12 +1,13 @@
 //! What a node serves to peers and how it judges catalog heads.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kimquy_catalog::tree::{NodeHash, NodeSource};
 use kimquy_catalog::{CatalogHead, CatalogId};
 use kimquy_erasure::{LayoutId, ShardId};
 use kimquy_net::Provider;
+use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
 use crate::{Blocklist, Catalogs};
@@ -16,6 +17,7 @@ pub struct NodeProvider {
   catalogs: Catalogs,
   store: Option<Arc<Store>>,
   blocklist: Option<Arc<Blocklist>>,
+  standing: Option<Arc<Mutex<Standing>>>,
 }
 
 impl NodeProvider {
@@ -25,7 +27,15 @@ impl NodeProvider {
       catalogs,
       store,
       blocklist: None,
+      standing: None,
     }
+  }
+
+  /// Serves holders that passed an audit in `standing` outside the
+  /// readers' limits.
+  pub fn with_standing(mut self, standing: Arc<Mutex<Standing>>) -> Self {
+    self.standing = Some(standing);
+    self
   }
 
   /// Serves no shard of a file `blocklist` blocks, and claims none.
@@ -43,6 +53,13 @@ impl NodeProvider {
 }
 
 impl Provider for NodeProvider {
+  fn audited_holder(&self, peer: &[u8; 32]) -> bool {
+    self
+      .standing
+      .as_ref()
+      .is_some_and(|standing| crate::lock(standing).proven(peer))
+  }
+
   /// Catalog tree nodes, then layout records; both are named by their hash.
   fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
     let tree_node = self.catalogs.nodes().node(&NodeHash(*hash));

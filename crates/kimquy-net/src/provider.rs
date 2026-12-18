@@ -19,6 +19,13 @@ pub trait Provider: Send + Sync + 'static {
     let _ = content;
     Ok(Vec::new())
   }
+  /// Whether `peer` is a holder this node has audited. Such a peer is served
+  /// under `serve.upload_rate` alone, outside the readers' limits. It is
+  /// asked once per response, so it answers without blocking.
+  fn audited_holder(&self, peer: &[u8; HASH_LEN]) -> bool {
+    let _ = peer;
+    false
+  }
   /// Merges a catalog head received from the DHT with the one kept for
   /// `catalog`, after checking it. Returns the head to keep, or `None` to
   /// refuse `incoming` and keep `existing`.

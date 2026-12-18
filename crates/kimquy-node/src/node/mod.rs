@@ -79,7 +79,7 @@ pub struct Node {
   store: Arc<Store>,
   publisher: Publisher,
   /// Audit results of other holders, from this node's own audits.
-  standing: Mutex<Standing>,
+  standing: Arc<Mutex<Standing>>,
   /// Layout records of files this node holds no shard of.
   layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
   /// When each catalog's holders were last audited.
@@ -92,6 +92,9 @@ pub struct Node {
   ip_data: IpData,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
+  /// Sources and identifiers that returned bytes failing the layout
+  /// record, with when they did; skipped for [`kimquy_replicate::standing::LOST_FOR`].
+  bad_sources: Mutex<HashMap<(String, String), u64>>,
   /// Where this node saw each holder, from the addresses it was reached at.
   seen: Mutex<HashMap<[u8; 32], Location>>,
   /// Locations of relays by URL, with when they were looked up.
@@ -125,9 +128,11 @@ impl Node {
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
+    let standing = Arc::new(Mutex::new(Standing::default()));
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
-        .with_blocklist(Arc::clone(&blocklist)),
+        .with_blocklist(Arc::clone(&blocklist))
+        .with_standing(Arc::clone(&standing)),
     );
     let network = Network::bind(&net_config, provider).await?;
     let cached = load_peers(&folder.join(PEERS_FILE))?;
@@ -136,12 +141,13 @@ impl Node {
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     Ok(Self {
       publisher: Publisher::new(folder, Arc::clone(&store), catalogs.clone()),
-      standing: Mutex::new(Standing::default()),
+      standing,
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
       sources: start_sources(folder, &config, &network).await?,
       ip_data: config.ip_data()?,
       blocklist,
+      bad_sources: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
       _wire: wire,

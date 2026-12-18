@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 
 use kimquy_catalog::{CatalogId, License};
 use kimquy_content::ContentId;
-use kimquy_net::{AddressMode, NetConfig};
+use kimquy_net::{AddressMode, NetConfig, ServeLimits};
 use toml::{Table, Value as Toml};
 
 use crate::NodeError;
@@ -491,6 +491,11 @@ impl NodeConfig {
         .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
       seeds: self.list("network.seeds")?,
       proxy: None,
+      serve: ServeLimits {
+        upload_rate: self.number("serve.upload_rate", Scope::Global)?,
+        reader_rate: self.number("serve.reader_rate", Scope::Global)?,
+        peer_rate: self.number("serve.peer_rate", Scope::Global)?,
+      },
     })
   }
 }
