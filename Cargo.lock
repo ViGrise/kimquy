@@ -2066,8 +2066,10 @@ dependencies = [
 name = "kimquy-replicate"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "kimquy-catalog",
  "kimquy-erasure",
+ "serde_json",
 ]
 
 [[package]]

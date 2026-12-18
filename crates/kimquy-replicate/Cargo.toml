@@ -11,6 +11,10 @@ publish.workspace = true
 [dependencies]
 kimquy-catalog.workspace = true
 kimquy-erasure.workspace = true
+blake3.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true
