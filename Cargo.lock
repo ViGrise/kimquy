@@ -613,6 +613,7 @@ dependencies = [
  "kimquy-content",
  "kimquy-erasure",
  "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

@@ -13,6 +13,9 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use ciborium::Value;
 use kimquy_content::cbor::{
@@ -110,6 +113,68 @@ impl NodeStore for MemoryNodes {
   fn has_node(&self, hash: &NodeHash) -> Result<bool, CatalogError> {
     Ok(self.0.contains_key(hash))
   }
+}
+
+/// Tree nodes kept as plain files named by their hash, under
+/// `<folder>/<first two hex digits>/<hash>`. Nodes are content-addressed, so
+/// catalogs that share a node keep one file. A file is written under a
+/// temporary name and renamed, so a crash never leaves a partial node.
+#[derive(Debug, Clone)]
+pub struct FolderNodes {
+  folder: PathBuf,
+}
+
+impl FolderNodes {
+  /// Keeps nodes under `folder`, creating it when missing.
+  pub fn open(folder: &Path) -> Result<Self, CatalogError> {
+    fs::create_dir_all(folder).map_err(|e| io_error(folder, e))?;
+    Ok(Self {
+      folder: folder.to_path_buf(),
+    })
+  }
+
+  fn path(&self, hash: &NodeHash) -> PathBuf {
+    let name = hash.to_string();
+    self.folder.join(&name[..2]).join(name)
+  }
+}
+
+impl NodeSource for FolderNodes {
+  fn node(&self, hash: &NodeHash) -> Result<Option<Vec<u8>>, CatalogError> {
+    let path = self.path(hash);
+    match fs::read(&path) {
+      Ok(bytes) => Ok(Some(bytes)),
+      Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+      Err(e) => Err(io_error(&path, e)),
+    }
+  }
+}
+
+impl NodeStore for FolderNodes {
+  fn put_node(&mut self, hash: NodeHash, bytes: Vec<u8>) -> Result<(), CatalogError> {
+    let path = self.path(&hash);
+    if path.exists() {
+      return Ok(());
+    }
+    let dir = path.parent().unwrap_or(&self.folder);
+    fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
+    let temp = path.with_extension("kimquy-tmp");
+    let write = || -> io::Result<()> {
+      let mut file = fs::File::create(&temp)?;
+      file.write_all(&bytes)?;
+      file.sync_all()?;
+      fs::rename(&temp, &path)
+    };
+    write().map_err(|e| io_error(&path, e))
+  }
+
+  fn has_node(&self, hash: &NodeHash) -> Result<bool, CatalogError> {
+    Ok(self.path(hash).exists())
+  }
+}
+
+fn io_error(path: &Path, e: io::Error) -> CatalogError {
+  CatalogError::Io(format!("{}: {e}", path.display()))
 }
 
 /// The level of `key` in every tree.
@@ -532,6 +597,24 @@ mod tests {
       "copied {second} nodes for one changed entry"
     );
     assert_eq!(get(&local, &new, &key(1500))?, Some(b"changed".to_vec()));
+    Ok(())
+  }
+
+  #[test]
+  fn a_tree_synced_into_a_folder_reads_back_after_reopening()
+  -> Result<(), Box<dyn std::error::Error>> {
+    let mut remote = MemoryNodes::new();
+    let root = build(entries(0..300), &mut remote)?;
+    let dir = tempfile::tempdir()?;
+    let copied = fetch(&root, &mut FolderNodes::open(dir.path())?, &remote)?;
+    assert_eq!(copied, remote.len());
+
+    let mut reopened = FolderNodes::open(dir.path())?;
+    assert_eq!(fetch(&root, &mut reopened, &remote)?, 0);
+    assert_eq!(
+      get(&reopened, &root, &key(7))?,
+      Some(7u32.to_le_bytes().to_vec())
+    );
     Ok(())
   }
 

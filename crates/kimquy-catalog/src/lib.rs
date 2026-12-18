@@ -57,6 +57,9 @@ pub enum CatalogError {
   /// A tree node is not available from the node source.
   #[error("tree node {0} is missing")]
   MissingNode(tree::NodeHash),
+  /// Reading or writing catalog files failed.
+  #[error("I/O error: {0}")]
+  Io(String),
   /// An entry conflicts with the branch it is added to.
   #[error("{0}")]
   Conflict(String),
