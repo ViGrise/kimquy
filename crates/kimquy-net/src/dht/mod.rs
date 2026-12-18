@@ -3,8 +3,8 @@
 //! NodeIDs are BLAKE3 hashes of node keys, each with a proof of work. The DHT
 //! keeps three kinds of value: address records under NodeIDs, holder
 //! records under CatalogIDs, and catalog heads under CatalogIDs, which the
-//! [`Provider`] checks and merges. Lookups query [`ALPHA`] nodes at a time
-//! until the [`K`] closest known nodes have all answered.
+//! [`Provider`] checks and merges. Lookups follow [`PATHS`] disjoint paths
+//! until the [`K`] closest nodes of each path have answered.
 
 mod message;
 mod records;
@@ -32,8 +32,8 @@ use table::RoutingTable;
 
 /// Contacts per bucket, and nodes that keep each value.
 pub const K: usize = 20;
-/// Nodes queried at once during a lookup.
-pub const ALPHA: usize = 3;
+/// Disjoint paths of a lookup; each queries one node at a time.
+pub const PATHS: usize = 3;
 const RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One node's view of the DHT. Cloning shares it.
@@ -267,77 +267,77 @@ impl Dht {
     stored
   }
 
-  /// Iterative lookup: returns the [`K`] closest nodes that answered and,
-  /// when `value` is set, every value they returned for it.
+  /// Iterative lookup over [`PATHS`] disjoint paths, as in S/Kademlia. Each
+  /// path keeps its own shortlist and no node is queried by two paths, so
+  /// nodes that answer with each other's contacts can capture only the paths
+  /// that reach them. Returns the [`K`] closest nodes that answered on any
+  /// path and, when `value` is set, every value they returned for it.
   async fn lookup(
     &self,
     target: NodeId,
     value: Option<(ValueKind, [u8; 32])>,
   ) -> (Vec<AddressRecord>, Vec<Vec<u8>>) {
-    let mut shortlist: BTreeMap<[u8; 32], AddressRecord> = lock(&self.inner.table)
-      .closest(&target, K)
-      .into_iter()
-      .map(|r| (r.node_id().distance(&target), r))
-      .collect();
-    let mut queried = HashSet::new();
-    let mut answered = HashSet::new();
+    type Shortlist = BTreeMap<[u8; 32], AddressRecord>;
+    let mut paths: Vec<Shortlist> = vec![Shortlist::new(); PATHS];
+    let start = lock(&self.inner.table).closest(&target, K);
+    for (n, record) in start.into_iter().enumerate() {
+      paths[n % PATHS].insert(record.node_id().distance(&target), record);
+    }
+    let mut used = HashSet::new();
+    let mut answered: Shortlist = BTreeMap::new();
     let mut values = Vec::new();
     if let Some((kind, key)) = value {
       values.extend(lock(&self.inner.store).values(kind, &key));
     }
+    let query = match value {
+      Some((kind, key)) => Query::FindValue(kind, key),
+      None => Query::FindNode(target),
+    };
     loop {
-      let batch: Vec<AddressRecord> = shortlist
-        .values()
-        .take(K)
-        .filter(|r| !queried.contains(&r.node_id()))
-        .take(ALPHA)
-        .cloned()
-        .collect();
-      if batch.is_empty() {
-        break;
-      }
       let mut calls = JoinSet::new();
-      for record in batch {
-        queried.insert(record.node_id());
+      for (path, shortlist) in paths.iter().enumerate() {
+        let next = shortlist
+          .values()
+          .take(K)
+          .find(|r| !used.contains(&r.node_id()))
+          .cloned();
+        let Some(record) = next else { continue };
+        used.insert(record.node_id());
         let dht = self.clone();
-        let query = match value {
-          Some((kind, key)) => Query::FindValue(kind, key),
-          None => Query::FindNode(target),
-        };
+        let query = query.clone();
         calls.spawn(async move {
           let result = match record.endpoint_addr() {
             Ok(addr) => dht.rpc(&addr, query).await,
             Err(e) => Err(e),
           };
-          (record, result)
+          (path, record, result)
         });
       }
-      while let Some(Ok((record, result))) = calls.join_next().await {
+      if calls.is_empty() {
+        break;
+      }
+      while let Some(Ok((path, record, result))) = calls.join_next().await {
+        let distance = record.node_id().distance(&target);
         match result {
           Ok(response) => {
-            answered.insert(record.node_id());
             values.extend(response.values);
             for node in response.nodes {
               if node.node_id() != self.inner.own {
-                shortlist
+                paths[path]
                   .entry(node.node_id().distance(&target))
                   .or_insert(node);
               }
             }
+            answered.insert(distance, record);
           }
           Err(_) => {
-            shortlist.remove(&record.node_id().distance(&target));
+            paths[path].remove(&distance);
             lock(&self.inner.table).remove(&record.node_id());
           }
         }
       }
     }
-    let closest = shortlist
-      .into_values()
-      .filter(|r| answered.contains(&r.node_id()))
-      .take(K)
-      .collect();
-    (closest, values)
+    (answered.into_values().take(K).collect(), values)
   }
 
   /// Sends one request and learns the peer's contact from the answer.
