@@ -9,6 +9,11 @@ use super::{error, hex, load_config};
 
 pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
   let config = load_config(config_path)?;
+  if config.subscriptions().is_empty() {
+    eprintln!(
+      "this node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"
+    );
+  }
   let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
   runtime.block_on(async {
     let node = Node::start(store, config).await.map_err(error)?;
@@ -20,7 +25,19 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
       let _ = tokio::signal::ctrl_c().await;
     };
     node
-      .run_until(Duration::from_secs(interval.max(1)), stop)
+      .run_until(Duration::from_secs(interval.max(1)), stop, |report| {
+        for alert in &report.alerts {
+          eprintln!(
+            "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",
+            alert.catalog,
+            alert.holders,
+            alert.needed,
+            alert.below_target,
+            alert.needs_source,
+            alert.catalog
+          );
+        }
+      })
       .await
       .map_err(error)
   })

@@ -11,6 +11,8 @@ pub(in crate::node) use holders::Holders;
 pub(in crate::node) use peers::Peers;
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,6 +47,8 @@ pub struct Replication {
   /// Assigned shards rebuilt from an external source, because too few
   /// shards of their group were left on holders.
   pub from_sources: usize,
+  /// Files kept whole because the catalog is pinned (`storage.pin = "full"`).
+  pub pinned: usize,
   /// Assigned shards left for later: the group has enough live shards, or
   /// another holder rebuilds it.
   pub waiting: usize,
@@ -66,21 +70,51 @@ fn store_error(e: StoreError) -> NodeError {
 }
 
 impl Node {
-  /// Bytes of shards the store keeps for `owner`.
-  fn used(&self, owner: Owner) -> Result<u64, NodeError> {
+  /// Reads `record`'s file from the network and keeps it whole for `owner`;
+  /// the whole file replaces the shards of it the store held.
+  async fn pin(
+    &self,
+    owner: Owner,
+    record: &Record,
+    layout: &LayoutRecord,
+  ) -> Result<(), NodeError> {
+    let scratch = self.folder.join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let file = scratch.join(format!("pin-{}", record.content_id));
+    let _ = fs::remove_file(&file);
+    let result = async {
+      self.read(record.content_id, &file).await?;
+      self.store.put_layout(layout).map_err(store_error)?;
+      self
+        .store
+        .pin_whole_file(owner, record.content_id, &file, Path::new(&record.path))
+        .map_err(store_error)?;
+      Ok(())
+    }
+    .await;
+    let _ = fs::remove_file(&file);
+    result
+  }
+
+  /// Bytes the store keeps for `owner`: shards, and whole files at their
+  /// original length when `counts_whole` is set.
+  fn used(&self, owner: Owner, counts_whole: bool) -> Result<u64, NodeError> {
     let mut used = 0;
     for content in self.store.owned_by(owner).map_err(store_error)? {
+      let Some(layout) = self.store.layout(content).map_err(store_error)? else {
+        continue;
+      };
       if self
         .store
         .whole_file_path(content)
         .map_err(store_error)?
         .is_some()
       {
+        if counts_whole {
+          used += layout.original_len();
+        }
         continue;
       }
-      let Some(layout) = self.store.layout(content).map_err(store_error)? else {
-        continue;
-      };
       for id in self.store.shards_of(content).map_err(store_error)? {
         let group_len = layout.group_len(id.group as usize).unwrap_or(0);
         used += shard_size(group_len, layout.params()) as u64;
@@ -149,8 +183,11 @@ impl Node {
       }
     }
     let mut peers = Peers::new(self);
-    let mut used = self.used(owner)?;
+    let counts_whole = !self.published()?.contains(&catalog)
+      || self.config.enabled("storage.count_published", catalog)?;
+    let mut used = self.used(owner, counts_whole)?;
     let mut pace = Pace::new(self.config.healing_bandwidth(catalog)?);
+    let pin = self.config.pins_whole_files(catalog)?;
     for (_, visible) in view.iter() {
       let record = &visible.entry;
       let content = record.content_id;
@@ -169,6 +206,17 @@ impl Node {
         report.missing += 1;
         continue;
       };
+      if pin {
+        if used + layout.original_len() > quota {
+          report.over_quota += 1;
+        } else if self.pin(owner, record, &layout).await.is_ok() {
+          used += layout.original_len();
+          report.pinned += 1;
+        } else {
+          report.missing += 1;
+        }
+        continue;
+      }
       let held: HashSet<ShardId> = self
         .store
         .shards_of(content)

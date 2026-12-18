@@ -69,10 +69,16 @@ pub struct CatalogStatus {
   pub holders: Vec<HolderStatus>,
   /// Files the catalog lists.
   pub files: u64,
+  /// The most shards a group of any file has: the holders the catalog needs
+  /// to keep every shard of a group on a different node.
+  pub shards_per_group: u32,
   /// Files whose layout record no holder had.
   pub unknown: u64,
   /// Files with a group below target.
   pub below_target: u64,
+  /// Files with a group below its data shard count, which only an external
+  /// source can rebuild.
+  pub needs_source: u64,
   /// Files with a group below target, at most [`MAX_LISTED`].
   pub listed: Vec<FileStatus>,
 }
@@ -113,6 +119,7 @@ impl Node {
         claims_by_holder.push(peers.held(key, content).await.map(<[_]>::to_vec));
       }
       let threshold = holders.threshold(&layout);
+      status.shards_per_group = status.shards_per_group.max(params.total() as u32);
       let mut file = FileStatus {
         content,
         path: record.path.clone(),
@@ -145,6 +152,9 @@ impl Node {
       }
       if file.below_target > 0 {
         status.below_target += 1;
+        if file.fewest_live < file.data {
+          status.needs_source += 1;
+        }
         if status.listed.len() < MAX_LISTED {
           status.listed.push(file);
         }

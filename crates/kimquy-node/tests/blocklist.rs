@@ -129,7 +129,13 @@ async fn a_blocked_file_is_neither_held_nor_read() -> TestResult {
     holder_config(&format!("feeds = [\"{feed_id}\"]"))?,
   )
   .await?;
-  assert_eq!(fetched(&followed.upkeep().await?, catalog), 0);
+  let upkeep = followed.upkeep().await?;
+  assert_eq!(fetched(&upkeep, catalog), 0);
+  assert!(
+    upkeep.replicated.iter().all(|(id, _)| *id != feed_id)
+      && upkeep.failed.iter().all(|(id, _)| *id != feed_id),
+    "a followed feed is no catalog the node publishes"
+  );
   assert!(
     followed
       .read(content, &work.path().join("feed.txt"))

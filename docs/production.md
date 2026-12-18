@@ -59,7 +59,7 @@ Reading is open to any peer, and a node that only reads is welcome, so a holder 
 
 ## Quotas and subscriptions
 
-Each `[catalog."<catalog-id>"]` table subscribes the node to that catalog, and `storage.quota` sets the space the node gives it. A catalog with `storage.quota = 0` is metadata only: searchable and readable, with nothing held. `licenses.allow` limits which licenses the node holds, and `blocklist.feeds` and `blocklist.local` name the content it refuses ([removal and complaints](catalogs.md#removal-and-complaints)).
+Each `[catalog."<catalog-id>"]` table subscribes the node to that catalog, and `storage.quota` sets the space the node gives it. `kimquy catalog follow <catalog-id> [--quota <size>]` adds the table, and in a terminal it asks for the space when `--quota` is not given; `kimquy run` reminds an operator whose node follows no catalog. `storage.pin = "full"` keeps a catalog's files whole as ordinary files under `store/files/`, for an anchor node that holds a whole collection. The files a node publishes do not count against the quota unless `storage.count_published` is on, so the quota stays free for the network. A catalog with `storage.quota = 0` is metadata only: searchable and readable, with nothing held. `licenses.allow` limits which licenses the node holds, and `blocklist.feeds` and `blocklist.local` name the content it refuses ([removal and complaints](catalogs.md#removal-and-complaints)).
 
 ```toml
 [catalog."<catalog-id>"]
@@ -72,7 +72,7 @@ The store holds shards, not whole files, so it is browsed through catalogs:
 
 - `kimquy search <query>`: searches the subscribed catalogs ([search](catalogs.md#search)).
 - `kimquy get <content-id> --out <file>`: reads a file that a catalog the node keeps lists, metadata-only subscriptions included: shards from the store first, then from the catalog's holders by their `held` answers, then whole groups from the file's external sources. The file is rebuilt, checked against the ContentID and only then written under its name; an existing file is never overwritten. A running node answers it over the control channel.
-The commands below `kimquy get` are designed and not built yet.
+The commands below `kimquy get` are designed and not built yet; pinning itself works through `storage.pin` in the configuration.
 
 - `kimquy store ls [--catalog <catalog-id>]`: per catalog, file name, license, shards held locally and the lowest live shard count of any group.
 - `kimquy mount <dir>`: read-only virtual filesystem (FUSE via `fuser` on Linux/macOS, WinFsp on Windows). Opening a file fetches shards locally and from the network, verifies and reconstructs them, and decompresses the frames that cover each read. Recently read files stay in a bounded cache.
@@ -84,5 +84,6 @@ Browsing is always read-only. Adding or changing content goes through the publis
 ## Monitoring
 
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, and the files below their durability target ([durability target](replication.md#durability-target)).
+- A node checks each catalog it publishes once a day, and `kimquy run` prints an alert when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
 - `kimquy folder status`, designed with publish folders and not built yet, shows published files and files pending a license.
 - `kimquy config show` prints the value in effect for each option and the scope that set it.

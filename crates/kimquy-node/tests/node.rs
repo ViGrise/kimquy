@@ -58,7 +58,9 @@ async fn a_subscriber_started_from_its_configuration_follows_a_published_catalog
   assert!(restarted.network().dht().contacts() >= 1);
 
   let stop = tokio::time::sleep(Duration::from_millis(200));
-  restarted.run_until(Duration::from_secs(3600), stop).await?;
+  restarted
+    .run_until(Duration::from_secs(3600), stop, |_| {})
+    .await?;
   publisher.shutdown().await?;
   Ok(())
 }

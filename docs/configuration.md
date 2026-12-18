@@ -60,9 +60,10 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `storage.quota` (0 for a metadata-only catalog) | global, catalog | 0 |
+| `storage.quota` (0 for a metadata-only catalog; shards, and pinned and imported whole files, count against it) | global, catalog | 0 |
 | `storage.priority` *(not built yet)* | catalog | 0 |
-| `storage.pin` (`none`, `full`) *(not built yet)* | catalog, file | `none` |
+| `storage.pin` (`none`, `full`: keep every file whole under `store/files/`, within the quota) | global, catalog | `none` |
+| `storage.count_published` (whether the whole files of a catalog this node publishes count against its quota) | global, catalog | off: the quota holds shards and pins for the network |
 
 ### `licenses`
 

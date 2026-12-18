@@ -32,9 +32,13 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   )
   .await?;
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-  let running = tokio::spawn(node.run_until(Duration::from_secs(3600), async {
-    let _ = stopped.await;
-  }));
+  let running = tokio::spawn(node.run_until(
+    Duration::from_secs(3600),
+    async {
+      let _ = stopped.await;
+    },
+    |_| {},
+  ));
   let control_file = folder.path().join(CONTROL_FILE);
   wait_for(&control_file, true).await?;
 

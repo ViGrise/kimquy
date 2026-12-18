@@ -65,7 +65,30 @@ pub struct Upkeep {
   /// Catalogs that failed to sync or publish, with the reason. A failure
   /// leaves the other catalogs and later rounds unaffected.
   pub failed: Vec<(CatalogId, String)>,
+  /// Catalogs this node publishes that have files below their durability
+  /// target, checked once every [`ALERT_EVERY`] seconds per catalog.
+  pub alerts: Vec<Alert>,
 }
+
+/// A catalog this node publishes with too few holders, or with files below
+/// their durability target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+  /// The catalog.
+  pub catalog: CatalogId,
+  /// Holders in good standing, this node included.
+  pub holders: u32,
+  /// Holders the catalog needs: the most shards a group of any file has.
+  pub needed: u32,
+  /// Files with a group below its target.
+  pub below_target: u64,
+  /// Files with a group that only an external source can rebuild.
+  pub needs_source: u64,
+}
+
+/// Seconds between two durability checks of a catalog the node publishes.
+/// A check asks every holder about every file, so it runs rarely.
+pub const ALERT_EVERY: u64 = 24 * 60 * 60;
 
 /// A running node.
 pub struct Node {
@@ -92,6 +115,8 @@ pub struct Node {
   ip_data: IpData,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
+  /// When each catalog the node publishes was last checked for alerts.
+  checked: Mutex<HashMap<CatalogId, u64>>,
   /// Sources and identifiers that returned bytes failing the layout
   /// record, with when they did; skipped for [`kimquy_replicate::standing::LOST_FOR`].
   bad_sources: Mutex<HashMap<(String, String), u64>>,
@@ -148,6 +173,7 @@ impl Node {
       ip_data: config.ip_data()?,
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),
+      checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
       _wire: wire,
@@ -239,6 +265,34 @@ impl Node {
         Ok((replication, audits)) => {
           report.replicated.push((catalog, replication));
           report.audits.push((catalog, audits));
+        }
+        Err(e) => report.failed.push((catalog, e.to_string())),
+      }
+    }
+    for catalog in self.published()? {
+      let due = lock(&self.checked)
+        .get(&catalog)
+        .is_none_or(|at| now().saturating_sub(*at) >= ALERT_EVERY);
+      if !due {
+        continue;
+      }
+      lock(&self.checked).insert(catalog, now());
+      match self.status(catalog).await {
+        Ok(status) => {
+          let holders = status
+            .holders
+            .iter()
+            .filter(|h| h.standing != HolderStanding::Lost && h.capacity > 0)
+            .count() as u32;
+          if status.below_target > 0 || holders < status.shards_per_group {
+            report.alerts.push(Alert {
+              catalog,
+              holders,
+              needed: status.shards_per_group,
+              below_target: status.below_target,
+              needs_source: status.needs_source,
+            });
+          }
         }
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
@@ -336,27 +390,30 @@ impl Node {
   }
 
   /// Catalogs the node publishes: those whose heads it keeps without
-  /// subscribing to them.
+  /// subscribing to them or following them as blocklist feeds.
   fn published(&self) -> Result<Vec<CatalogId>, NodeError> {
-    let subscribed = self.config.subscriptions();
+    let mut followed = self.config.subscriptions();
+    followed.extend(self.config.blocklist_feeds()?);
     Ok(
       self
         .catalogs
         .known()?
         .into_iter()
-        .filter(|c| !subscribed.contains(c))
+        .filter(|c| !followed.contains(c))
         .collect(),
     )
   }
 
   /// Runs upkeep every `interval`, and after each change that arrives over
-  /// the control channel, until `stop` completes; then shuts down. Network
+  /// the control channel, until `stop` completes; then shuts down. Each
+  /// round's report goes to `after_round`. Network
   /// failures are reported per catalog by [`Node::upkeep`]; only a failure
   /// of the node's own files stops it.
   pub async fn run_until(
     self,
     interval: Duration,
     stop: impl Future<Output = ()>,
+    mut after_round: impl FnMut(&Upkeep),
   ) -> Result<(), NodeError> {
     let control = ControlServer::open(&self.folder).await?;
     let changed = Arc::new(Notify::new());
@@ -375,8 +432,9 @@ impl Node {
         () = changed.notified() => {}
         () = &mut stop => break Ok(()),
       }
-      if let Err(e) = node.upkeep().await {
-        break Err(e);
+      match node.upkeep().await {
+        Ok(report) => after_round(&report),
+        Err(e) => break Err(e),
       }
     };
     stopping.notify_one();

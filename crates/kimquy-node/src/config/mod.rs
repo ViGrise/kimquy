@@ -421,6 +421,14 @@ impl NodeConfig {
     ))
   }
 
+  /// Whether `storage.pin = "full"` keeps every file of `catalog` whole.
+  pub fn pins_whole_files(&self, catalog: CatalogId) -> Result<bool, NodeError> {
+    Ok(matches!(
+      self.get("storage.pin", Scope::Catalog(catalog))?.0,
+      Value::Text(word) if word == "full"
+    ))
+  }
+
   /// `healing.bandwidth` for `catalog`: bytes per second its replication
   /// may fetch, or 0 for no limit.
   pub fn healing_bandwidth(&self, catalog: CatalogId) -> Result<u64, NodeError> {

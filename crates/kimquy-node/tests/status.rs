@@ -117,3 +117,48 @@ async fn a_holder_that_declares_nothing_is_counted_where_it_is_seen() -> TestRes
   publisher.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_publisher_without_enough_holders_is_alerted_once_a_day() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let folder = tempfile::tempdir()?;
+  let publisher = Node::start(
+    folder.path(),
+    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+  )
+  .await?;
+  let catalog = publisher.publisher().create_catalog(
+    "Ca dao",
+    "takedown@example.org",
+    PublisherParams {
+      coding: Some(CodingParams::new(2, 2)?),
+      ..PublisherParams::default()
+    },
+    &work.path().join("recovery.key"),
+  )?;
+  let path = work.path().join("ca-dao.txt");
+  fs::write(&path, "Gần mực thì đen, gần đèn thì sáng.\n".repeat(5_000))?;
+  publisher.publisher().publish_file(
+    catalog,
+    &path,
+    FileInfo {
+      path: "ca-dao.txt".into(),
+      title: "Ca dao".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![],
+    },
+  )?;
+  // The publisher's whole file holds every shard, but on one node.
+  let first = publisher.upkeep().await?;
+  let alert = first
+    .alerts
+    .iter()
+    .find(|a| a.catalog == catalog)
+    .ok_or("no alert")?;
+  assert_eq!((alert.holders, alert.needed), (1, 4), "{alert:?}");
+  assert!(publisher.upkeep().await?.alerts.is_empty());
+  publisher.shutdown().await?;
+  Ok(())
+}

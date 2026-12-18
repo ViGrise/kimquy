@@ -113,6 +113,23 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   // `open` stands for every SPDX license and public domain; `unknown` and
   // `LicenseRef-own-work` replicate only when listed (design rule 3).
+  // Whether the whole files of a catalog the node publishes count against
+  // its quota. Off, the quota is all for holding shards and pins for the
+  // network, and the publisher's own files take no part of it.
+  OptionSpec {
+    name: "storage.count_published",
+    kind: Kind::Flag,
+    catalog: true,
+    default: || Value::Flag(false),
+  },
+  // `full` keeps every file of a catalog whole, as ordinary files under
+  // `store/files/`, within the catalog's quota.
+  OptionSpec {
+    name: "storage.pin",
+    kind: Kind::Word(&["none", "full"]),
+    catalog: true,
+    default: || Value::Text("none".into()),
+  },
   OptionSpec {
     name: "licenses.allow",
     kind: Kind::List,

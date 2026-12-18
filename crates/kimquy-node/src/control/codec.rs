@@ -293,8 +293,10 @@ fn encode_status(status: &CatalogStatus) -> Value {
   MapBuilder::new()
     .value("holders", Value::Array(holders))
     .uint("files", status.files)
+    .uint("shards_per_group", u64::from(status.shards_per_group))
     .uint("unknown", status.unknown)
     .uint("below_target", status.below_target)
+    .uint("needs_source", status.needs_source)
     .value("listed", Value::Array(listed))
     .build()
 }
@@ -341,8 +343,10 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
   Ok(CatalogStatus {
     holders,
     files: fields.uint("files").map_err(cbor)?,
+    shards_per_group: small(fields.uint("shards_per_group").map_err(cbor)?)?,
     unknown: fields.uint("unknown").map_err(cbor)?,
     below_target: fields.uint("below_target").map_err(cbor)?,
+    needs_source: fields.uint("needs_source").map_err(cbor)?,
     listed,
   })
 }
