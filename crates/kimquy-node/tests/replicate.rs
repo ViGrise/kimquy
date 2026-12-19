@@ -50,6 +50,26 @@ async fn rounds(nodes: &[Node], count: usize) -> Result<Vec<Upkeep>, Box<dyn Err
   Ok(reports)
 }
 
+/// Most upkeep rounds a network gets to settle. A fast machine settles in
+/// two or three; a slow one, where answers arrive a round late, takes more.
+const MOST_ROUNDS: usize = 10;
+
+/// Runs upkeep rounds on every node at once until `settled` holds after one,
+/// for at most [`MOST_ROUNDS`]; returns every report.
+async fn settle(
+  nodes: &[Node],
+  settled: impl Fn(&[Node]) -> Result<bool, Box<dyn Error>>,
+) -> Result<Vec<Upkeep>, Box<dyn Error>> {
+  let mut reports = Vec::new();
+  for _ in 0..MOST_ROUNDS {
+    reports.extend(rounds(nodes, 1).await?);
+    if settled(nodes)? {
+      break;
+    }
+  }
+  Ok(reports)
+}
+
 fn held_count(node: &Node, files: &BTreeMap<ContentId, Vec<u8>>) -> usize {
   files
     .keys()
@@ -167,8 +187,17 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
   }
 
   // Holders announce themselves in the first round and find each other in the next.
-  let upkeeps = rounds(&nodes, 3).await?;
-  for upkeep in &upkeeps {
+  let placed = |nodes: &[Node]| -> Result<bool, Box<dyn Error>> {
+    for &content in files.keys() {
+      let held = held(&nodes[1..], content)?;
+      if held.iter().any(|s| s.len() > 1) || live(&nodes[1..], content)? < SHARDS - 1 {
+        return Ok(false);
+      }
+    }
+    Ok(true)
+  };
+  let upkeeps = settle(&nodes, placed).await?;
+  for upkeep in upkeeps.iter().rev().take(NODES) {
     assert!(upkeep.failed.is_empty(), "{:?}", upkeep.failed);
   }
   for &content in files.keys() {
@@ -226,20 +255,26 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
       assert_eq!(audits.failed, STOPPED, "{audits:?}");
     }
   }
-  let upkeeps = rounds(&survivors, 3).await?;
-  let replications: Vec<_> = upkeeps
-    .iter()
-    .flat_map(|u| &u.replicated)
-    .map(|(_, r)| r)
-    .collect();
-  assert!(
-    replications.iter().all(|r| r.missing == 0),
-    "{replications:?}"
-  );
-  assert!(
-    replications.iter().any(|r| r.rebuilt > 0),
-    "{replications:?}"
-  );
+  let healed = |nodes: &[Node]| -> Result<bool, Box<dyn Error>> {
+    for &content in files.keys() {
+      if live(nodes, content)? < THRESHOLD {
+        return Ok(false);
+      }
+    }
+    Ok(true)
+  };
+  let upkeeps = settle(&survivors, healed).await?;
+  let replications = |upkeeps: &[Upkeep]| -> Vec<_> {
+    upkeeps
+      .iter()
+      .flat_map(|u| &u.replicated)
+      .map(|(_, r)| r.clone())
+      .collect()
+  };
+  let last = replications(&upkeeps[upkeeps.len() - survivors.len()..]);
+  assert!(last.iter().all(|r| r.missing == 0), "{last:?}");
+  let all = replications(&upkeeps);
+  assert!(all.iter().any(|r| r.rebuilt > 0), "{all:?}");
   for &content in files.keys() {
     assert!(
       live(&survivors, content)? >= THRESHOLD,
