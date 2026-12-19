@@ -1,2 +1,15 @@
-.git
-target
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!LICENSE
+!crates/
+!crates/**
+!config/
+!config/kimquy.toml
+!deploy/
+!deploy/docker/
+!deploy/docker/entrypoint.sh
+!scripts/
+!scripts/testnet/
+!scripts/testnet/machine.sh

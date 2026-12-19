@@ -1,0 +1,15 @@
+# Kimquy node configuration. Every option is optional; the values in effect are
+# printed by `kimquy config show`, and docs/configuration.md describes each one.
+
+[network]
+# The UDP port peers reach this node on. Open it in the firewall and, behind a
+# router, forward it.
+bind = "0.0.0.0:4433"
+# Relays for peers that cannot connect directly, such as "https://relay.example.org".
+relays = []
+# Invite strings of nodes to join through, as `kimquy run` prints them.
+seeds = []
+
+# Each followed catalog has a table. `kimquy catalog follow <catalog-id>` adds one.
+# [catalog."<catalog-id>"]
+# storage.quota = "100 GiB"

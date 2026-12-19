@@ -1,0 +1,31 @@
+<!--
+  Windows Installer package. scripts/release/windows-msi.sh builds it with WiX and
+  sets Version, BinaryPath, LicensePath and ConfigPath.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Kimquy" Manufacturer="ViGrise" Version="$(Version)"
+    UpgradeCode="BD3D8C93-1191-4DE4-9EA6-B2F4BE84F789" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Kimquy is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="kimquy">
+        <Component Id="Executable">
+          <File Id="KimquyExe" Source="$(BinaryPath)" Name="kimquy.exe" KeyPath="yes" />
+          <Environment Id="SystemPath" Name="PATH" Value="[INSTALLFOLDER]" Part="last"
+            Action="set" System="yes" />
+        </Component>
+        <Component Id="License">
+          <File Id="License" Source="$(LicensePath)" Name="LICENSE.txt" KeyPath="yes" />
+        </Component>
+        <Component Id="Config">
+          <File Id="Config" Source="$(ConfigPath)" Name="kimquy.toml" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <ComponentRef Id="Executable" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="Config" />
+    </Feature>
+  </Package>
+</Wix>

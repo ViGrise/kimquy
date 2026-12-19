@@ -1,0 +1,28 @@
+services:
+  kimquy:
+    container_name: kimquy
+    image: ghcr.io/vigrise/kimquy:latest
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    volumes:
+      - kimquy:/data
+    ports:
+      - "4433:4433/udp"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    stop_grace_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  kimquy:

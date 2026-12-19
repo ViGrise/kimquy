@@ -1,0 +1,54 @@
+# Debian and RPM package definition. scripts/release/linux-packages.sh copies the
+# listed sources into a staging directory, sets the environment variables and
+# runs nfpm from that directory.
+name: kimquy
+arch: ${PACKAGE_ARCH}
+version: ${PACKAGE_VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: ViGrise
+vendor: ViGrise
+homepage: https://github.com/ViGrise/kimquy
+license: Apache-2.0
+description: |-
+  Node of a decentralized preservation network.
+  Kimquy keeps openly licensed and public-domain content on independent nodes
+  that choose which signed catalogs they replicate.
+depends:
+  - ca-certificates
+recommends:
+  - fuse3
+contents:
+  - src: kimquy
+    dst: /usr/bin/kimquy
+    file_info:
+      mode: 0755
+  - src: kimquy.service
+    dst: /usr/lib/systemd/system/kimquy.service
+    file_info:
+      mode: 0644
+  - src: sysusers.conf
+    dst: /usr/lib/sysusers.d/kimquy.conf
+    file_info:
+      mode: 0644
+  - src: tmpfiles.conf
+    dst: /usr/lib/tmpfiles.d/kimquy.conf
+    file_info:
+      mode: 0644
+  - src: kimquy.toml
+    dst: /usr/share/kimquy/kimquy.toml
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/kimquy/README.md
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/kimquy/LICENSE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: postinstall.sh
+  preremove: preremove.sh
+  postremove: postremove.sh

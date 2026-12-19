@@ -5,7 +5,7 @@
 [![CI](https://github.com/ViGrise/kimquy/actions/workflows/ci.yml/badge.svg)](https://github.com/ViGrise/kimquy/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 [![Rust: stable](https://img.shields.io/badge/Rust-stable-dea584.svg)](rust-toolchain.toml)
-[![Status: design](https://img.shields.io/badge/status-design-orange.svg)](#project-status)
+[![Status: early development](https://img.shields.io/badge/status-early_development-orange.svg)](#project-status)
 
 Kimquy is a decentralized network for preserving openly licensed and public-domain knowledge. Libraries, universities, archives and volunteers choose which catalogs they replicate.
 
@@ -45,14 +45,14 @@ See the [architecture](docs/architecture.md) for the layers and crates, the [des
 
 ## Installation
 
-Kimquy has no release yet. Build from source ([installation](docs/installation.md)):
+Kimquy has no release yet. Build from source; [installation](docs/installation.md) also describes the install scripts, packages and images that come with a release:
 
 ```bash
 scripts/build.sh
 cargo run -p kimquy-cli -- --help
 ```
 
-Publish a file and run a node (the store defaults to `~/Kimquy/store`, the configuration to `~/Kimquy/kimquy.toml`; see [store folder and configuration file](docs/installation.md#store-folder-and-configuration-file)):
+Publish a file and run a node (the store defaults to `~/kimquy/store`, the configuration to `~/kimquy/kimquy.toml`; see [store folder and configuration file](docs/installation.md#store-folder-and-configuration-file)):
 
 ```bash
 kimquy catalog create --name "My library" --contact takedown@example.org --recovery-key-out /media/usb/recovery.key
@@ -81,7 +81,7 @@ storage.quota = 0   # searchable and readable, nothing held
 
 | Guide | What it covers |
 | --- | --- |
-| [Installation](docs/installation.md) | Building from source, store folder and configuration file locations, first run |
+| [Installation](docs/installation.md) | Install scripts, packages, images, building from source, store folder and configuration file locations, first run |
 | [Running a node](docs/production.md) | Publishing, relay-only operation, transports and bridges, IP data files, quotas, browsing and monitoring |
 | [Configuration](docs/configuration.md) | Scopes, validation, operator options and publisher parameters |
 | [Architecture](docs/architecture.md) | Layers, crates, dependency direction and runtime invariants |
@@ -97,7 +97,7 @@ storage.quota = 0   # searchable and readable, nothing held
 
 ## Project status
 
-Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits, self-healing, external sources and pluggable transports (obfs4, Snowflake) work and are tested on local networks; the transports are tested with a stand-in, not yet with the real programs, and nothing has run across countries yet. See the [roadmap](docs/design.md#roadmap).
+Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits, self-healing, external sources and pluggable transports (obfs4, Snowflake) work and are tested on local networks; obfs4 is tested with the real program and Snowflake with a stand-in, and nothing has run across countries yet. See the [roadmap](docs/design.md#roadmap).
 
 ## Contributing
 

@@ -12,6 +12,15 @@ Run commands from the repository root.
 
 `scripts/testnet/run.py` runs a network on one machine with Docker: 20 nodes in five regions with delays between 5 and 120 ms, five of them relay-fronted, two relays, a machine that only reads, and a node that joins through a relay nobody else chose. Each is a container with its own address, on a network without a way out. The run publishes files and checks that every node holds its shards, that a reader gets every file byte for byte, that relay-fronted nodes send packets to their relays alone, that no file is lost when 30% of the nodes stop at once, the publisher among them, that the network heals, and that a tombstone removes a file everywhere. It takes about ten minutes after the first build of the image, and Docker needs 8 GB of memory. `--no-build` uses the image of the last run, `--keep` leaves the machines running, and `SEED` chooses which nodes stop.
 
+## Releases
+
+The workflow `.github/workflows/ci.yml` tests every change on Linux and macOS and builds both container images. A push to `main` also publishes the images under the tag `main`. A tag `v<version>` that equals `version` in `Cargo.toml` builds and publishes a release: images, binaries for Linux, macOS and Windows, Linux packages, Windows installers, a source archive with vendored dependencies, checksums and release notes. The label `release-build` on a pull request builds the macOS and Windows files and the source archive without publishing.
+
+1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge.
+2. Tag the merge commit `v<version>` and push the tag.
+
+`scripts/release/create-signing-key.sh` creates the key that signs release files and stores it as a secret of the repository; without it, releases carry checksums and no signatures. `scripts/test/smoke.sh`, `static-binary.sh` and `container.sh` check a built binary, a static binary and an image.
+
 ## Code organization
 
 Each crate owns one layer of the [architecture](architecture.md#layers) and talks only to its neighbors. A module with child modules lives in its own directory with `mod.rs`; leaf child modules are files inside that directory, named for their responsibility. `lib.rs` and `mod.rs` hold the module doc, the module declarations and the re-exports that keep the public API stable. Unit tests sit next to the code: inline in a leaf file, or in `tests.rs` inside a module directory. Integration tests live in each crate's `tests/`. The `kimquy` binary has a thin `main.rs`, and `src/cli/` holds the arguments and one file per command. The source tree is in [architecture](architecture.md#source-organization). Formats that go on disk or on the wire have test vectors in `tests/vectors/`.
