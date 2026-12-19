@@ -37,7 +37,7 @@ A combination that breaks a guarantee is rejected when the configuration loads, 
 
 ## Operator option reference
 
-The node accepts the options that `kimquy config show` prints and refuses any other name. Options marked *(not built yet)* are part of the design; the node refuses them until they are built.
+The node accepts the options that `kimquy config show` prints and refuses any other name.
 
 ### `network`
 
@@ -85,10 +85,19 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `bittorrent.seed` (seed the torrents of the whole files and the data shards the node keeps for a catalog; refused with `relay-only`) | global, catalog, file | off |
-| `bittorrent.bind` (local address and port the BitTorrent client accepts peers on while it seeds) | global | any |
+| `bittorrent.seed_ratio` (percent of the bytes a read took from a swarm that the node gives back by seeding), `bittorrent.seed_time` (seconds after the read at which it stops anyway) | global, catalog | 100; 86400 |
+| `bittorrent.bind` (local address and port the BitTorrent client accepts peers on while it seeds or reads from swarms) | global | any |
 | `bittorrent.peers` (IP addresses with ports of BitTorrent peers asked first for every torrent) | global | none |
 | `bittorrent.upload_rate`, `bittorrent.download_rate` (bytes per second) | global | no limit |
-| `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |
+
+### `sharing`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `sharing.reads` (whether other nodes may fetch the shards of files this node read) | global, catalog | on |
+| `sharing.cache` (disk those shards may take; 0 keeps none) | global | 10 GiB |
+
+Others can see which files a node shares ([sharing what a node read](replication.md#sharing-what-a-node-read)).
 
 ### `serve`
 

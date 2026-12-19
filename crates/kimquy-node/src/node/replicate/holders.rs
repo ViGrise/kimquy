@@ -10,6 +10,10 @@ use kimquy_replicate::placement::{Holder, Limits, place_group};
 use crate::locate::Location;
 use crate::node::{Node, lock, now};
 
+/// Nodes asked for shards that give the catalog no space and share what they
+/// read. The DHT returns them in no particular order.
+const READERS_ASKED: usize = 8;
+
 /// The holders placement uses for a catalog: this node first, then every
 /// holder with a current record whose shards this node counts.
 pub(in crate::node) struct Holders {
@@ -25,6 +29,12 @@ impl Holders {
   /// and network it counts under.
   pub(in crate::node) fn entry(&self, index: usize) -> Option<&Holder> {
     self.placement.get(index)
+  }
+
+  /// Whether holder `index` gives the catalog space, so placement uses it
+  /// and audits say whether its shards count.
+  pub(in crate::node) fn gives_space(&self, index: usize) -> bool {
+    self.entry(index).is_some_and(|holder| holder.capacity > 0)
   }
 
   pub(in crate::node) fn place(
@@ -77,7 +87,17 @@ impl Node {
       country: own.country,
       network: own.network,
     }];
-    let records = self.network.dht().holders(catalog.0).await;
+    let (mut records, mut readers): (Vec<_>, Vec<_>) = self
+      .network
+      .dht()
+      .holders(catalog.0)
+      .await
+      .into_iter()
+      .partition(|record| record.capacity > 0);
+    // Nodes that only share what they read come last, and few of them, so
+    // asking every holder stays cheap however many read the catalog.
+    readers.truncate(READERS_ASKED);
+    records.append(&mut readers);
     let mut standing = lock(&self.standing);
     for record in records {
       if record.public_key == me {

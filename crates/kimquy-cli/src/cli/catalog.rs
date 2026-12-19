@@ -188,6 +188,7 @@ fn print_status(status: &CatalogStatus) {
         format!("proven for {} days", now().saturating_sub(since) / 86_400)
       }
       (HolderStanding::Proven, None) => "proven".to_string(),
+      (HolderStanding::Unproven, _) if h.capacity == 0 => "shares what it read".to_string(),
       (HolderStanding::Unproven, _) => "not audited yet".to_string(),
       (HolderStanding::Lost, _) => "lost".to_string(),
     };

@@ -346,6 +346,22 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: true,
     default: || Value::Flag(false),
   },
+  // What a node gives back to the swarm of a file it read through BitTorrent:
+  // percent of the bytes it took, and the seconds after which it stops anyway.
+  OptionSpec {
+    name: "bittorrent.seed_ratio",
+    kind: Kind::Size,
+    catalog: true,
+    file: false,
+    default: || Value::Number(100),
+  },
+  OptionSpec {
+    name: "bittorrent.seed_time",
+    kind: Kind::Seconds,
+    catalog: true,
+    file: false,
+    default: || Value::Number(24 * 60 * 60),
+  },
   // The address and port the BitTorrent client accepts peers on; any when unset.
   OptionSpec {
     name: "bittorrent.bind",
@@ -369,6 +385,22 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: false,
     file: false,
     default: || Value::List(vec![]),
+  },
+  // Whether other nodes may fetch the shards of files this node read, and the
+  // disk those shards may take; 0 keeps none.
+  OptionSpec {
+    name: "sharing.reads",
+    kind: Kind::Flag,
+    catalog: true,
+    file: false,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "sharing.cache",
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: || Value::Number(10 << 30),
   },
   // Disk for the groups of files that mounts have read; 0 keeps none.
   OptionSpec {

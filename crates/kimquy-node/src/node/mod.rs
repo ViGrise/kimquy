@@ -29,6 +29,7 @@ mod needs;
 mod pace;
 mod ratings;
 mod read;
+mod reads;
 mod replicate;
 mod seed;
 mod status;
@@ -37,6 +38,7 @@ pub use needs::{ESTABLISHED_AFTER, Need};
 pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
+pub(crate) use reads::claims;
 pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
 
@@ -118,6 +120,8 @@ pub struct Node {
   network: Network,
   catalogs: Catalogs,
   store: Arc<Store>,
+  /// What the node shares of the files it read.
+  reads: Option<reads::SharedReads>,
   publisher: Publisher,
   /// The publish folders, scanned every upkeep round.
   folders: PublishFolders,
@@ -198,11 +202,13 @@ impl Node {
     };
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
+    let reads = reads::SharedReads::open(folder, config.shared_reads()?)?;
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
     let shared_ratings = SharedRatings::default();
     let standing = Arc::new(Mutex::new(ratings::load_standing(folder)));
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
+        .with_reads(reads.as_ref().map(|reads| Arc::clone(reads.store())))
         .with_blocklist(Arc::clone(&blocklist))
         .with_standing(Arc::clone(&standing))
         .with_ratings(Arc::clone(&shared_ratings)),
@@ -263,6 +269,7 @@ impl Node {
       network,
       catalogs,
       store,
+      reads,
     })
   }
 
@@ -397,6 +404,7 @@ impl Node {
       }
     }
     self.exchange_ratings().await?;
+    self.share_reads().await?;
     report.seeding = self.seed().await?;
     report.indexed = self.index().await?;
     self.network.dht().expire();

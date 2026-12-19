@@ -88,7 +88,7 @@ impl Node {
     let file = scratch.join(format!("pin-{}", record.content_id));
     let _ = fs::remove_file(&file);
     let result = async {
-      self.read(record.content_id, &file).await?;
+      self.read_file(record.content_id, &file, false).await?;
       self.store.put_layout(layout).map_err(store_error)?;
       self
         .store

@@ -47,6 +47,7 @@ store/
   bridge/<transport>/    keys of a bridge this store runs (`kimquy bridge`)
   cache/<ContentID>-<n>  groups read through mounts, each after its BLAKE3 hash
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only)
+  shared/                shards of files this node read, a store folder of its own
   standing               what this node's audits found of other holders
   ratings/<public key>   signed ratings of the nodes the operator trusts
   peers                  peer cache: address records of recent contacts

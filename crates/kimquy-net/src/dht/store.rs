@@ -8,7 +8,9 @@ use super::records::{AddressRecord, HolderRecord};
 pub(crate) const RECORD_TTL: u64 = 24 * 60 * 60;
 /// How far in the future a record's time may be, in seconds, for clock skew.
 const MAX_SKEW: u64 = 10 * 60;
-/// Holder records kept per catalog; the newest win.
+/// Holder records kept per catalog. Those of nodes that give the catalog
+/// space win over those of nodes that only share what they read, then the
+/// newest.
 const MAX_HOLDERS: usize = 256;
 /// Keys kept in all, so one peer cannot fill the node's memory.
 const MAX_KEYS: usize = 100_000;
@@ -44,13 +46,20 @@ impl ValueKind {
   }
 }
 
-/// Signed records by signer key, each with its signing time.
-type Signed = HashMap<[u8; 32], (u64, Vec<u8>)>;
+/// A holder record, with what decides whether it stays.
+struct KeptHolder {
+  gives_space: bool,
+  time: u64,
+  bytes: Vec<u8>,
+}
+
+/// Holder records by signer key.
+type Holders = HashMap<[u8; 32], KeptHolder>;
 
 #[derive(Default)]
 pub(crate) struct RecordStore {
   addresses: HashMap<[u8; 32], (u64, Vec<u8>)>,
-  holders: HashMap<[u8; 32], Signed>,
+  holders: HashMap<[u8; 32], Holders>,
   /// Heads with the local time they were last stored.
   heads: HashMap<[u8; 32], (u64, Vec<u8>)>,
 }
@@ -96,18 +105,23 @@ impl RecordStore {
     let holders = self.holders.entry(record.catalog).or_default();
     if holders
       .get(&record.public_key)
-      .is_some_and(|(time, _)| *time >= record.time)
+      .is_some_and(|kept| kept.time >= record.time)
     {
       return false;
     }
-    holders.insert(record.public_key, (record.time, bytes));
+    let kept = KeptHolder {
+      gives_space: record.capacity > 0,
+      time: record.time,
+      bytes,
+    };
+    holders.insert(record.public_key, kept);
     if holders.len() > MAX_HOLDERS {
-      let oldest = holders
+      let least = holders
         .iter()
-        .min_by_key(|(_, (time, _))| *time)
+        .min_by_key(|(_, kept)| (kept.gives_space, kept.time))
         .map(|(k, _)| *k);
-      if let Some(oldest) = oldest {
-        holders.remove(&oldest);
+      if let Some(least) = least {
+        holders.remove(&least);
       }
     }
     holders.contains_key(&record.public_key)
@@ -136,7 +150,7 @@ impl RecordStore {
       ValueKind::Holder => self
         .holders
         .get(key)
-        .map(|h| h.values().map(|(_, b)| b.clone()).collect())
+        .map(|h| h.values().map(|kept| kept.bytes.clone()).collect())
         .unwrap_or_default(),
       ValueKind::Head => self.head(key).map(<[u8]>::to_vec).into_iter().collect(),
     }
@@ -148,7 +162,7 @@ impl RecordStore {
       .addresses
       .retain(|_, (time, _)| *time + RECORD_TTL > now);
     for holders in self.holders.values_mut() {
-      holders.retain(|_, (time, _)| *time + RECORD_TTL > now);
+      holders.retain(|_, kept| kept.time + RECORD_TTL > now);
     }
     self.holders.retain(|_, holders| !holders.is_empty());
     self.heads.retain(|_, (time, _)| *time + RECORD_TTL > now);

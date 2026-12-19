@@ -140,7 +140,7 @@ fn name(key: &[u8; 32]) -> String {
 }
 
 /// Replaces a file as a whole, so a crash leaves the earlier one.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
   let partial = path.with_extension("partial");
   fs::write(&partial, bytes)?;
   fs::rename(partial, path)

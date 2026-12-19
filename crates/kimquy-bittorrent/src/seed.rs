@@ -159,6 +159,19 @@ impl BitTorrentClient {
       .map_err(unavailable)
   }
 
+  /// Bytes the client has sent of the torrent `btih` since it began to seed
+  /// it; `None` when it does not.
+  pub fn uploaded(&self, btih: &str) -> Option<u64> {
+    let infohash = infohash_of(btih)?;
+    if !self.seeded().contains_key(&infohash) {
+      return None;
+    }
+    let torrent = self
+      .opened()?
+      .get(TorrentIdOrHash::Hash(Id20::new(infohash)))?;
+    Some(torrent.stats().uploaded_bytes)
+  }
+
   /// The infohashes the client seeds, with what it seeds of each.
   pub fn seeding(&self) -> HashMap<[u8; 20], Share> {
     self.seeded().clone()

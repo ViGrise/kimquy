@@ -63,7 +63,11 @@ impl Node {
     let per_day = params
       .audits_per_holder_per_day
       .unwrap_or(AUDITS_PER_HOLDER_PER_DAY);
-    let auditors = holders.keys.len().saturating_sub(1).max(1);
+    let giving: Vec<[u8; 32]> = (1..holders.keys.len())
+      .filter(|&index| holders.gives_space(index))
+      .map(|index| holders.keys[index])
+      .collect();
+    let auditors = giving.len().max(1);
     let chance = f64::from(per_day) * elapsed as f64 / 86_400.0 / auditors as f64;
     let mut records = Vec::new();
     for (_, visible) in view.iter() {
@@ -71,9 +75,8 @@ impl Node {
         records.push(&visible.entry);
       }
     }
-    let chosen: Vec<[u8; 32]> = holders.keys[1..]
-      .iter()
-      .copied()
+    let chosen: Vec<[u8; 32]> = giving
+      .into_iter()
       .filter(|key| {
         let standing = lock(&self.standing);
         every || standing.pending(key) || !standing.proven(key) || roll() < chance

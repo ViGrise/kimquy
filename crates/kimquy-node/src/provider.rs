@@ -10,13 +10,15 @@ use kimquy_net::Provider;
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
-use crate::node::SharedRatings;
+use crate::node::{SharedRatings, claims};
 use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
 pub struct NodeProvider {
   catalogs: Catalogs,
   store: Option<Arc<Store>>,
+  /// What the node shares of the files it read.
+  reads: Option<Arc<Store>>,
   blocklist: Option<Arc<Blocklist>>,
   standing: Option<Arc<Mutex<Standing>>>,
   ratings: SharedRatings,
@@ -28,6 +30,7 @@ impl NodeProvider {
     Self {
       catalogs,
       store,
+      reads: None,
       blocklist: None,
       standing: None,
       ratings: SharedRatings::default(),
@@ -45,6 +48,16 @@ impl NodeProvider {
   pub(crate) fn with_ratings(mut self, ratings: SharedRatings) -> Self {
     self.ratings = ratings;
     self
+  }
+
+  /// Serves the shards in `reads` beside those of the node's store.
+  pub(crate) fn with_reads(mut self, reads: Option<Arc<Store>>) -> Self {
+    self.reads = reads;
+    self
+  }
+
+  fn stores(&self) -> impl Iterator<Item = &Arc<Store>> {
+    self.store.iter().chain(&self.reads)
   }
 
   /// Serves no shard of a file `blocklist` blocks, and claims none.
@@ -79,35 +92,36 @@ impl Provider for NodeProvider {
     if let Some(node) = tree_node.map_err(io::Error::other)? {
       return Ok(Some(node));
     }
-    match &self.store {
-      Some(store) => store
-        .layout_bytes(&LayoutId(*hash))
-        .map_err(io::Error::other),
-      None => Ok(None),
+    for store in self.stores() {
+      let layout = store.layout_bytes(&LayoutId(*hash));
+      if let Some(bytes) = layout.map_err(io::Error::other)? {
+        return Ok(Some(bytes));
+      }
     }
+    Ok(None)
   }
 
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
     if self.blocked(&id.content_id.0) {
       return Ok(None);
     }
-    match &self.store {
-      Some(store) => store.get_shard(id).map_err(io::Error::other),
-      None => Ok(None),
+    for store in self.stores() {
+      if let Some(shard) = store.get_shard(id).map_err(io::Error::other)? {
+        return Ok(Some(shard));
+      }
     }
+    Ok(None)
   }
 
   fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
-    let Some(store) = &self.store else {
-      return Ok(Vec::new());
-    };
     if self.blocked(content) {
       return Ok(Vec::new());
     }
-    let shards = store
-      .shards_of(kimquy_content::ContentId(*content))
-      .map_err(io::Error::other)?;
-    Ok(shards.into_iter().map(|id| (id.group, id.index)).collect())
+    let mut held = Vec::new();
+    for store in self.stores() {
+      held.extend(claims(store, kimquy_content::ContentId(*content))?);
+    }
+    Ok(held)
   }
 
   fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {

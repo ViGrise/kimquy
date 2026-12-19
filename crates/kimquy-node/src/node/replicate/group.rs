@@ -183,6 +183,10 @@ impl GroupRound<'_, '_> {
     counted: &[bool],
     threshold: usize,
   ) -> Result<(), NodeError> {
+    if let Some(bytes) = self.node.read_shard(self.id(wanted)) {
+      self.report.fetched += 1;
+      return self.keep(wanted, &bytes);
+    }
     let hash = self.hash(wanted)?;
     let mut undelivered = false;
     loop {
@@ -299,9 +303,9 @@ impl GroupRound<'_, '_> {
       )
       .await
     {
-      Ok(shards) => {
+      Ok(source) => {
         self.pace.spend(self.group_len()?).await;
-        self.keep_rebuilt(&shards, placed, wanted, claims)?;
+        self.keep_rebuilt(&source.shards, placed, wanted, claims)?;
         Ok(true)
       }
       Err(_) => Ok(false),

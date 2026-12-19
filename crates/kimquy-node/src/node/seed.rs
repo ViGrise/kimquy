@@ -1,7 +1,8 @@
 //! Seeding: for a catalog with `bittorrent.seed`, the node seeds the
 //! torrents its records list, from the whole files it keeps and from the
 //! data shards it holds of other files, and stops when it no longer keeps
-//! or may not share them.
+//! or may not share them. A file the node read from a swarm is seeded until
+//! it gave back its share (`bittorrent.seed_ratio`, `bittorrent.seed_time`).
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io;
@@ -10,13 +11,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kimquy_bittorrent::{BitTorrentClient, PIECE_LEN, PieceReader, Share, Torrent};
-use kimquy_catalog::{CatalogKind, Record};
+use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::{Codec, ContentId};
 use kimquy_erasure::{LayoutRecord, ShardId};
 use kimquy_sources::SourceError;
+use kimquy_store::Store;
 use tokio::task::JoinSet;
 
 use super::{Node, lock};
+use crate::config::SourcePurpose;
 use crate::publish::{TORRENTS_FOLDER, torrent_file};
 use crate::{NodeError, Scope};
 
@@ -68,12 +71,6 @@ impl Node {
       for (_, visible) in view.iter() {
         let record = &visible.entry;
         let content = record.content_id;
-        if self.blocklist.contains(&content)
-          || !self.config.allows(catalog, &record.license)?
-          || !self.config.seeds(Scope::File(Some(catalog), content))?
-        {
-          continue;
-        }
         let listed: Vec<String> = record
           .sources
           .iter()
@@ -83,11 +80,28 @@ impl Node {
         if listed.is_empty() {
           continue;
         }
+        if let Some(reads) = &self.reads {
+          for btih in &listed {
+            if let Some(given) = self.bittorrent.uploaded(btih) {
+              reads.gave(&content, given);
+            }
+          }
+        }
+        let scope = Scope::File(Some(catalog), content);
+        let seeds = self.config.seeds(scope)?;
+        let owes = self.owes_swarm(catalog, content)?;
+        if self.blocklist.contains(&content)
+          || !self.config.allows(catalog, &record.license)?
+          || !(seeds || owes)
+        {
+          continue;
+        }
         let path = self
           .store
           .whole_file_path(content)
           .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-        if let Some(path) = path {
+        let original = || self.reads.as_ref().and_then(|r| r.original(&content));
+        if let Some(path) = path.filter(|_| seeds).or_else(original) {
           let folder = self.folder.clone();
           let file = path.clone();
           let torrent = tokio::task::spawn_blocking(move || torrent_file(&folder, content, &file))
@@ -98,7 +112,7 @@ impl Node {
           }
           continue;
         }
-        let Some(DataShards { layout, pieces }) = self.held_pieces(content)? else {
+        let Some(DataShards { layout, pieces }) = self.held_pieces(content, seeds)? else {
           continue;
         };
         for btih in listed {
@@ -142,12 +156,44 @@ impl Node {
     Ok(self.bittorrent.seeding().len())
   }
 
+  /// Whether the node read `content` from a swarm, as it still may, and has
+  /// not given back enough.
+  fn owes_swarm(&self, catalog: CatalogId, content: ContentId) -> Result<bool, NodeError> {
+    let Some(reads) = &self.reads else {
+      return Ok(false);
+    };
+    let (percent, seconds) = self.config.gives_back(catalog)?;
+    let scope = Scope::File(Some(catalog), content);
+    Ok(
+      reads.owes(&content, percent, seconds)
+        && self
+          .config
+          .source_used("bittorrent", scope, SourcePurpose::Reading)?,
+    )
+  }
+
   /// The pieces of the torrent of `content` that are data shards the node
-  /// holds, with the file's layout; `None` when it holds none. A file
-  /// stored as it is has one piece in each data shard of its full groups.
-  fn held_pieces(&self, content: ContentId) -> Result<Option<DataShards>, NodeError> {
+  /// holds, with the file's layout; `None` when it holds none. Shards of the
+  /// node's store count when `stored` is set, and those of its reads always.
+  /// A file stored as it is has one piece in each data shard of its full
+  /// groups.
+  fn held_pieces(&self, content: ContentId, stored: bool) -> Result<Option<DataShards>, NodeError> {
     let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
-    let Some(layout) = self.store.layout(content).map_err(store_error)? else {
+    let reads = self.reads.as_ref().map(|reads| &**reads.store());
+    let stores: Vec<&Store> = stored
+      .then_some(&*self.store)
+      .into_iter()
+      .chain(reads)
+      .collect();
+    let mut layout = None;
+    let mut shards = Vec::new();
+    for store in stores {
+      if let Some(known) = store.layout(content).map_err(store_error)? {
+        layout = Some(known);
+        shards.extend(store.shards_of(content).map_err(store_error)?);
+      }
+    }
+    let Some(layout) = layout else {
       return Ok(None);
     };
     if !matches!(layout.codec(), Codec::None) {
@@ -155,10 +201,7 @@ impl Node {
     }
     let data = layout.params().data();
     let full = layout.stored_len() / (data * PIECE_LEN) as u64;
-    let pieces: BTreeSet<u32> = self
-      .store
-      .shards_of(content)
-      .map_err(store_error)?
+    let pieces: BTreeSet<u32> = shards
       .into_iter()
       .filter(|id| usize::from(id.index) < data && u64::from(id.group) < full)
       .filter_map(|id| u32::try_from(id.group as usize * data + usize::from(id.index)).ok())
@@ -167,7 +210,10 @@ impl Node {
   }
 
   fn piece_reader(&self, content: ContentId, data: usize) -> PieceReader {
-    let store = Arc::clone(&self.store);
+    let reads = self.reads.as_ref().map(|reads| Arc::clone(reads.store()));
+    let stores: Vec<Arc<Store>> = std::iter::once(Arc::clone(&self.store))
+      .chain(reads)
+      .collect();
     Arc::new(move |piece| {
       let piece = piece as usize;
       let id = ShardId {
@@ -175,10 +221,12 @@ impl Node {
         group: (piece / data) as u32,
         index: (piece % data) as u16,
       };
-      store
-        .get_shard(id)
-        .map_err(io::Error::other)?
-        .ok_or_else(|| io::ErrorKind::NotFound.into())
+      for store in &stores {
+        if let Some(shard) = store.get_shard(id).map_err(io::Error::other)? {
+          return Ok(shard);
+        }
+      }
+      Err(io::ErrorKind::NotFound.into())
     })
   }
 

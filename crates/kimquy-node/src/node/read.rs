@@ -5,6 +5,7 @@
 //! read from sources, and from holders again when no source answers.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,6 +16,7 @@ use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
 use kimquy_replicate::standing::LOST_FOR;
 use kimquy_sources::SourceError;
 
+use super::reads::SharedReads;
 use super::replicate::{Holders, Peers};
 use super::{Node, now};
 use crate::Scope;
@@ -30,6 +32,30 @@ pub struct ReadReport {
   pub from_holders: u64,
   /// Groups rebuilt from external sources.
   pub from_sources: u64,
+}
+
+/// External sources return every shard of a group; this says which one did.
+pub(super) struct FromSource {
+  pub(super) name: String,
+  pub(super) shards: Vec<Vec<u8>>,
+}
+
+/// What a read found so far.
+#[derive(Default)]
+struct Progress {
+  report: ReadReport,
+  /// Bytes of groups that came from a BitTorrent swarm.
+  from_swarm: u64,
+}
+
+impl Progress {
+  fn take(&mut self, source: FromSource, bytes: u64) -> Vec<Option<Vec<u8>>> {
+    self.report.from_sources += 1;
+    if source.name == "bittorrent" {
+      self.from_swarm += bytes;
+    }
+    source.shards.into_iter().map(Some).collect()
+  }
 }
 
 /// A file a catalog lists, with what reading its groups takes.
@@ -74,8 +100,19 @@ impl Node {
 
   /// Writes the file `content` to `out`, a path that must not exist. Every
   /// shard is checked against the layout record and the whole file against
-  /// the ContentID before `out` appears.
+  /// the ContentID before `out` appears. The node shares what it read where
+  /// `sharing.reads` is on.
   pub async fn read(&self, content: ContentId, out: &Path) -> Result<ReadReport, NodeError> {
+    self.read_file(content, out, true).await
+  }
+
+  /// [`Node::read`], sharing what was read when `share` is set.
+  pub(super) async fn read_file(
+    &self,
+    content: ContentId,
+    out: &Path,
+    share: bool,
+  ) -> Result<ReadReport, NodeError> {
     if out.exists() {
       return Err(unavailable(format!("{} already exists", out.display())));
     }
@@ -85,9 +122,25 @@ impl Node {
       .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;
     let file = self.locate(catalog, record).await?;
     let partial = PathBuf::from(format!("{}.kimquy-part", out.display()));
-    match self.read_into(&file, &partial).await {
+    let shared = if share {
+      self
+        .sharing(file.catalog, &file.record)?
+        .filter(|shared| shared.begin(file.catalog, &file.layout))
+    } else {
+      None
+    };
+    let read = self.read_into(&file, &partial, shared).await;
+    if let Some(shared) = shared {
+      let taken = read.as_ref().map_or(0, |progress| progress.from_swarm);
+      // The reader has its file whether or not the node can share it.
+      let _ = shared.finish(file.catalog, &file.layout, read.is_ok(), taken);
+    }
+    match read.map(|progress| progress.report) {
       Ok(report) => {
         fs::rename(&partial, out)?;
+        if let Some(shared) = shared {
+          let _ = shared.keep_original(&file.layout, out);
+        }
         Ok(report)
       }
       Err(e) => {
@@ -138,8 +191,13 @@ impl Node {
     })
   }
 
-  async fn read_into(&self, found: &FoundFile, partial: &Path) -> Result<ReadReport, NodeError> {
-    let mut report = ReadReport::default();
+  async fn read_into(
+    &self,
+    found: &FoundFile,
+    partial: &Path,
+    shared: Option<&SharedReads>,
+  ) -> Result<Progress, NodeError> {
+    let mut progress = Progress::default();
     let layout = &found.layout;
     let file = fs::OpenOptions::new()
       .write(true)
@@ -149,23 +207,26 @@ impl Node {
       OriginalWriter::new(layout.codec(), file).map_err(|e| unavailable(e.to_string()))?;
     let mut decoder = GroupDecoder::new(layout.params());
     let mut peers = Peers::new(self);
+    let mut bytes = Vec::new();
     for group in 0..layout.group_count() {
       let shards = self
-        .group_shards(found, group, &mut peers, &mut report)
+        .group_shards(found, group, &mut peers, &mut progress)
         .await?;
+      let length = layout.group_len(group).unwrap_or_default();
+      bytes.clear();
       decoder
-        .decode(
-          &shards,
-          layout.group_len(group).unwrap_or_default(),
-          &mut writer,
-        )
+        .decode(&shards, length, &mut bytes)
         .map_err(|e| unavailable(e.to_string()))?;
+      writer.write_all(&bytes)?;
+      if let Some(shared) = shared {
+        let _ = shared.keep_group(found.catalog, layout, group, &shards, &bytes);
+      }
     }
     let decoded = writer.finish().map_err(|e| unavailable(e.to_string()))?;
     if decoded.content_id != layout.content_id() {
       return Err(unavailable("the rebuilt file does not match its ContentID"));
     }
-    Ok(report)
+    Ok(progress)
   }
 
   /// The bytes of `group` of a file's stored stream, from shards checked
@@ -176,9 +237,8 @@ impl Node {
     group: usize,
   ) -> Result<Vec<u8>, NodeError> {
     let mut peers = Peers::new(self);
-    let mut report = ReadReport::default();
     let shards = self
-      .group_shards(found, group, &mut peers, &mut report)
+      .group_shards(found, group, &mut peers, &mut Progress::default())
       .await?;
     let length = found.layout.group_len(group).unwrap_or_default();
     let mut bytes = Vec::with_capacity(length as usize);
@@ -195,7 +255,7 @@ impl Node {
     found_file: &FoundFile,
     group: usize,
     peers: &mut Peers<'_>,
-    report: &mut ReadReport,
+    progress: &mut Progress,
   ) -> Result<Vec<Option<Vec<u8>>>, NodeError> {
     let FoundFile {
       catalog,
@@ -223,10 +283,11 @@ impl Node {
       if found == params.data() {
         break;
       }
-      if let Ok(Some(bytes)) = self.store.get_shard(id(index)) {
+      let kept = self.store.get_shard(id(index)).ok().flatten();
+      if let Some(bytes) = kept.or_else(|| self.read_shard(id(index))) {
         *slot = Some(bytes);
         found += 1;
-        report.from_store += 1;
+        progress.report.from_store += 1;
       }
     }
     'holders: for &key in &holders.keys[1..] {
@@ -243,9 +304,8 @@ impl Node {
         .when_late(&late, &mut deadline, &mut sources_tried)
         .await
       {
-        shards = rebuilt;
+        shards = progress.take(rebuilt, group_len);
         found = params.data();
-        report.from_sources += 1;
         break 'holders;
       }
       let claimed: Vec<usize> = match peers.held(key, content).await {
@@ -267,9 +327,8 @@ impl Node {
           .when_late(&late, &mut deadline, &mut sources_tried)
           .await
         {
-          shards = rebuilt;
+          shards = progress.take(rebuilt, group_len);
           found = params.data();
-          report.from_sources += 1;
           break 'holders;
         }
         if shards.get(index).is_some_and(Option::is_none)
@@ -277,7 +336,7 @@ impl Node {
         {
           shards[index] = Some(bytes);
           found += 1;
-          report.from_holders += 1;
+          progress.report.from_holders += 1;
         }
       }
     }
@@ -290,8 +349,7 @@ impl Node {
       let rebuilt = self
         .group_from_sources(catalog, record, layout, group, SourcePurpose::Reading)
         .await?;
-      shards = rebuilt.into_iter().map(Some).collect();
-      report.from_sources += 1;
+      shards = progress.take(rebuilt, group_len);
     }
     Ok(shards)
   }
@@ -304,13 +362,13 @@ impl Node {
     late: &Late<'_>,
     deadline: &mut Option<Instant>,
     tried: &mut bool,
-  ) -> Option<Vec<Option<Vec<u8>>>> {
+  ) -> Option<FromSource> {
     if deadline.is_none_or(|d| Instant::now() < d) {
       return None;
     }
     *deadline = None;
     *tried = true;
-    let shards = self
+    self
       .group_from_sources(
         late.catalog,
         late.record,
@@ -319,8 +377,7 @@ impl Node {
         SourcePurpose::Reading,
       )
       .await
-      .ok()?;
-    Some(shards.into_iter().map(Some).collect())
+      .ok()
   }
 
   /// Every shard of a group, from the first external source of `record`
@@ -334,7 +391,7 @@ impl Node {
     layout: &LayoutRecord,
     group: usize,
     purpose: SourcePurpose,
-  ) -> Result<Vec<Vec<u8>>, NodeError> {
+  ) -> Result<FromSource, NodeError> {
     let order = self.config.source_order(catalog)?;
     let mut candidates: Vec<_> = record
       .sources
@@ -359,7 +416,8 @@ impl Node {
       if !self.config.source_used(source.name(), scope, purpose)? {
         continue;
       }
-      let pair = (source.name().to_string(), reference.id.clone());
+      let name = source.name().to_string();
+      let pair = (name.clone(), reference.id.clone());
       let flagged = lock(&self.bad_sources).get(&pair).copied();
       if flagged.is_some_and(|at| now() < at + LOST_FOR) {
         continue;
@@ -388,7 +446,7 @@ impl Node {
       // A source that fails is skipped for the next one; one that sends
       // other bytes is also skipped for this identifier for a while.
       match fetched {
-        Ok(shards) => return Ok(shards),
+        Ok(shards) => return Ok(FromSource { name, shards }),
         Err(SourceError::Mismatch) => {
           lock(&self.bad_sources).insert(pair, now());
         }

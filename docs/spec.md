@@ -137,7 +137,7 @@ Vectors: `tests/vectors/fetch-v1.json`.
 - `NodeID = BLAKE3(public key)`. Distance is the XOR of two NodeIDs read as big-endian numbers.
 - **Proof of work:** a 64-bit nonce is valid when `BLAKE3-derive-key("kimquy-dht-node-pow-v1", public key ‖ nonce as 8 little-endian bytes)` starts with at least 20 zero bits.
 - **Address record** (closed, at most 2 KiB): `public_key`, `nonce`, `relay` (optional home relay URL), `addrs` (optional array of socket addresses as text, at most 8), `time`, `signature` with the domain `kimquy-dht-address-v1`. It is stored under the node's NodeID.
-- **Holder record** (closed, at most 2 KiB): `catalog`, `public_key`, `nonce`, `capacity` (bytes), `country` (optional ISO 3166-1 alpha-2 code), `network` (optional text, at most 64 bytes), `time`, `signature` with the domain `kimquy-dht-holder-v1`. It is stored under the CatalogID.
+- **Holder record** (closed, at most 2 KiB): `catalog`, `public_key`, `nonce`, `capacity` (bytes; 0 for a node that gives no space and only shares files it read), `country` (optional ISO 3166-1 alpha-2 code), `network` (optional text, at most 64 bytes), `time`, `signature` with the domain `kimquy-dht-holder-v1`. It is stored under the CatalogID.
 - Records expire 24 hours after `time`; a record more than 10 minutes in the future is refused.
 - **Request** (closed): one of `ping: true`, `find_node: <32-byte target>`, `find_value: {kind, key}` or `store: {kind, key, value}`, where `kind` is `address`, `holder` or `head`; plus `from`, the sender's encoded address record. At most 2 MiB.
 - **Answer** (closed): `from`, `nodes` (encoded address records close to the key), `values` (values stored under the key), `stored` (true when a store was kept). At most 4 MiB.

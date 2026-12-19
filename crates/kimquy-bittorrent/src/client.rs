@@ -98,6 +98,11 @@ impl BitTorrentClient {
       .await
   }
 
+  /// The session, once it runs.
+  pub(crate) fn opened(&self) -> Option<&Arc<Session>> {
+    self.session.get()
+  }
+
   /// The address the client accepts peers on, once its session runs.
   pub fn listen_addr(&self) -> Option<SocketAddr> {
     self.session.get().and_then(|s| s.listen_addr())

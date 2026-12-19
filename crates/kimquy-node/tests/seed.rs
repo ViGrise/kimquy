@@ -199,3 +199,108 @@ async fn a_shard_holder_seeds_the_pieces_it_holds() -> TestResult {
   holder.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_read_from_a_swarm_is_seeded_until_enough_is_given_back() -> TestResult {
+  // The shards of noise are pieces of its torrent.
+  let mut noise = vec![0; 8 * PIECE_LEN];
+  blake3::Hasher::new().finalize_xof().fill(&mut noise);
+  gives_back(&noise).await?;
+  // Those of a text are not, because it is stored compressed.
+  let text: String = (0..60_000).map(|n| format!("Dòng {n}.\n")).collect();
+  gives_back(text.as_bytes()).await
+}
+
+/// A node that reads `file` from a swarm gives as many bytes back to it.
+async fn gives_back(file: &[u8]) -> TestResult {
+  let work = tempfile::tempdir()?;
+  let folder = tempfile::tempdir()?;
+  let publisher = Node::start(
+    folder.path(),
+    NodeConfig::parse(
+      "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
+    )?,
+  )
+  .await?;
+  let catalog = publisher.publisher().create_catalog(
+    "Âm thanh",
+    "takedown@example.org",
+    PublisherParams {
+      coding: Some(CodingParams::new(2, 2)?),
+      ..PublisherParams::default()
+    },
+    &work.path().join("recovery.key"),
+  )?;
+  let path = work.path().join("noise.bin");
+  fs::write(&path, file)?;
+  let content = publisher.publisher().publish_file(
+    catalog,
+    &path,
+    FileInfo {
+      path: "noise.bin".into(),
+      title: "Noise".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![],
+    },
+  )?;
+  assert_eq!(publisher.upkeep().await?.seeding, 1);
+  let swarm = publisher
+    .bittorrent_addr()
+    .ok_or("the publisher does not accept peers")?;
+
+  // This node follows the catalog without space and does not seed it. It
+  // has no patience with holders, so it reads from the swarm.
+  let folder = tempfile::tempdir()?;
+  let node = Node::start(
+    folder.path(),
+    NodeConfig::parse(&format!(
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources]\nbittorrent.enabled = true\nreader_wait = 0\nreader_min_rate = \"1 TiB\"\n\n[bittorrent]\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      publisher.network().invite()?
+    ))?,
+  )
+  .await?;
+  assert_eq!(node.upkeep().await?.seeding, 0);
+  let report = node.read(content, &work.path().join("read.bin")).await?;
+  assert_eq!(report.from_holders, 0, "{report:?}");
+  let mut seeding = 0;
+  for _ in 0..40 {
+    seeding = node.upkeep().await?.seeding;
+    if seeding == 1 {
+      break;
+    }
+    tokio::time::sleep(Duration::from_millis(250)).await;
+  }
+  assert_eq!(seeding, 1);
+  publisher.shutdown().await?;
+
+  let peer = node
+    .bittorrent_addr()
+    .ok_or("the node does not accept peers")?;
+  let torrent = torrent_of_file(&path, &content.to_string())?;
+  let reader = BitTorrentSource::new(Arc::new(BitTorrentClient::new(
+    BitTorrentOptions {
+      folder: work.path().join("reader"),
+      dht: false,
+      peers: vec![peer],
+      listen: None,
+      upload_rate: 0,
+      download_rate: 0,
+    },
+    tokio::runtime::Handle::current(),
+  )));
+  let length = file.len() as u64;
+  let read = tokio::task::spawn_blocking(move || {
+    let mut out = Vec::new();
+    reader
+      .read(&torrent.btih(), 0..length, &mut out)
+      .map(|()| out)
+  })
+  .await??;
+  assert!(read == file, "the bytes differ from the file");
+  // It gave as much as it took.
+  assert_eq!(node.upkeep().await?.seeding, 0);
+  node.shutdown().await?;
+  Ok(())
+}

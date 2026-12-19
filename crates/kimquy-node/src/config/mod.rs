@@ -241,6 +241,22 @@ impl NodeConfig {
     self.number("cache.mount_size", Scope::Global)
   }
 
+  /// `sharing.cache`: bytes of disk for shards of files the node read.
+  pub fn shared_reads(&self) -> Result<u64, NodeError> {
+    self.number("sharing.cache", Scope::Global)
+  }
+
+  /// How long a file read through BitTorrent is seeded: until the node gave
+  /// back `bittorrent.seed_ratio` percent of what it took, for at most
+  /// `bittorrent.seed_time` seconds.
+  pub fn gives_back(&self, catalog: CatalogId) -> Result<(u64, u64), NodeError> {
+    let scope = Scope::Catalog(catalog);
+    Ok((
+      self.number("bittorrent.seed_ratio", scope)?,
+      self.number("bittorrent.seed_time", scope)?,
+    ))
+  }
+
   /// Whether the on-off option `name` is on for `catalog`.
   pub fn enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
     self.flag(name, Scope::Catalog(catalog))
@@ -324,11 +340,13 @@ impl NodeConfig {
   }
 
   /// The BitTorrent client's options for the store folder `folder`: it
-  /// accepts peers when any catalog seeds.
+  /// accepts peers when any catalog seeds or reads from swarms.
   pub fn bittorrent(&self, folder: &std::path::Path) -> Result<BitTorrentOptions, NodeError> {
-    let seeding = self
-      .tables()
-      .any(|values| values.get("bittorrent.seed") == Some(&Value::Flag(true)));
+    let seeding = self.tables().any(|values| {
+      ["bittorrent.seed", "sources.bittorrent.enabled"]
+        .iter()
+        .any(|name| values.get(*name) == Some(&Value::Flag(true)))
+    });
     let bind = match self.get("bittorrent.bind", Scope::Global)?.0 {
       Value::Text(addr) => addr
         .parse::<SocketAddr>()
@@ -436,7 +454,7 @@ impl NodeConfig {
       .collect()
   }
 
-  fn relay_only(&self) -> Result<bool, NodeError> {
+  pub(crate) fn relay_only(&self) -> Result<bool, NodeError> {
     Ok(matches!(self.get("network.address", Scope::Global)?.0, Value::Text(w) if w == "relay-only"))
   }
 
