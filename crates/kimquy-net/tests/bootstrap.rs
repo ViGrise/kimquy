@@ -94,3 +94,27 @@ async fn a_changed_invite_is_refused() -> TestResult {
   n.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn peers_that_are_gone_do_not_hold_up_a_start() -> TestResult {
+  let mut cached = Vec::new();
+  for seed in 50..62 {
+    let gone = node(seed).await?;
+    cached.push(parse_invite(&gone.invite()?)?);
+    gone.shutdown().await?;
+  }
+  let alive = node(62).await?;
+  cached.push(parse_invite(&alive.invite()?)?);
+  let starting = node(63).await?;
+  let begun = std::time::Instant::now();
+  assert_eq!(starting.join(&cached, &[]).await, 1);
+  // Each peer that is gone costs a timeout of five seconds.
+  assert!(
+    begun.elapsed() < std::time::Duration::from_secs(20),
+    "{:?}",
+    begun.elapsed()
+  );
+  starting.shutdown().await?;
+  alive.shutdown().await?;
+  Ok(())
+}

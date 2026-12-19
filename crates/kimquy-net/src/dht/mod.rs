@@ -166,12 +166,11 @@ impl Dht {
   /// Joins the DHT through `seeds`, then looks up this node's own ID so its
   /// neighbors learn it. Returns how many seeds answered.
   pub async fn bootstrap(&self, seeds: &[EndpointAddr]) -> usize {
-    let mut answered = 0;
-    for seed in seeds {
-      if self.rpc(seed, Query::Ping).await.is_ok() {
-        answered += 1;
-      }
-    }
+    // All at once: after a long time away most of a peer cache may be gone,
+    // and each peer that is gone takes a whole timeout.
+    let pings = seeds.iter().map(|seed| self.rpc(seed, Query::Ping));
+    let answers = n0_future::join_all(pings).await;
+    let answered = answers.iter().filter(|answer| answer.is_ok()).count();
     self.lookup(self.inner.own, None).await;
     answered
   }
