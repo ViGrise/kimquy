@@ -104,7 +104,7 @@ jobs:
           for manifest in Cargo.toml app/src-tauri/Cargo.toml; do
             cargo deny --locked --manifest-path "$manifest" --config .config/deny.toml check licenses sources bans
           done
-      - name: Check that each advisory has a tracking issue
+      - name: Check that each advisory is tracked, except for unmaintained crates
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/advisories.sh

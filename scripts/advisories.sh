@@ -4,9 +4,10 @@
 #   scripts/advisories.sh [--open-issues]
 #
 # Runs `cargo deny check advisories` against the committed lockfile. Each
-# advisory must have an open GitHub issue with the label `dependency-advisory`
-# and a title that starts with the advisory ID. A tracked advisory prints a
-# warning. An untracked advisory fails the check. With --open-issues, the script
+# advisory is tracked by an open GitHub issue with the label
+# `dependency-advisory` and a title that starts with the advisory ID. A tracked
+# advisory prints a warning. An untracked one fails the check, except that an
+# unmaintained crate, which has no known defect, only prints a warning. With --open-issues, the script
 # also opens a tracking issue for each untracked advisory, and adds new upstream
 # issues to each tracked one. Requires cargo-deny, jq and an authenticated gh.
 
@@ -218,12 +219,17 @@ while IFS= read -r finding; do
     fi
     continue
   fi
-  failed=1
+  level=error
+  if [[ "$(jq -r '.fields.code' <<<"$finding")" == unmaintained ]]; then
+    level=warning
+  else
+    failed=1
+  fi
   if [[ "$OPEN_ISSUES" == 1 ]]; then
     issue="$(open_issue "$finding")"
-    echo "::error::${id} (${package}) is new. Opened ${issue}"
+    echo "::${level}::${id} (${package}) is new. Opened ${issue}"
   else
-    echo "::error::${id} (${package}) has no open issue with the label ${LABEL}"
+    echo "::${level}::${id} (${package}) has no open issue with the label ${LABEL}"
   fi
 done < <(jq -c 'select(.type == "diagnostic" and .fields.advisory != null)' "$report" \
   | jq -sc 'unique_by(.fields.advisory.id) | .[]')
