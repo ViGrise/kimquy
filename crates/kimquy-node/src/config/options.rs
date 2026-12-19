@@ -492,6 +492,22 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::Number(600),
   },
+  // Where `kimquy run` serves the web interface and its API, and the folder
+  // with the interface's files; nowhere when unset.
+  OptionSpec {
+    name: "web.listen",
+    kind: Kind::SocketAddr,
+    catalog: false,
+    file: false,
+    default: || Value::None,
+  },
+  OptionSpec {
+    name: "web.files",
+    kind: Kind::Path,
+    catalog: false,
+    file: false,
+    default: || Value::None,
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,

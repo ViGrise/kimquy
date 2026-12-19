@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `web`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
 
 ```toml
 [network]
@@ -111,6 +111,13 @@ Others can see which files a node shares ([sharing what a node read](replication
 | `serve.ban_time` (seconds a peer is turned away after repeated malformed messages or too many requests; 0 bans nobody) | global | 600 |
 
 Holders that passed an audit of this node draw on `serve.upload_rate` alone, so readers cannot hold up the shards that healing needs ([serving limits](production.md#serving-limits)).
+
+### `web`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `web.listen` (address and port where `kimquy run` serves the [web interface](production.md#web-interface) and its API) | global | none: not served |
+| `web.files` (folder with the files of the web interface) | global | none: the API alone |
 
 ### `audits`
 

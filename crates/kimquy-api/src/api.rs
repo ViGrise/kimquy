@@ -1,0 +1,395 @@
+//! [`Api`]: answers calls from the node, the store folder and the
+//! configuration file.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
+use kimquy_content::ContentId;
+use kimquy_node::{
+  Catalogs, ConfigEdit, ControlClient, FileInfo, NodeConfig, NodeError, Reply, Request,
+  SEARCH_FOLDER, Scope, Value, parse_license,
+};
+use kimquy_search::{Search, SearchIndex};
+use serde::Serialize;
+use serde_json::{Value as Json, json};
+
+use crate::error::refused;
+use crate::{ApiError, Call, NewCatalog, NewFile, SearchFor, view};
+
+/// How long a call waits for a node that starts.
+const START_WAIT: Duration = Duration::from_secs(30);
+
+/// Files per page of [`Call::Files`].
+const PAGE: usize = 200;
+
+/// Where a node keeps its files.
+#[derive(Debug, Clone)]
+pub struct Places {
+  /// The store folder.
+  pub store: PathBuf,
+  /// The configuration file.
+  pub config: PathBuf,
+}
+
+/// What a node is doing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+  tag = "state",
+  rename_all = "camelCase",
+  rename_all_fields = "camelCase"
+)]
+pub enum NodeState {
+  /// It opens its store and joins the network.
+  Starting,
+  /// It runs; `external` when another program runs it.
+  Running {
+    /// Whether another program runs it.
+    external: bool,
+  },
+  /// It stopped.
+  Failed {
+    /// Why.
+    reason: String,
+  },
+}
+
+/// Whether a changed setting is in effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restart {
+  /// The node restarts by itself.
+  Done,
+  /// Someone has to restart the node.
+  Needed,
+}
+
+/// The program that runs the node, or that knows the one that runs.
+pub trait Host: Send + Sync {
+  /// What the node is doing.
+  fn state(&self) -> NodeState;
+  /// Has the node read its configuration file again.
+  fn restart(&self) -> Restart;
+}
+
+/// Answers the calls of an interface. Calls block, and some ask the network,
+/// so they run on a thread that may wait.
+#[derive(Clone)]
+pub struct Api {
+  places: Places,
+  host: Arc<dyn Host>,
+}
+
+/// An identifier the interface wrote in hexadecimal.
+fn id<T: FromStr>(text: &str, what: &str) -> Result<T, ApiError> {
+  text
+    .parse()
+    .map_err(|_| refused(format!("{text} is not {what}")))
+}
+
+fn catalog_id(text: &str) -> Result<CatalogId, ApiError> {
+  id(text, "a catalog ID, 64 hexadecimal digits")
+}
+
+/// A path on the node's machine. `~/` stands for the home folder of the
+/// node's account.
+fn path(text: &str) -> Result<PathBuf, ApiError> {
+  let path = match text.strip_prefix("~/") {
+    Some(rest) => std::env::home_dir()
+      .ok_or_else(|| refused("this account has no home folder"))?
+      .join(rest),
+    None => PathBuf::from(text),
+  };
+  if path.is_absolute() {
+    Ok(path)
+  } else {
+    Err(refused(format!("{text} is not a full path")))
+  }
+}
+
+fn option_value(name: &str, value: &Json) -> Result<Value, ApiError> {
+  let wrong = || refused(format!("{name} cannot be {value}"));
+  Ok(match value {
+    Json::Null => Value::None,
+    Json::Bool(on) => Value::Flag(*on),
+    Json::Number(number) => Value::Number(number.as_u64().ok_or_else(wrong)?),
+    Json::String(text) => Value::Text(text.clone()),
+    Json::Array(items) => Value::List(
+      items
+        .iter()
+        .map(|item| item.as_str().map(String::from).ok_or_else(wrong))
+        .collect::<Result<_, _>>()?,
+    ),
+    Json::Object(_) => return Err(wrong()),
+  })
+}
+
+impl Api {
+  /// An interface to the node `host` runs at `places`.
+  pub fn new(places: Places, host: Arc<dyn Host>) -> Self {
+    Self { places, host }
+  }
+
+  /// Where the node keeps its files.
+  pub fn places(&self) -> &Places {
+    &self.places
+  }
+
+  /// Answers `call`.
+  pub fn call(&self, call: Call) -> Result<Json, ApiError> {
+    match call {
+      Call::State => Ok(json!({
+        "node": self.host.state(),
+        "store": self.places.store.to_string_lossy(),
+        "config": self.places.config.to_string_lossy(),
+        "version": kimquy_node::VERSION,
+      })),
+      Call::Overview => match self.ask(&Request::Overview)? {
+        Reply::Overview(overview) => Ok(view::overview(&overview)),
+        _ => Err(unexpected()),
+      },
+      Call::Status { catalog } => {
+        let catalog = catalog_id(&catalog)?;
+        match self.ask(&Request::Status { catalog })? {
+          Reply::Status(status) => Ok(view::status(&status)),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::Files { catalog, after } => self.files(catalog_id(&catalog)?, after.as_deref()),
+      Call::Listed => self.listed(),
+      Call::Needs => match self.ask(&Request::Needs)? {
+        Reply::Needs(needs) => Ok(needs.iter().map(view::need).collect()),
+        _ => Err(unexpected()),
+      },
+      Call::Search(search) => self.search(search),
+      Call::Options { catalog } => {
+        let scope = match catalog {
+          Some(catalog) => Scope::Catalog(catalog_id(&catalog)?),
+          None => Scope::Global,
+        };
+        let shown = self.config()?.show(scope)?;
+        Ok(
+          shown
+            .iter()
+            .map(|(name, value, origin)| view::option(name, value, *origin))
+            .collect(),
+        )
+      }
+      Call::SetOptions { catalog, options } => self.set_options(catalog, &options),
+      Call::Follow { catalog, space } => {
+        self.change(&[ConfigEdit::Follow(catalog_id(&catalog)?, space)])
+      }
+      Call::Unfollow { catalog } => self.change(&[ConfigEdit::Unfollow(catalog_id(&catalog)?)]),
+      Call::CreateCatalog(new) => self.create_catalog(new),
+      Call::PublishFile(new) => self.publish_file(new),
+      Call::Folders => match self.ask(&Request::FolderStatus)? {
+        Reply::Folders(folders) => Ok(folders.iter().map(view::folder).collect()),
+        _ => Err(unexpected()),
+      },
+      Call::AddFolder {
+        path: folder,
+        catalog,
+        license,
+      } => self.change(&[ConfigEdit::AddFolder(
+        path(&folder)?,
+        catalog_id(&catalog)?,
+        license,
+      )]),
+      Call::RemoveFolder { path: folder } => {
+        self.change(&[ConfigEdit::RemoveFolder(path(&folder)?)])
+      }
+    }
+  }
+
+  /// Writes the file `content` to `out`, which must not exist. Every byte is
+  /// checked before `out` appears.
+  pub fn read(&self, content: &str, out: &Path) -> Result<(), ApiError> {
+    let content = content_id(content)?;
+    let out = out.to_path_buf();
+    match self.ask(&Request::Read { content, out })? {
+      Reply::Read(_) => Ok(()),
+      _ => Err(unexpected()),
+    }
+  }
+
+  /// The record of the file `content` in the catalogs on this machine.
+  pub fn record(&self, content: &str) -> Result<Record, ApiError> {
+    let content = content_id(content)?;
+    let catalogs = Catalogs::open(&self.places.store)?;
+    for catalog in catalogs.known()? {
+      if kind_of(&catalogs, &catalog)? == Some(CatalogKind::Content)
+        && let Ok(Some((_, view))) = catalogs.view::<Record>(&catalog)
+        && let Some(visible) = view.get(&content.0)
+      {
+        return Ok(visible.entry.clone());
+      }
+    }
+    Err(refused("no catalog on this node lists the file"))
+  }
+
+  /// Sends `request` to the node, waiting for one that starts.
+  fn ask(&self, request: &Request) -> Result<Reply, ApiError> {
+    let latest = Instant::now() + START_WAIT;
+    loop {
+      if let Some(node) = ControlClient::connect(&self.places.store)? {
+        return Ok(node.send(request)?);
+      }
+      if let NodeState::Failed { reason } = self.host.state() {
+        return Err(refused(format!("the node stopped: {reason}")));
+      }
+      if Instant::now() > latest {
+        return Err(refused("the node is still starting; try again in a moment"));
+      }
+      std::thread::sleep(Duration::from_millis(100));
+    }
+  }
+
+  fn config(&self) -> Result<NodeConfig, NodeError> {
+    NodeConfig::load(&self.places.config)
+  }
+
+  fn change(&self, edits: &[ConfigEdit]) -> Result<Json, ApiError> {
+    NodeConfig::edit(&self.places.config, edits)?;
+    let needed = self.host.restart() == Restart::Needed;
+    Ok(json!({ "restartNeeded": needed }))
+  }
+
+  fn set_options(
+    &self,
+    catalog: Option<String>,
+    options: &BTreeMap<String, Json>,
+  ) -> Result<Json, ApiError> {
+    let catalog = catalog.as_deref().map(catalog_id).transpose()?;
+    let edits = options
+      .iter()
+      .map(|(name, value)| {
+        let value = option_value(name, value)?;
+        Ok(ConfigEdit::Set(catalog, name.clone(), value))
+      })
+      .collect::<Result<Vec<_>, ApiError>>()?;
+    self.change(&edits)
+  }
+
+  fn files(&self, catalog: CatalogId, after: Option<&str>) -> Result<Json, ApiError> {
+    let after = match after {
+      Some(after) => Some((catalog, content_id(after)?)),
+      None => None,
+    };
+    let request = Request::StoreList {
+      catalog: Some(catalog),
+      after,
+    };
+    let Reply::Listing(listing) = self.ask(&request)? else {
+      return Err(unexpected());
+    };
+    let more = listing.more || listing.files.len() > PAGE;
+    let page = &listing.files[..listing.files.len().min(PAGE)];
+    let next = page
+      .last()
+      .filter(|_| more)
+      .map(|file| file.content.to_string());
+    let files: Vec<Json> = page.iter().map(view::file).collect();
+    Ok(json!({ "files": files, "next": next }))
+  }
+
+  fn listed(&self) -> Result<Json, ApiError> {
+    let followed: BTreeSet<CatalogId> = self.config()?.subscriptions().into_iter().collect();
+    let catalogs = Catalogs::open(&self.places.store)?;
+    let mut listed: BTreeMap<CatalogId, Json> = BTreeMap::new();
+    for directory in catalogs.known()? {
+      if kind_of(&catalogs, &directory)? != Some(CatalogKind::Directory) {
+        continue;
+      }
+      let Ok(Some((verified, view))) = catalogs.view::<DirectoryEntry>(&directory) else {
+        continue;
+      };
+      for (_, visible) in view.iter() {
+        let entry = &visible.entry;
+        listed.entry(entry.catalog).or_insert_with(|| {
+          json!({
+            "id": entry.catalog.to_string(),
+            "name": entry.name,
+            "description": entry.description,
+            "languages": entry.languages,
+            "homepage": entry.homepage,
+            "directory": verified.header.name,
+            "followed": followed.contains(&entry.catalog),
+          })
+        });
+      }
+    }
+    Ok(listed.into_values().collect())
+  }
+
+  fn search(&self, search: SearchFor) -> Result<Json, ApiError> {
+    let folder = self.places.store.join(SEARCH_FOLDER);
+    if !folder.exists() {
+      return Ok(json!([]));
+    }
+    let hits = SearchIndex::open_read_only(&folder)?.search(&Search {
+      text: search.text,
+      catalog: search.catalog.as_deref().map(catalog_id).transpose()?,
+      license: search.license,
+      media_type: search.media_type,
+      catalogs: search.catalogs,
+      limit: 50,
+      ..Search::default()
+    })?;
+    Ok(hits.iter().map(view::hit).collect())
+  }
+
+  fn create_catalog(&self, new: NewCatalog) -> Result<Json, ApiError> {
+    let request = Request::CreateCatalog {
+      name: new.name,
+      contact: new.contact,
+      defaults: Default::default(),
+      recovery_out: path(&new.recovery_out)?,
+    };
+    match self.ask(&request)? {
+      Reply::Catalog(catalog) => Ok(json!({ "id": catalog.to_string() })),
+      _ => Err(unexpected()),
+    }
+  }
+
+  fn publish_file(&self, new: NewFile) -> Result<Json, ApiError> {
+    let file = path(&new.file)?;
+    let name = file
+      .file_name()
+      .and_then(|name| name.to_str())
+      .ok_or_else(|| refused("the file has no usable name"))?
+      .to_string();
+    let request = Request::Publish {
+      catalog: catalog_id(&new.catalog)?,
+      info: FileInfo {
+        path: name.clone(),
+        title: new.title.unwrap_or(name),
+        media_type: None,
+        license: parse_license(&new.license, new.basis, new.jurisdictions)?,
+        attribution: new.attribution,
+        sources: vec![],
+      },
+      file,
+    };
+    match self.ask(&request)? {
+      Reply::Content(content) => Ok(json!({ "content": content.to_string() })),
+      _ => Err(unexpected()),
+    }
+  }
+}
+
+fn content_id(text: &str) -> Result<ContentId, ApiError> {
+  id(text, "a file ID, 64 hexadecimal digits")
+}
+
+fn kind_of(catalogs: &Catalogs, catalog: &CatalogId) -> Result<Option<CatalogKind>, ApiError> {
+  let Some(head) = catalogs.head(catalog)? else {
+    return Ok(None);
+  };
+  Ok(Some(head.verify()?.0.header.kind))
+}
+
+fn unexpected() -> ApiError {
+  refused("the node sent an answer this program does not know")
+}

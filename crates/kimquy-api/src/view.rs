@@ -1,0 +1,180 @@
+//! The node's answers as the interface reads them in JSON.
+
+use kimquy_catalog::CatalogKind;
+use kimquy_node::{
+  CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names, Need, Origin, Overview,
+  StoredFile, Value,
+};
+use kimquy_search::{Hit, HitKind};
+use serde_json::{Value as Json, json};
+
+fn hex(bytes: &[u8]) -> String {
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn kind_name(kind: CatalogKind) -> &'static str {
+  match kind {
+    CatalogKind::Content => "content",
+    CatalogKind::Directory => "directory",
+    CatalogKind::Blocklist => "blocklist",
+  }
+}
+
+pub(crate) fn overview(overview: &Overview) -> Json {
+  let catalogs = overview.catalogs.iter().map(|c| {
+    json!({
+      "id": c.catalog.to_string(),
+      "name": c.name,
+      "kind": c.kind.map(kind_name),
+      "entries": c.entries,
+      "quota": c.quota,
+      "used": c.used,
+      "filesHeld": c.files_held,
+      "published": c.published,
+      "followed": c.followed,
+    })
+  });
+  let activity = overview.activity.iter().map(|a| {
+    let (event, count, text) = match &a.event {
+      Event::Fetched(n) => ("fetched", Some(n), None),
+      Event::Rebuilt(n) => ("rebuilt", Some(n), None),
+      Event::Released(n) => ("released", Some(n), None),
+      Event::Published(n) => ("published", Some(n), None),
+      Event::HoldersLost(n) => ("holdersLost", Some(n), None),
+      Event::Trouble(reason) => ("trouble", None, Some(reason)),
+      Event::Recovered => ("recovered", None, None),
+    };
+    json!({
+      "time": a.time,
+      "catalog": a.catalog.map(|c| c.to_string()),
+      "event": event,
+      "count": count,
+      "text": text,
+    })
+  });
+  json!({
+    "publicKey": hex(&overview.public_key),
+    "invite": overview.invite,
+    "contacts": overview.contacts,
+    "proven": overview.proven,
+    "catalogs": catalogs.collect::<Vec<_>>(),
+    "activity": activity.collect::<Vec<_>>(),
+  })
+}
+
+fn file_status(file: &FileStatus) -> Json {
+  json!({
+    "content": file.content.to_string(),
+    "path": file.path,
+    "live": file.fewest_live,
+    "target": file.target,
+    "needed": file.data,
+  })
+}
+
+pub(crate) fn status(status: &CatalogStatus) -> Json {
+  let holders = status.holders.iter().enumerate().map(|(index, h)| {
+    json!({
+      "publicKey": hex(&h.public_key),
+      "thisNode": index == 0,
+      "space": h.capacity,
+      "country": h.counted.country,
+      "network": h.counted.network,
+      "standing": match h.standing {
+        HolderStanding::Proven => "proven",
+        HolderStanding::Unproven => "unproven",
+        HolderStanding::Lost => "lost",
+      },
+      "answered": h.answered,
+      "provenSince": h.proven_since,
+    })
+  });
+  json!({
+    "holders": holders.collect::<Vec<_>>(),
+    "files": status.files,
+    "piecesPerGroup": status.shards_per_group,
+    "belowTarget": status.below_target,
+    "needsSource": status.needs_source,
+    "unknown": status.unknown,
+    "weakest": status.weakest.as_ref().map(file_status),
+    "listed": status.listed.iter().map(file_status).collect::<Vec<_>>(),
+  })
+}
+
+pub(crate) fn file(file: &StoredFile) -> Json {
+  json!({
+    "content": file.content.to_string(),
+    "path": file.path,
+    "license": file.license,
+    "size": file.size,
+    "held": if file.whole { "whole" } else if file.shards > 0 { "pieces" } else { "no" },
+    "pieces": file.shards,
+  })
+}
+
+pub(crate) fn need(need: &Need) -> Json {
+  json!({
+    "id": need.catalog.to_string(),
+    "name": need.name,
+    "holders": need.holders,
+    "established": need.established,
+    "needed": need.needed,
+  })
+}
+
+pub(crate) fn hit(hit: &Hit) -> Json {
+  match &hit.kind {
+    HitKind::File {
+      content_id,
+      path,
+      media_type,
+      size,
+    } => json!({
+      "kind": "file",
+      "catalog": hit.catalog,
+      "content": content_id,
+      "title": hit.title,
+      "path": path,
+      "license": hit.license,
+      "mediaType": media_type,
+      "size": size,
+    }),
+    HitKind::Catalog { catalog_id } => json!({
+      "kind": "catalog",
+      "catalog": hit.catalog,
+      "id": catalog_id,
+      "title": hit.title,
+    }),
+  }
+}
+
+pub(crate) fn option(name: &str, value: &Value, origin: Origin) -> Json {
+  let value = match value {
+    Value::Text(text) => json!(text),
+    Value::List(items) => json!(items),
+    Value::Number(number) => json!(number),
+    Value::Flag(on) => json!(on),
+    Value::None => Json::Null,
+  };
+  let origin = match origin {
+    Origin::Default => "default",
+    Origin::Global => "node",
+    Origin::Catalog => "catalog",
+    Origin::File => "file",
+  };
+  json!({ "name": name, "value": value, "origin": origin })
+}
+
+pub(crate) fn folder(report: &FolderReport) -> Json {
+  let names = |names: &Names| json!({ "total": names.total, "first": names.first });
+  json!({
+    "path": report.path.to_string_lossy(),
+    "catalog": report.catalog.to_string(),
+    "error": report.error,
+    "published": report.unchanged + report.published.total,
+    "waiting": names(&report.waiting),
+    "pending": names(&report.pending),
+    "left": names(&report.left),
+    "skipped": names(&report.skipped),
+  })
+}

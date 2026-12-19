@@ -243,6 +243,22 @@ impl NodeConfig {
     self.number("cache.mount_size", Scope::Global)
   }
 
+  /// `web.listen` and `web.files`: where to serve the web interface, and the
+  /// folder with its files. `None` serves nothing.
+  pub fn web(&self) -> Result<Option<(SocketAddr, Option<std::path::PathBuf>)>, NodeError> {
+    let Value::Text(listen) = self.get("web.listen", Scope::Global)?.0 else {
+      return Ok(None);
+    };
+    let listen = listen
+      .parse()
+      .map_err(|e| config_error(format!("web.listen: {e}")))?;
+    let files = match self.get("web.files", Scope::Global)?.0 {
+      Value::Text(folder) => Some(folder.into()),
+      _ => None,
+    };
+    Ok(Some((listen, files)))
+  }
+
   /// `sharing.cache`: bytes of disk for shards of files the node read.
   pub fn shared_reads(&self) -> Result<u64, NodeError> {
     self.number("sharing.cache", Scope::Global)

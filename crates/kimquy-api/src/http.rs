@@ -1,0 +1,211 @@
+//! The calls over HTTP, for an interface in a browser.
+//!
+//! Every answer but the interface's own files needs the access token, which
+//! the node makes once and keeps in its store folder, readable by its owner.
+//! A browser trades it for a session cookie that scripts cannot read and that
+//! other sites cannot send. There is no encryption here: to reach the node
+//! from another machine, put a proxy with HTTPS or an SSH tunnel in front.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use axum::Json;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde::Deserialize;
+use serde_json::json;
+use tokio_util::io::ReaderStream;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::set_header::SetResponseHeaderLayer;
+
+use crate::{Api, ApiError, Call};
+
+/// File in the store folder that keeps the access token.
+pub const TOKEN_FILE: &str = "web-token";
+
+/// Cookie of a browser that gave the token.
+const COOKIE: &str = "kimquy-session";
+
+const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// The access token of the node in `store`, made on first use.
+pub fn access_token(store: &Path) -> Result<String, ApiError> {
+  let path = store.join(TOKEN_FILE);
+  match fs::read_to_string(&path) {
+    Ok(token) if token.trim().len() == 64 => return Ok(token.trim().into()),
+    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+    _ => {}
+  }
+  let mut bytes = [0; 32];
+  getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+  let token = data_encoding::HEXLOWER.encode(&bytes);
+  let _ = fs::remove_file(&path);
+  let mut options = fs::OpenOptions::new();
+  options.write(true).create_new(true);
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  io::Write::write_all(&mut options.open(&path)?, token.as_bytes())?;
+  Ok(token)
+}
+
+#[derive(Clone)]
+struct Server {
+  api: Api,
+  /// The hash of what a request proves itself with: the token, or the
+  /// session cookie made from it. Hashes compare in constant time.
+  token: blake3::Hash,
+  session: String,
+}
+
+impl Server {
+  fn admits(&self, headers: &HeaderMap) -> bool {
+    let text = |name| {
+      headers
+        .get(name)
+        .and_then(|v: &HeaderValue| v.to_str().ok())
+    };
+    let bearer = text(header::AUTHORIZATION)
+      .and_then(|value| value.strip_prefix("Bearer "))
+      .is_some_and(|token| blake3::hash(token.as_bytes()) == self.token);
+    let session = blake3::hash(self.session.as_bytes());
+    let cookie = text(header::COOKIE)
+      .into_iter()
+      .flat_map(|cookies| cookies.split(';'))
+      .filter_map(|cookie| cookie.trim().split_once('='))
+      .any(|(name, value)| name == COOKIE && blake3::hash(value.as_bytes()) == session);
+    bearer || cookie
+  }
+}
+
+/// The routes: `/api/session`, `/api/call`, `/api/files/{content}`, and the
+/// interface in the folder `files`, when it is given.
+pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
+  let server = Server {
+    api,
+    token: blake3::hash(token.as_bytes()),
+    session: blake3::derive_key("kimquy web session v1", token.as_bytes())
+      .iter()
+      .map(|b| format!("{b:02x}"))
+      .collect(),
+  };
+  let guarded = Router::new()
+    .route("/api/call", post(call))
+    .route("/api/files/{content}", get(download))
+    .route_layer(from_fn_with_state(server.clone(), admit));
+  let mut router = Router::new()
+    .route("/api/session", post(session))
+    .merge(guarded)
+    .with_state(server);
+  if let Some(files) = files {
+    let page = ServeFile::new(files.join("index.html"));
+    router = router.fallback_service(ServeDir::new(files).fallback(page));
+  }
+  let fixed =
+    |name, value| SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value));
+  router
+    .layer(fixed(header::CONTENT_SECURITY_POLICY, CONTENT_POLICY))
+    .layer(fixed(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
+    .layer(fixed(header::REFERRER_POLICY, "no-referrer"))
+}
+
+/// Serves `router` on `listener` until `stop` completes.
+pub async fn serve(
+  listener: tokio::net::TcpListener,
+  router: Router,
+  stop: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+  axum::serve(listener, router)
+    .with_graceful_shutdown(stop)
+    .await
+}
+
+fn failure(status: StatusCode, message: impl std::fmt::Display) -> Response {
+  (status, Json(json!({ "error": message.to_string() }))).into_response()
+}
+
+async fn admit(State(server): State<Server>, request: Request, next: Next) -> Response {
+  if server.admits(request.headers()) {
+    next.run(request).await
+  } else {
+    failure(
+      StatusCode::UNAUTHORIZED,
+      "open the address that kimquy run prints, which carries the access token",
+    )
+  }
+}
+
+#[derive(Deserialize)]
+struct Login {
+  token: String,
+}
+
+async fn session(State(server): State<Server>, Json(login): Json<Login>) -> Response {
+  if blake3::hash(login.token.as_bytes()) != server.token {
+    return failure(StatusCode::UNAUTHORIZED, "wrong access token");
+  }
+  let cookie = format!(
+    "{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000",
+    server.session
+  );
+  ([(header::SET_COOKIE, cookie)], Json(json!({}))).into_response()
+}
+
+async fn call(State(server): State<Server>, Json(call): Json<Call>) -> Response {
+  match tokio::task::spawn_blocking(move || server.api.call(call)).await {
+    Ok(Ok(answer)) => Json(answer).into_response(),
+    Ok(Err(e)) => failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
+  }
+}
+
+/// Reads a file from the network and sends it as a download.
+async fn download(State(server): State<Server>, UrlPath(content): UrlPath<String>) -> Response {
+  let read = tokio::task::spawn_blocking(move || {
+    let record = server.api.record(&content)?;
+    let scratch = server.api.places().store.join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let mut name = [0; 8];
+    getrandom::fill(&mut name).map_err(io::Error::other)?;
+    let out = scratch.join(format!("web-{}", data_encoding::HEXLOWER.encode(&name)));
+    server.api.read(&content, &out)?;
+    let file = fs::File::open(&out)?;
+    // The open file stays readable, and no other program can find it.
+    fs::remove_file(&out)?;
+    let length = file.metadata()?.len();
+    Ok::<_, ApiError>((record.path, length, file))
+  })
+  .await;
+  let (path, length, file) = match read {
+    Ok(Ok(read)) => read,
+    Ok(Err(e)) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
+  };
+  let name = path.rsplit('/').next().unwrap_or("file");
+  // RFC 5987, so any name travels as ASCII.
+  let encoded: String = name
+    .bytes()
+    .map(|b| match b {
+      b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => char::from(b).to_string(),
+      _ => format!("%{b:02X}"),
+    })
+    .collect();
+  let body = Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)));
+  (
+    [
+      (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+      (header::CONTENT_LENGTH, length.to_string()),
+      (
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename*=UTF-8''{encoded}"),
+      ),
+    ],
+    body,
+  )
+    .into_response()
+}

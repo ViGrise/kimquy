@@ -61,6 +61,14 @@ seeds = []
 # Seconds a peer is banned for malformed messages or too many requests; 0 bans nobody.
 #ban_time = 600
 
+[web]
+# Serves the web interface and its API here while `kimquy run` runs, which
+# prints the address with its access token. There is no encryption, so reach it
+# from another machine through an SSH tunnel or a proxy with HTTPS.
+#listen = "127.0.0.1:8433"
+# The folder with the files of the web interface; the API alone without it.
+#files = "/usr/share/kimquy/web"
+
 [audits]
 # Whether the node checks that other holders still have their shards.
 #enabled = true

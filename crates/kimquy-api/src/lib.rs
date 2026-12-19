@@ -1,0 +1,18 @@
+//! What a user interface asks of a node.
+//!
+//! Every operation is a [`Call`], answered as JSON by [`Api::call`]. The
+//! desktop app makes calls in process, and [`http`] serves the same ones to a
+//! browser, so one interface works in both. Calls reach the node through its
+//! control channel, as the command line does, and settings are changed in the
+//! configuration file.
+
+mod api;
+mod call;
+mod error;
+#[cfg(feature = "http")]
+pub mod http;
+mod view;
+
+pub use api::{Api, Host, NodeState, Places, Restart};
+pub use call::{Call, NewCatalog, NewFile, SearchFor};
+pub use error::ApiError;

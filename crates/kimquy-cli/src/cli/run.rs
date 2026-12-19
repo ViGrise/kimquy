@@ -1,19 +1,44 @@
 //! The `run` command.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kimquy_api::{Api, Host, NodeState, Places, Restart, http};
 use kimquy_node::{Node, Upkeep};
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
 
 use super::{error, hex, load_config, stop_requested};
 
-pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
-  let mut config = load_config(config_path)?;
-  // The node reads each PDF file it indexes in a process of its own.
-  if let Ok(program) = std::env::current_exe() {
-    config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
+/// The running node, as the web interface sees it.
+struct Running {
+  state: Mutex<NodeState>,
+  restart: Notify,
+}
+
+impl Running {
+  fn set(&self, state: NodeState) {
+    *self.state.lock().unwrap_or_else(|p| p.into_inner()) = state;
   }
+}
+
+impl Host for Running {
+  fn state(&self) -> NodeState {
+    self.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
+  }
+
+  fn restart(&self) -> Restart {
+    self.set(NodeState::Starting);
+    self.restart.notify_one();
+    Restart::Done
+  }
+}
+
+pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
+  let config = load_config(config_path)?;
   if config.subscriptions().is_empty() {
     eprintln!(
       "this node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"
@@ -21,40 +46,124 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
   }
   let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
   runtime.block_on(async {
-    let node = Node::start(store, config).await.map_err(error)?;
-    println!("node {}", hex(&node.network().public_key()));
-    match node.network().invite() {
-      Ok(invite) => println!("invite {invite}"),
-      Err(_) => eprintln!(
-        "peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
-      ),
+    let running = Arc::new(Running {
+      state: Mutex::new(NodeState::Starting),
+      restart: Notify::new(),
+    });
+    let (stop, stopped) = watch::channel(false);
+    let web = match config.web().map_err(error)? {
+      Some((listen, files)) => {
+        let places = Places {
+          store: store.to_path_buf(),
+          config: config_path.to_path_buf(),
+        };
+        let api = Api::new(places, Arc::clone(&running) as Arc<dyn Host>);
+        Some(serve_web(api, listen, files, stopped).await?)
+      }
+      None => None,
+    };
+    let stopping = stop_requested();
+    tokio::pin!(stopping);
+    let ran = loop {
+      let restart = running.restart.notified();
+      let mut asked_to_stop = false;
+      let until = async {
+        tokio::select! {
+          () = &mut stopping => asked_to_stop = true,
+          () = restart => {}
+        }
+      };
+      let ran = run_node(store, config_path, interval, &running, until).await;
+      if ran.is_err() || asked_to_stop {
+        break ran;
+      }
+    };
+    let _ = stop.send(true);
+    if let Some(web) = web {
+      let _ = web.await;
     }
-    let mut troubles = Troubles::default();
-    node
-      .run_until(Duration::from_secs(interval.max(1)), stop_requested(), |report| {
-        for folder in &report.folders {
-          if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
-            super::folder::print_report(folder);
-          }
-        }
-        for line in troubles.changes(report) {
-          eprintln!("{line}");
-        }
-        for alert in &report.alerts {
-          eprintln!(
-            "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",
-            alert.catalog,
-            alert.holders,
-            alert.needed,
-            alert.below_target,
-            alert.needs_source,
-            alert.catalog
-          );
-        }
-      })
-      .await
-      .map_err(error)
+    ran
   })
+}
+
+/// Serves the web interface until `stopped` turns true.
+async fn serve_web(
+  api: Api,
+  listen: SocketAddr,
+  files: Option<PathBuf>,
+  mut stopped: watch::Receiver<bool>,
+) -> Result<JoinHandle<()>, String> {
+  std::fs::create_dir_all(&api.places().store).map_err(|e| e.to_string())?;
+  let token = http::access_token(&api.places().store).map_err(|e| e.to_string())?;
+  let listener = tokio::net::TcpListener::bind(listen)
+    .await
+    .map_err(|e| format!("web.listen = \"{listen}\": {e}"))?;
+  let address = listener.local_addr().map_err(|e| e.to_string())?;
+  println!("web http://{address}/#{token}");
+  if !address.ip().is_loopback() {
+    eprintln!(
+      "web.listen reaches beyond this machine without encryption; anyone on the way can read the access token"
+    );
+  }
+  let router = http::router(api, &token, files);
+  Ok(tokio::spawn(async move {
+    let stop = async move {
+      let _ = stopped.wait_for(|stopped| *stopped).await;
+    };
+    if let Err(e) = http::serve(listener, router, stop).await {
+      eprintln!("the web interface stopped: {e}");
+    }
+  }))
+}
+
+/// Runs the node with the configuration file as it is now, until `until`
+/// completes.
+async fn run_node(
+  store: &Path,
+  config_path: &Path,
+  interval: u64,
+  running: &Running,
+  until: impl Future<Output = ()>,
+) -> Result<(), String> {
+  let mut config = load_config(config_path)?;
+  // The node reads each PDF file it indexes in a process of its own.
+  if let Ok(program) = std::env::current_exe() {
+    config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
+  }
+  let node = Node::start(store, config).await.map_err(error)?;
+  running.set(NodeState::Running { external: false });
+  println!("node {}", hex(&node.network().public_key()));
+  match node.network().invite() {
+    Ok(invite) => println!("invite {invite}"),
+    Err(_) => eprintln!(
+      "peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
+    ),
+  }
+  let mut troubles = Troubles::default();
+  node
+    .run_until(Duration::from_secs(interval.max(1)), until, |report| {
+      for folder in &report.folders {
+        if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
+          super::folder::print_report(folder);
+        }
+      }
+      for line in troubles.changes(report) {
+        eprintln!("{line}");
+      }
+      for alert in &report.alerts {
+        eprintln!(
+          "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",
+          alert.catalog,
+          alert.holders,
+          alert.needed,
+          alert.below_target,
+          alert.needs_source,
+          alert.catalog
+        );
+      }
+    })
+    .await
+    .map_err(error)
 }
 
 /// What went wrong in the last round, so a trouble that lasts is told once

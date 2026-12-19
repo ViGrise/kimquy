@@ -1,0 +1,167 @@
+//! The API over HTTP: who may call it, and what the calls do to a node.
+
+#![cfg(feature = "http")]
+
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kimquy_api::{Api, Host, NodeState, Places, Restart, http};
+use kimquy_node::{Node, NodeConfig};
+use serde_json::{Value, json};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A node that runs elsewhere, so settings wait for its restart.
+struct Elsewhere;
+
+impl Host for Elsewhere {
+  fn state(&self) -> NodeState {
+    NodeState::Running { external: true }
+  }
+
+  fn restart(&self) -> Restart {
+    Restart::Needed
+  }
+}
+
+/// Sends a request and returns its status, session cookie and JSON body.
+fn send(
+  url: &str,
+  cookie: Option<&str>,
+  body: &Value,
+) -> Result<(u16, Option<String>, Value), Box<dyn Error>> {
+  let agent: ureq::Agent = ureq::Agent::config_builder()
+    .http_status_as_error(false)
+    .build()
+    .into();
+  let mut request = agent.post(url).header("Content-Type", "application/json");
+  if let Some(cookie) = cookie {
+    request = request.header("Cookie", cookie);
+  }
+  let response = request.send(body.to_string())?;
+  let cookie = response
+    .headers()
+    .get("set-cookie")
+    .and_then(|c| c.to_str().ok())
+    .map(String::from);
+  let status = response.status().as_u16();
+  let text = response.into_body().read_to_string()?;
+  Ok((
+    status,
+    cookie,
+    serde_json::from_str(&text).unwrap_or_default(),
+  ))
+}
+
+fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
+  let call = format!("{base}/api/call");
+  let overview = json!({ "method": "overview" });
+  assert_eq!(send(&call, None, &overview)?.0, 401);
+  let session = format!("{base}/api/session");
+  assert_eq!(
+    send(&session, None, &json!({ "token": "0".repeat(64) }))?.0,
+    401
+  );
+
+  let (status, cookie, _) = send(&session, None, &json!({ "token": token }))?;
+  assert_eq!(status, 200);
+  let cookie = cookie.ok_or("no session cookie")?;
+  assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+  assert!(
+    !cookie.contains(token),
+    "the cookie does not tell the token"
+  );
+  let session = cookie.split(';').next().ok_or("an empty cookie")?;
+  let ask = |body: Value| -> Result<(u16, Value), Box<dyn Error>> {
+    let (status, _, answer) = send(&call, Some(session), &body)?;
+    Ok((status, answer))
+  };
+
+  let key = work.join("recovery.key");
+  let new = json!({ "name": "Sóng", "contact": "takedown@example.org", "recoveryOut": key });
+  let (_, created) = ask(json!({ "method": "createCatalog", "params": new }))?;
+  let catalog = created["id"].as_str().ok_or("no catalog")?;
+  let text = "Sóng bắt đầu từ gió.\n".repeat(2000);
+  let file = work.join("sóng biển.txt");
+  fs::write(&file, &text)?;
+  let new = json!({ "catalog": catalog, "file": file, "license": "CC0-1.0" });
+  let (status, published) = ask(json!({ "method": "publishFile", "params": new }))?;
+  assert_eq!(status, 200, "{published}");
+  let content = published["content"].as_str().ok_or("no file")?;
+
+  let (_, shown) = ask(overview)?;
+  assert_eq!(shown["catalogs"][0]["name"], "Sóng");
+  assert_eq!(shown["catalogs"][0]["entries"], 1);
+  let (_, files) = ask(json!({ "method": "files", "params": { "catalog": catalog } }))?;
+  assert_eq!(files["files"][0]["held"], "whole");
+
+  let url = format!("{base}/api/files/{content}");
+  assert!(
+    ureq::get(&url).call().is_err(),
+    "a download needs the session"
+  );
+  let mut answer = ureq::get(&url).header("Cookie", session).call()?;
+  let named = answer.headers()["content-disposition"]
+    .to_str()?
+    .to_string();
+  assert!(named.starts_with("attachment;"), "{named}");
+  assert_eq!(answer.body_mut().read_to_string()?, text);
+
+  // A setting the node would refuse changes nothing.
+  let options = |value: Value| json!({ "method": "setOptions", "params": { "options": value } });
+  let (status, refused) = ask(options(json!({ "serve.peer_rate": "fast" })))?;
+  assert_eq!(status, 422);
+  assert!(
+    refused["error"]
+      .as_str()
+      .is_some_and(|e| e.contains("serve.peer_rate"))
+  );
+  assert!(!places.config.exists());
+  let (_, changed) = ask(options(json!({ "serve.peer_rate": 1000 })))?;
+  assert_eq!(changed["restartNeeded"], true);
+  let written = fs::read_to_string(&places.config)?;
+  assert!(written.contains("peer_rate = 1000"), "{written}");
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> TestResult {
+  let store = tempfile::tempdir()?;
+  let work = tempfile::tempdir()?;
+  let node = Node::start(
+    store.path(),
+    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+  )
+  .await?;
+  let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+  let running = tokio::spawn(node.run_until(
+    Duration::from_secs(3600),
+    async {
+      let _ = stopped.await;
+    },
+    |_| {},
+  ));
+  let places = Places {
+    store: store.path().to_path_buf(),
+    config: work.path().join("kimquy.toml"),
+  };
+  let token = http::access_token(store.path())?;
+  assert_eq!(http::access_token(store.path())?, token, "it is made once");
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+  let base = format!("http://{}", listener.local_addr()?);
+  let router = http::router(Api::new(places.clone(), Arc::new(Elsewhere)), &token, None);
+  let serving = tokio::spawn(http::serve(listener, router, std::future::pending()));
+
+  let folder = work.path().to_path_buf();
+  let checked = tokio::task::spawn_blocking(move || {
+    check(&places, &folder, &base, &token).map_err(|e| e.to_string())
+  })
+  .await?;
+  serving.abort();
+  let _ = stop.send(());
+  running.await??;
+  checked.map_err(Into::into)
+}

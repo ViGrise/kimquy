@@ -18,6 +18,7 @@ macfuse = ["kimquy-node/macfuse"]
 
 [dependencies]
 kimquy-node.workspace = true
+kimquy-api = { workspace = true, features = ["http"] }
 kimquy-catalog.workspace = true
 kimquy-content.workspace = true
 kimquy-erasure.workspace = true
@@ -25,7 +26,7 @@ kimquy-store.workspace = true
 kimquy-search.workspace = true
 kimquy-wire.workspace = true
 clap.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }
 
 [dev-dependencies]
 tempfile.workspace = true
