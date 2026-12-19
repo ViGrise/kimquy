@@ -1,10 +1,11 @@
 //! Publish folders: the node publishes the files under each folder into a
 //! catalog it publishes, signed and licensed, and serves them from where
-//! they are (design rule 7). A scan runs every upkeep round; a file is
-//! hashed again only when its size or modification time changed.
+//! they are (design rule 7). A scan runs every upkeep round, and soon after
+//! a change the system reports; a file is hashed again only when its size or modification time changed.
 
 mod settings;
 mod walk;
+mod watch;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use kimquy_store::{LinkedFile, Owner, Store};
 pub(crate) use settings::read_folders;
 pub use settings::{FileSettings, PublishFolder, Retire, SIDECAR_SUFFIX};
 pub use walk::IGNORE_FILE;
+pub(crate) use watch::FolderWatch;
 
 use crate::node::MAX_LISTED;
 use crate::publish::kept_torrent;

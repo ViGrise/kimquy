@@ -73,6 +73,8 @@ ignore = "0.4.35"
 fuser = { version = "0.21.0", default-features = false, features = ["experimental-macos-nfs"] }
 # The last release that mounts through macFUSE before macOS 27; it links macFUSE's libfuse.
 fuser-macfuse = { package = "fuser", version = "0.18.0", default-features = false }
+# Changes in publish folders, from the system's own notifications.
+notify = "9.0.0"
 clap = { version = "4.6.10", features = ["derive"] }
 # Text of PDF files, read in a process of its own.
 pdf-extract = "0.12.1"
@@ -96,7 +98,7 @@ maxminddb = { version = "0.34.0", default-features = false }
 #   iroh                   -> kimquy-net
 #   librqbit               -> kimquy-bittorrent
 #   snow, quinn, rustls    -> kimquy-wire (custom Wire only)
-#   tokio, tracing, thiserror, notify -> shared
+#   tokio, tracing, thiserror -> shared
 #   clap                   -> kimquy-cli
 
 [workspace.lints.rust]

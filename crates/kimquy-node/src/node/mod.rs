@@ -38,10 +38,12 @@ pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
 
 use crate::control::ControlServer;
+use crate::folder::FolderWatch;
 use crate::locate::{IpData, Location};
+use crate::mount::Mounts;
 use crate::{
   Blocklist, Catalogs, Commands, FolderReport, Importer, NodeConfig, NodeError, NodeProvider,
-  PublishFolders, Publisher, lock, mount::Mounts, publish_catalog, sync_catalog,
+  PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
 };
 
 const KEY_FILE: &str = "node.key";
@@ -413,6 +415,8 @@ impl Node {
       Arc::clone(&stopping),
       Arc::clone(&mounts),
     ));
+    // A change that arrives during a round waits for the next one.
+    let _watch = FolderWatch::start(node.config.folders(), &node.folder, Arc::clone(&changed));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
     let ran = loop {

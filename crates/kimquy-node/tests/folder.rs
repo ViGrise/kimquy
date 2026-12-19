@@ -7,6 +7,7 @@ mod common;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
 use kimquy_erasure::CodingParams;
@@ -204,5 +205,59 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
   assert_eq!(report(&third.folders)?.unchanged, 2);
 
   publisher.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_node_publishes_a_new_file_without_waiting_for_its_next_round() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let data = work.path().join("data");
+  fs::create_dir_all(&data)?;
+  let store = tempfile::tempdir()?;
+  let catalog = {
+    let node = Node::start(
+      store.path(),
+      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    )
+    .await?;
+    let catalog = node.publisher().create_catalog(
+      "Thơ",
+      "takedown@example.org",
+      PublisherParams::default(),
+      &work.path().join("recovery.key"),
+    )?;
+    node.shutdown().await?;
+    catalog
+  };
+  let node = Node::start(store.path(), config(&data, catalog, "")?).await?;
+  let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+  let (published, mut rounds) = tokio::sync::mpsc::unbounded_channel();
+  let running = tokio::spawn(node.run_until(
+    Duration::from_secs(3600),
+    async move {
+      let _ = stopped.await;
+    },
+    move |upkeep| {
+      let names = upkeep
+        .folders
+        .iter()
+        .flat_map(|f| f.published.first.clone());
+      let _ = published.send(names.collect::<Vec<_>>());
+    },
+  ));
+  assert_eq!(rounds.recv().await, Some(vec![]));
+  licensed(&data.join("kieu.txt"), "Trăm năm trong cõi người ta\n")?;
+  let found = tokio::time::timeout(Duration::from_secs(60), async {
+    while let Some(names) = rounds.recv().await {
+      if names == ["kieu.txt"] {
+        return true;
+      }
+    }
+    false
+  })
+  .await?;
+  assert!(found);
+  let _ = stop.send(());
+  running.await??;
   Ok(())
 }
