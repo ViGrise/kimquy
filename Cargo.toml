@@ -102,6 +102,10 @@ unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
 
+# Backtraces keep file and line; full debug info multiplies the size of the build cache.
+[profile.dev]
+debug = "line-tables-only"
+
 # Proof-of-work and content hashing run often in tests; an unoptimized BLAKE3 makes them slow.
 [profile.dev.package.blake3]
 opt-level = 3
