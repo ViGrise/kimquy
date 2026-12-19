@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, MergedView, Record};
 use kimquy_content::ContentId;
@@ -11,6 +12,11 @@ use kimquy_store::Store;
 
 use super::{Node, lock};
 use crate::{Blocklist, NodeError};
+
+/// How long one upkeep round may read the contents of files for the index,
+/// so a large collection leaves time for syncing, audits and healing. The
+/// next rounds read the rest.
+const CONTENTS_TIME: Duration = Duration::from_secs(300);
 
 /// What an index entry set was built from: the catalog's head, and the
 /// ContentIDs whose text it holds.
@@ -48,6 +54,7 @@ impl Node {
       for catalog in dropped {
         index.remove_catalog(catalog).map_err(search_error)?;
       }
+      let until = Instant::now() + CONTENTS_TIME;
       let mut done: Vec<(CatalogId, Indexed)> = Vec::new();
       for (catalog, bytes, contents, earlier) in heads {
         let kind = match catalogs.head(&catalog)? {
@@ -71,9 +78,17 @@ impl Node {
             if earlier.is_some_and(|(head, held)| head == bytes && held == texts) {
               continue;
             }
-            index
-              .update_catalog(catalog, &view, &|content| whole.get(&content).cloned())
+            let complete = index
+              .update_catalog(
+                catalog,
+                &view,
+                &|content| whole.get(&content).cloned(),
+                until,
+              )
               .map_err(search_error)?;
+            if !complete {
+              continue;
+            }
           }
           CatalogKind::Directory => {
             let Ok(Some((_, view))) = catalogs.view::<DirectoryEntry>(&catalog) else {

@@ -8,7 +8,11 @@ use kimquy_node::Node;
 use super::{error, hex, load_config};
 
 pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
-  let config = load_config(config_path)?;
+  let mut config = load_config(config_path)?;
+  // The node reads each PDF file it indexes in a process of its own.
+  if let Ok(program) = std::env::current_exe() {
+    config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
+  }
   if config.subscriptions().is_empty() {
     eprintln!(
       "this node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"

@@ -1,8 +1,10 @@
-//! The text of a file's contents, for the index: plain text and HTML.
+//! The text of a file's contents, for the index: plain text, HTML, XML and PDF.
 
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
+
+use crate::PdfReader;
 
 /// Most bytes of a file whose text is indexed; the rest of a longer file
 /// is left out.
@@ -19,6 +21,8 @@ const INLINE: [&str; 20] = [
 pub(crate) enum Format {
   Plain,
   Markup,
+  /// Read by the index's [`PdfReader`], when it has one.
+  Pdf,
 }
 
 /// The format of `media_type`, or `None` when its text is not indexed.
@@ -31,20 +35,24 @@ pub(crate) fn format_of(media_type: &str) -> Option<Format> {
     .to_ascii_lowercase();
   match essence.as_str() {
     "text/html" | "text/xml" | "application/xhtml+xml" | "application/xml" => Some(Format::Markup),
+    "application/pdf" => Some(Format::Pdf),
     other if other.starts_with("text/") => Some(Format::Plain),
     _ => None,
   }
 }
 
 /// The text of the file at `path`; empty for bytes that are not text.
-pub(crate) fn text_of(path: &Path, format: Format) -> io::Result<String> {
+pub(crate) fn text_of(path: &Path, format: Format, pdf: Option<&PdfReader>) -> io::Result<String> {
+  if format == Format::Pdf {
+    return pdf.map_or(Ok(String::new()), |reader| reader.text_of(path));
+  }
   let mut bytes = Vec::new();
   File::open(path)?
     .take(MAX_CONTENTS)
     .read_to_end(&mut bytes)?;
   let text = decode(&bytes);
   Ok(match format {
-    Format::Plain => text,
+    Format::Plain | Format::Pdf => text,
     Format::Markup => strip_markup(&text),
   })
 }

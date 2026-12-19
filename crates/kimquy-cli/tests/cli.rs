@@ -239,12 +239,46 @@ fn search_before_the_node_built_an_index_says_so() -> TestResult {
   Ok(())
 }
 
+/// A PDF file with one page that says `text`.
+fn pdf(text: &str) -> Vec<u8> {
+  let page = format!("BT /F1 24 Tf 72 700 Td ({text}) Tj ET");
+  let objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+    format!("<< /Length {} >>\nstream\n{page}\nendstream", page.len()),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+  ];
+  let mut file = "%PDF-1.4\n".to_string();
+  let mut offsets = Vec::new();
+  for (n, object) in (1..).zip(&objects) {
+    offsets.push(file.len());
+    file.push_str(&format!("{n} 0 obj\n{object}\nendobj\n"));
+  }
+  let table = file.len();
+  file.push_str(&format!(
+    "xref\n0 {}\n0000000000 65535 f \n",
+    objects.len() + 1
+  ));
+  for offset in offsets {
+    file.push_str(&format!("{offset:010} 00000 n \n"));
+  }
+  file.push_str(&format!(
+    "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+    objects.len() + 1
+  ));
+  file.into_bytes()
+}
+
 #[test]
 fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
   let home = tempfile::tempdir()?;
   let store = home.path().join("store");
   let config = home.path().join("kimquy.toml");
-  fs::write(&config, "[network]\nbind = \"127.0.0.1:0\"\n")?;
+  fs::write(
+    &config,
+    "[network]\nbind = \"127.0.0.1:0\"\n\n[search]\nindex_content = true\n",
+  )?;
   let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
     .arg("--store")
     .arg(&store)
@@ -294,6 +328,29 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
       "CC0-1.0",
     ])?;
     let status = in_home(&["catalog", "status", catalog.trim()])?;
+    // The running node takes the text of PDF files it keeps, and one that is
+    // no PDF does not stop it.
+    fs::write(home.path().join("broken.pdf"), "%PDF-1.4 and nothing else")?;
+    fs::write(home.path().join("report.pdf"), pdf("Turtles carry steles"))?;
+    for file in ["broken.pdf", "report.pdf"] {
+      in_home(&[
+        "publish",
+        file,
+        "--catalog",
+        catalog.trim(),
+        "--license",
+        "CC0-1.0",
+      ])?;
+    }
+    let mut found = String::new();
+    for _ in 0..200 {
+      found = in_home(&["search", "steles"])?;
+      if found.contains("report.pdf") {
+        break;
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(found.contains("report.pdf"), "{found}");
     Ok((catalog, content, status))
   })();
   // A node killed outright leaves its control file behind.
@@ -309,6 +366,6 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
 
   in_home(&["unpublish", content.trim(), "--catalog", catalog.trim()])?;
   let files = in_home(&["catalog", "files", catalog.trim()])?;
-  assert!(files.trim().is_empty(), "{files}");
+  assert!(!files.contains("tuc-ngu.txt"), "{files}");
   Ok(())
 }

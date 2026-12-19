@@ -71,6 +71,14 @@ pub enum Command {
     #[arg(long)]
     out: PathBuf,
   },
+  /// Writes the text of a PDF file, for the search index of a running node.
+  #[command(hide = true)]
+  PdfText {
+    /// The PDF file.
+    file: PathBuf,
+    /// Where the text goes.
+    out: PathBuf,
+  },
   /// Runs a bridge: a pluggable transport server in front of a relay, for
   /// readers on networks that block the relay. Prints the line readers put
   /// in network.bridges, and runs until it is stopped.

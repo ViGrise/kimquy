@@ -182,8 +182,11 @@ impl Node {
     let network = Network::bind(&net_config, provider).await?;
     let cached = load_peers(&folder.join(PEERS_FILE))?;
     network.join(&cached, &net_config.seed_records()?).await;
-    let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
+    let mut search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    if let Some(reader) = config.pdf_reader(folder.join("tmp")) {
+      search.read_pdfs_with(reader);
+    }
     let publisher = Publisher::new(
       folder,
       Arc::clone(&store),

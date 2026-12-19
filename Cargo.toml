@@ -74,6 +74,8 @@ fuser = { version = "0.21.0", default-features = false, features = ["experimenta
 # The last release that mounts through macFUSE before macOS 27; it links macFUSE's libfuse.
 fuser-macfuse = { package = "fuser", version = "0.18.0", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
+# Text of PDF files, read in a process of its own.
+pdf-extract = "0.12.1"
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 # Fetches verified byte ranges from iroh-blobs providers; no file store.
 iroh-blobs = { version = "0.105.0", default-features = false }

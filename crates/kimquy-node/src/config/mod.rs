@@ -125,6 +125,8 @@ pub(super) const OPEN_LICENSES: &str = "open";
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
   global: BTreeMap<String, Value>,
+  /// The program and arguments that read PDF files for the search index.
+  pdf_reader: Option<(std::path::PathBuf, Vec<String>)>,
   catalogs: BTreeMap<CatalogId, BTreeMap<String, Value>>,
   files: BTreeMap<ContentId, BTreeMap<String, Value>>,
   folders: Vec<PublishFolder>,
@@ -355,6 +357,24 @@ impl NodeConfig {
     std::iter::once(&self.global)
       .chain(self.catalogs.values())
       .chain(self.files.values())
+  }
+
+  /// Has the node index the text of PDF files, where
+  /// `search.index_content` is on, by running `program` with `args`, the
+  /// file and a path: see [`kimquy_search::PdfReader`].
+  pub fn with_pdf_reader(mut self, program: std::path::PathBuf, args: Vec<String>) -> Self {
+    self.pdf_reader = Some((program, args));
+    self
+  }
+
+  /// The PDF reader, with its texts in `scratch` while they are read.
+  pub(crate) fn pdf_reader(&self, scratch: std::path::PathBuf) -> Option<kimquy_search::PdfReader> {
+    let (program, args) = self.pdf_reader.clone()?;
+    Some(kimquy_search::PdfReader {
+      program,
+      args,
+      scratch,
+    })
   }
 
   /// The publish folders, from the `[[folder]]` tables.

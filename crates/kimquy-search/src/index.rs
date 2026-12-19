@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use kimquy_catalog::{CatalogId, DirectoryEntry, Entry, MergedView, Record};
 use kimquy_content::ContentId;
@@ -11,9 +12,9 @@ use tantivy::query::TermQuery;
 use tantivy::schema::{IndexRecordOption, Value};
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 
-use crate::contents::{format_of, text_of};
+use crate::contents::{Format, format_of, text_of};
 use crate::schema::{CATALOG, FILE, Fields, Hex, register_analyzer};
-use crate::{INDEX_VERSION, SearchError};
+use crate::{INDEX_VERSION, PdfReader, SearchError};
 
 const WRITER_MEMORY: usize = 50_000_000;
 
@@ -24,6 +25,7 @@ pub struct SearchIndex {
   /// `None` for a read-only index, which another process writes.
   writer: Option<IndexWriter>,
   pub(crate) fields: Fields,
+  pdf: Option<PdfReader>,
 }
 
 impl SearchIndex {
@@ -58,7 +60,13 @@ impl SearchIndex {
       reader,
       writer: None,
       fields,
+      pdf: None,
     })
+  }
+
+  /// Has the index take the text of PDF files, read by `reader`.
+  pub fn read_pdfs_with(&mut self, reader: PdfReader) {
+    self.pdf = Some(reader);
   }
 
   /// An index held in memory.
@@ -79,27 +87,39 @@ impl SearchIndex {
       reader,
       writer,
       fields,
+      pdf: None,
     })
   }
 
   /// Brings the entries of content catalog `catalog` in line with the files
   /// of `view`. `whole` gives the path of a file whose contents are indexed
   /// too, if they are text. Entries that stay the same are kept, so a
-  /// file's contents are read once.
+  /// file's contents are read once. Reading contents stops at `until`;
+  /// returns whether every file's were read, and a later update reads the
+  /// rest.
   pub fn update_catalog(
     &mut self,
     catalog: CatalogId,
     view: &MergedView<Record>,
     whole: &dyn Fn(ContentId) -> Option<PathBuf>,
-  ) -> Result<(), SearchError> {
+    until: Instant,
+  ) -> Result<bool, SearchError> {
+    let mut complete = true;
     let mut earlier = self.stamps(catalog)?;
     let f = self.fields;
     for (_, visible) in view.iter() {
       let record = &visible.entry;
-      let contents = format_of(&record.media_type)
+      let mut contents = format_of(&record.media_type)
+        .filter(|format| *format != Format::Pdf || self.pdf.is_some())
         .and_then(|format| whole(record.content_id).map(|path| (path, format)));
-      let stamp = stamp_of(record, contents.is_some())?;
-      if earlier.remove(&Hex(&record.content_id.0).to_string()) == Some(stamp.clone()) {
+      let mut stamp = stamp_of(record, contents.is_some())?;
+      let kept = earlier.remove(&Hex(&record.content_id.0).to_string());
+      if kept.as_ref() != Some(&stamp) && contents.is_some() && Instant::now() >= until {
+        complete = false;
+        contents = None;
+        stamp = stamp_of(record, false)?;
+      }
+      if kept.as_ref() == Some(&stamp) {
         continue;
       }
       self.delete_entry(catalog, &record.content_id.0)?;
@@ -112,7 +132,9 @@ impl SearchIndex {
       );
       doc.add_text(f.stamp, stamp);
       // A file that cannot be read is found by its record alone.
-      if let Some(text) = contents.and_then(|(path, format)| text_of(&path, format).ok()) {
+      if let Some(text) =
+        contents.and_then(|(path, format)| text_of(&path, format, self.pdf.as_ref()).ok())
+      {
         doc.add_text(f.contents, text);
       }
       for author in &record.authors {
@@ -135,7 +157,8 @@ impl SearchIndex {
       }
       self.writer()?.add_document(doc)?;
     }
-    self.drop_entries(catalog, earlier)
+    self.drop_entries(catalog, earlier)?;
+    Ok(complete)
   }
 
   /// Brings the entries of directory `catalog` in line with the catalogs of

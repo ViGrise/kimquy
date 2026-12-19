@@ -9,12 +9,14 @@
 mod contents;
 mod error;
 mod index;
+mod pdf;
 mod query;
 mod schema;
 
 pub use contents::MAX_CONTENTS;
 pub use error::SearchError;
 pub use index::SearchIndex;
+pub use pdf::{PdfReader, write_pdf_text};
 pub use query::{Hit, HitKind, Search};
 
 /// Version of the index layout. A new version builds a new index beside the
