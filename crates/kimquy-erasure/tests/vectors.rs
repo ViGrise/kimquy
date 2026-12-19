@@ -1,6 +1,6 @@
 //! Format test vectors: ContentID, layout record and shard hashes for fixed
 //! inputs. A failure means the on-disk or on-wire format changed, which needs
-//! a format version bump and a decision-log entry, or that a pinned codec
+//! a format version bump, or that a pinned codec
 //! (Reed-Solomon or libzstd) produces different bytes.
 
 use std::collections::HashMap;

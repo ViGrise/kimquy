@@ -5,7 +5,7 @@
 //! reconstructs the group. Shard size follows the group length, so a short
 //! group is not padded. The layout record carries the codec, the
 //! [`CodingParams`] and the hash of every shard, so every shard, parity
-//! included, is verified before use. See `docs/design.md`, section 6.
+//! included, is verified before use. See `docs/storage.md`.
 
 mod file;
 mod group;

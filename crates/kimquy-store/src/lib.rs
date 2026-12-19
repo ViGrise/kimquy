@@ -5,7 +5,7 @@
 //! and check it. The `redb` index is a cache over the folder, rebuilt by
 //! [`Store::reindex`]. Identical shards are stored once, whole files serve
 //! their own shards, and a file stays while any owner (a subscribed catalog
-//! or a pin) keeps it. See `docs/design.md`, section 6, "Store folder".
+//! or a pin) keeps it. See `docs/storage.md`, "Store folder".
 //!
 //! Still to come in this crate: in-place indexing of publish-folder files.
 

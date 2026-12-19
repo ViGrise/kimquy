@@ -1,7 +1,7 @@
 //! Format test vectors: the exact bytes of a genesis, header, reset, record,
 //! directory entry, block entry, tombstone, branch root and catalog head built from fixed keys, and the tree roots of a
 //! fixed branch. A failure means the on-wire format changed, which needs a
-//! format version bump and a decision-log entry.
+//! format version bump.
 
 mod common;
 

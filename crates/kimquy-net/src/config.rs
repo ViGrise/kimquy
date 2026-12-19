@@ -15,7 +15,7 @@ pub enum AddressMode {
   #[default]
   Public,
   /// Relays only: the node opens no direct path, so peers see only the
-  /// relay's address (`docs/design.md`, "Relay-fronted storage nodes").
+  /// relay's address (`docs/network.md`, "Relay-fronted storage nodes").
   RelayOnly,
 }
 

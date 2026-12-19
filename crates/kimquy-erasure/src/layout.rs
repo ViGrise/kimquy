@@ -12,7 +12,7 @@ use kimquy_content::{BLOCK_SIZE, Codec, ContentId, HASH_LEN, group_ranges, write
 
 use crate::{CodingParams, ErasureError};
 
-/// Version of the layout record format. Bump only with a decision-log entry.
+/// Version of the layout record format. Bump it with every change to the format.
 pub const LAYOUT_FORMAT: u64 = 1;
 
 /// Identifier of a layout record: the BLAKE3 hash of its encoding.

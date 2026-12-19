@@ -1,6 +1,5 @@
 //! Placement test vectors. A failure means placement changed, which moves
-//! shards on every network and needs a new placement version and a
-//! decision-log entry.
+//! shards on every network and needs a new placement version.
 
 use std::error::Error;
 use std::fs;

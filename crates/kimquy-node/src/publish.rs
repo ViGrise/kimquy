@@ -1,6 +1,6 @@
 //! The publish API: creating catalogs and putting files in them, signed and
 //! licensed. Content enters the network only this way or through a publish
-//! folder (design rule 7).
+//! folder (runtime invariant 7).
 
 use std::fs;
 use std::io::{self, Write};

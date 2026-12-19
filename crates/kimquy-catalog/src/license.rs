@@ -58,7 +58,7 @@ impl Jurisdictions {
 }
 
 impl License {
-  /// Whether other nodes replicate this content by default (design rule 3).
+  /// Whether other nodes replicate this content by default (runtime invariant 3).
   ///
   /// `OwnWork` and `Unknown` stay on the publisher's node unless another
   /// node's operator opts in.

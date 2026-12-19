@@ -6,7 +6,7 @@
 //! are: file [`Record`]s, catalogs listed by a directory ([`DirectoryEntry`]),
 //! or blocked ContentIDs ([`BlockEntry`]). A catalog is named by a
 //! [`CatalogId`] that survives key rotation. Every entry carries a
-//! [`License`]; the field is never optional. See `docs/design.md`, section 7, and the rules in `CLAUDE.md`.
+//! [`License`]; the field is never optional. See `docs/catalogs.md`.
 //!
 //! Every part is deterministic CBOR ([`kimquy_content::cbor`]) and is covered
 //! by the test vectors in `tests/vectors/catalog-v1.json`.
@@ -41,7 +41,7 @@ use std::fmt;
 use kimquy_content::cbor::CborError;
 use kimquy_content::write_hex;
 
-/// Version of the catalog format. Bump only with a decision-log entry.
+/// Version of the catalog format. Bump it with every change to the format.
 pub const CATALOG_FORMAT: u64 = 1;
 
 /// Errors from reading, verifying or building catalogs.

@@ -79,7 +79,7 @@ crates/kimquy-cli/src/
 
 ## Runtime invariants
 
-These rules come from the design and are not weakened without an explicit decision recorded in the [decision log](design.md#decision-log):
+No feature or option weakens these rules:
 
 1. Every catalog record carries a license field. Values: an SPDX id (`CC-BY-4.0`, `CC0-1.0`, ...), `public-domain` with a basis, `LicenseRef-own-work`, or `unknown`. The field is never optional.
 2. Nodes only replicate catalogs they explicitly subscribe to. Nothing is pushed onto a node it did not choose.

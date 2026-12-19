@@ -4,8 +4,7 @@
 //! [`Source`]: it reports the length of an original file and returns byte
 //! ranges of it. Built-in adapters and operator plugins ([`PluginSource`])
 //! implement it alike. Adapters are untrusted; [`group_shards`] checks their bytes
-//! against the layout record and the ContentID. See `docs/design.md`,
-//! section 6, "External sources".
+//! against the layout record and the ContentID. See `docs/sources.md`.
 
 pub mod blobs;
 pub mod http;

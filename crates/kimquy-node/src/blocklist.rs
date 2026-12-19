@@ -1,6 +1,6 @@
 //! The ContentIDs a node refuses to store or serve, whatever catalog lists
 //! them: those in `blocklist.local`, and those the blocklist feeds in
-//! `blocklist.feeds` list (design rule 4).
+//! `blocklist.feeds` list (runtime invariant 4).
 
 use std::collections::HashSet;
 use std::sync::RwLock;

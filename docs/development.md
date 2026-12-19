@@ -42,6 +42,6 @@ Commit messages follow Conventional Commits, as in Rilgate:
 
 - Fold each change into the section that owns the topic. Do not append a paragraph, section or note for a new feature or fix. Rewrite the existing text so the page reads as if it was written once.
 - One topic has one canonical section. Other pages keep one sentence and a link.
-- Write what is true. Do not use "now", "no longer", "previously", "new" or version-specific wording. Commits and release notes hold the history; the design's decision log records why a rule changed.
+- Write what is true. Do not use "now", "no longer", "previously", "new" or version-specific wording. Commits and release notes hold the history.
 - The configuration tables in [configuration](configuration.md) follow the order of the option groups. A new option goes into its group.
 - When a change renames or removes a heading, update every link to its anchor.

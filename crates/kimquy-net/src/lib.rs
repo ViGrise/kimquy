@@ -5,7 +5,7 @@
 //! and catalog heads between nodes. What a node serves comes
 //! from a [`Provider`], which decides what it may share (subscriptions,
 //! blocklists, license rules); the network layer moves bytes and checks
-//! object hashes. See `docs/design.md`, section 4.
+//! object hashes. See `docs/network.md`.
 
 pub mod audit;
 mod bans;

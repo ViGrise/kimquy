@@ -1,5 +1,5 @@
 //! Audits: challenges that a holder still has a shard, checked without the
-//! auditor holding it (`docs/design.md`, section 5, "Audits").
+//! auditor holding it (`docs/replication.md`, "Audits").
 
 use kimquy_content::proof::{chunk_count, verify_chunk};
 

@@ -5,8 +5,8 @@
 //! an option set nowhere takes its default. A name that is not declared, a
 //! value of the wrong type, an option in a scope it does not allow, or a
 //! combination that breaks a guarantee is refused when the file loads, so
-//! nothing is ignored or overridden silently (`docs/design.md`,
-//! "Configuration").
+//! nothing is ignored or overridden silently (`docs/configuration.md`,
+//! "Validation").
 
 use std::collections::BTreeMap;
 use std::fmt;

@@ -38,7 +38,7 @@ pub enum CodecChoice {
   Zstd,
 }
 
-/// Publisher parameters for compression (`compression.*` in the design).
+/// Publisher parameters for compression (`compression.*` in `docs/configuration.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompressionOptions {
   /// Which codec to use.

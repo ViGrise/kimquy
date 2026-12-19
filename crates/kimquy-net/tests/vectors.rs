@@ -1,5 +1,5 @@
 //! Wire test vectors for fetch requests and DHT messages. A failure means the wire format
-//! changed, which needs a new ALPN version and a decision-log entry.
+//! changed, which needs a new ALPN version.
 
 use std::error::Error;
 use std::fs;

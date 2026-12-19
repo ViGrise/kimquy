@@ -89,7 +89,7 @@ librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"
 maxminddb = { version = "0.34.0", default-features = false }
 
 # External crates are added here when first used, pinned to the latest
-# release at that time. Planned (see docs/design.md, "Crates"):
+# release at that time. Planned:
 #   blake3, bao, zstd, zeekstd -> kimquy-content (zstd builds bundled C libzstd)
 #   reed-solomon-simd      -> kimquy-erasure
 #   redb                   -> kimquy-store

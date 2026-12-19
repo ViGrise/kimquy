@@ -1,6 +1,6 @@
 //! Offline import: taking files from a folder or drive that a catalog the
-//! node holds lists, for networks that are cut off (`docs/design.md`,
-//! section 6, "External sources").
+//! node holds lists, for networks that are cut off (`docs/sources.md`,
+//! "Built-in sources").
 
 use std::collections::HashMap;
 use std::fs;

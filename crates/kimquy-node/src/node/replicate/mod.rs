@@ -1,6 +1,6 @@
 //! Replication on a node: holding the shards placement assigns it,
 //! rebuilding shards no holder has, handing over shards placement moved,
-//! and auditing the other holders (`docs/design.md`, section 5).
+//! and auditing the other holders (`docs/replication.md`).
 
 mod audit;
 mod group;
@@ -168,8 +168,8 @@ impl Node {
   }
 
   /// One replication round for `catalog` with `quota` bytes: releases files
-  /// the catalog no longer lists (design rule 4), then, for every file with
-  /// a license `licenses.allow` accepts (design rule 3), fetches or
+  /// the catalog no longer lists (runtime invariant 4), then, for every file with
+  /// a license `licenses.allow` accepts (runtime invariant 3), fetches or
   /// rebuilds the shards placement assigns this node and hands over the
   /// ones it assigns elsewhere.
   async fn replicate(

@@ -1,4 +1,4 @@
-//! Acceptance test of content storage (`docs/design.md`, "Roadmap"): a file is grouped
+//! Acceptance test of content storage: a file is grouped
 //! and encoded with the default coding parameters, as many shards per group
 //! as the parity count are deleted at random, and the file is rebuilt byte for
 //! byte from what remains.

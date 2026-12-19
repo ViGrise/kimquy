@@ -1,8 +1,8 @@
 //! Publisher parameters signed into a catalog: defaults in the header and
 //! replication overrides in a record.
 //!
-//! Keys are the option names of the configuration (`docs/design.md`,
-//! "Configuration"), so a value reads the same in a config file, a sidecar
+//! Keys are the option names of the configuration (`docs/configuration.md`,
+//! "Publisher parameters"), so a value reads the same in a config file, a sidecar
 //! and a catalog.
 
 use ciborium::Value;

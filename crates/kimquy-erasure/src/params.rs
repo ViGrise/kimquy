@@ -15,7 +15,7 @@ pub struct CodingParams {
 impl CodingParams {
   /// Parameters for a catalog that declares none: with every shard on a
   /// different node, a group survives losing 30% of its holders at once (see
-  /// `docs/design.md`, section 5).
+  /// `docs/replication.md`, "Durability target").
   pub const DEFAULT: Self = Self {
     data: 10,
     parity: 30,

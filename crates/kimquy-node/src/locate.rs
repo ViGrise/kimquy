@@ -4,7 +4,7 @@
 //! A holder declares the country and network of its own address in its
 //! holder record. A node that has IP data also looks up the address a
 //! holder's packets come from, and counts the holder under what it sees
-//! wherever that differs from the declaration (`docs/design.md`,
+//! wherever that differs from the declaration (`docs/replication.md`,
 //! "Diversity limit").
 
 use std::net::IpAddr;

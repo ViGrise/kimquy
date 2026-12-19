@@ -128,7 +128,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     default: || Value::Number(0),
   },
   // `open` stands for every SPDX license and public domain; `unknown` and
-  // `LicenseRef-own-work` replicate only when listed (design rule 3).
+  // `LicenseRef-own-work` replicate only when listed (runtime invariant 3).
   // Whether the whole files of a catalog the node publishes count against
   // its quota. Off, the quota is all for holding shards and pins for the
   // network, and the publisher's own files take no part of it.

@@ -4,8 +4,8 @@
 //! over the pluggable transport protocol, and gives Iroh's relay client a
 //! local HTTP CONNECT proxy that reaches each relay through the bridge in
 //! front of it over the transport's SOCKS5 interface. A custom Noise-based
-//! Wire protocol is added only if those are blocked. See `docs/design.md`,
-//! section 3.
+//! Wire protocol is added only if those are blocked. See `docs/network.md`,
+//! "Wire layer".
 //!
 //! Do not implement cryptographic primitives here; compose reviewed crates
 //! and programs only. Any custom protocol requires an independent audit

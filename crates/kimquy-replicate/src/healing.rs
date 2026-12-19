@@ -1,5 +1,5 @@
 //! Self-healing: what a holder does about a shard placement assigns it
-//! that it lacks (`docs/design.md`, section 5).
+//! that it lacks (`docs/replication.md`, "Self-healing").
 
 use std::collections::BTreeSet;
 

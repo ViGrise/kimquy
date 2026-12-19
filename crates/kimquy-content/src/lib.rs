@@ -2,7 +2,7 @@
 //!
 //! A file's [`ContentId`] is the BLAKE3 hash of its original bytes. Files
 //! that compress well are stored as seekable zstd, and groups are cut from
-//! the stored stream. See `docs/design.md`, section 6.
+//! the stored stream. See `docs/storage.md`.
 //!
 //! The encoding of [`ContentId`] and of the stored stream is versioned by
 //! [`FORMAT_VERSION`] and covered by test vectors. Records that are hashed or
@@ -30,7 +30,7 @@ pub use reader::OriginalReader;
 /// Size of one block, in bytes (1 MiB). A group holds one block per data shard.
 pub const BLOCK_SIZE: usize = 1024 * 1024;
 
-/// Version of the content-addressing format. Bump only with a decision-log entry.
+/// Version of the content-addressing format. Bump it with every change to the format.
 pub const FORMAT_VERSION: u8 = 1;
 
 /// Length of a BLAKE3 digest, in bytes.

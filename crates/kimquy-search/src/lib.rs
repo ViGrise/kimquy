@@ -4,7 +4,7 @@
 //! catalogs it subscribes to, metadata-only subscriptions included, and from
 //! the contents of text files the node keeps whole when it asks for them.
 //! Queries never leave the machine. The index is a cache: it is rebuilt from the
-//! catalogs, so losing it loses nothing. See `docs/design.md`, section 7.
+//! catalogs, so losing it loses nothing. See `docs/catalogs.md`, "Search".
 
 mod contents;
 mod error;

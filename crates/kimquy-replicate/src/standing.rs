@@ -1,5 +1,5 @@
 //! Standing: whether this node counts a holder's shards, from the audits it
-//! ran itself. There is no global score (`docs/design.md`, section 8).
+//! ran itself. There is no global score (`docs/network.md`).
 
 use std::collections::{BTreeMap, HashMap};
 

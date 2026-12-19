@@ -1,6 +1,6 @@
 # Kimquy formats and protocols, version 1
 
-This document specifies every Kimquy format that is written to disk for other nodes or sent between nodes, and the protocol between a node and its source plugins, so that other implementations and plugins can interoperate. The test vectors in `tests/vectors/` are normative: an implementation conforms when it produces and accepts exactly the bytes they hold. Where this text and a vector disagree, the vector is right and this text is a defect. The reasons behind the formats are in the [design](design.md).
+This document specifies every Kimquy format that is written to disk for other nodes or sent between nodes, and the protocol between a node and its source plugins, so that other implementations and plugins can interoperate. The test vectors in `tests/vectors/` are normative: an implementation conforms when it produces and accepts exactly the bytes they hold. Where this text and a vector disagree, the vector is right and this text is a defect.
 
 ## 1. Conventions
 
@@ -204,4 +204,4 @@ Vectors: `tests/vectors/torrent-v1.json`, with files of three lengths, their Con
 
 ## 7. Versions
 
-A change to any format here takes a new format number or a new ALPN, new test vectors and a decision-log entry in the design. New optional fields go in open maps as `x-` extensions, or in a new version.
+A change to any format here takes a new format number or a new ALPN, and new test vectors. New optional fields go in open maps as `x-` extensions, or in a new version.

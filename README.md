@@ -56,7 +56,7 @@ flowchart TD
 3. Nodes check each other and rebuild lost pieces elsewhere.
 4. A reader rebuilds the file from enough pieces, verifies every byte, and falls back to external sources when needed.
 
-See the [architecture](docs/architecture.md) for the layers and crates, the [design](docs/design.md) for goals and the roadmap, and the [specification](docs/spec.md) for the formats and protocols other implementations need.
+See the [architecture](docs/architecture.md) for the layers and crates, and the [specification](docs/spec.md) for the formats and protocols other implementations need.
 
 ## Installation
 
@@ -105,14 +105,13 @@ storage.quota = 0   # searchable and readable, nothing held
 | [Storage](docs/storage.md) | ContentID, compression, erasure coding, layout records and the store folder |
 | [External sources](docs/sources.md) | Source contract, built-in sources, plugins and BitTorrent |
 | [Catalogs](docs/catalogs.md) | Catalog structure, licensing, search, directories, removal and complaints |
-| [Design](docs/design.md) | Goals, threat model, roadmap, open questions and the decision log |
 | [Specification](docs/spec.md) | Formats and protocols, with normative test vectors |
 | [Development](docs/development.md) | Build, tests, code organization and documentation rules |
 | [Security policy](SECURITY.md) | Vulnerability reporting and scope |
 
 ## Project status
 
-Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits, self-healing, external sources and pluggable transports (obfs4, Snowflake) work and are tested on local networks; obfs4 is tested with the real program and Snowflake with a stand-in, and nothing has run across countries yet. See the [roadmap](docs/design.md#roadmap).
+Kimquy is in early development. Content addressing, compression, erasure coding, the local store, signed catalogs, the local search index, the DHT, catalog sync, publishing, shard placement, audits, self-healing, external sources and pluggable transports (obfs4, Snowflake) work and are tested on local networks; obfs4 is tested with the real program and Snowflake with a stand-in, and nothing has run across countries yet.
 
 ## Contributing
 

@@ -2,7 +2,7 @@
 //!
 //! Wires the layers together: watches publish folders, manages the store,
 //! syncs catalogs, serves and fetches shards, and runs replication. See
-//! `docs/design.md`, sections 2 and 9.
+//! `docs/architecture.md`.
 
 mod blocklist;
 mod catalogs;
