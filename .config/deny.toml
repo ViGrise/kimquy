@@ -33,3 +33,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Pinned to a commit under [patch.crates-io] in Cargo.toml.
+allow-git = ["https://github.com/ikatson/librqbit-utp"]

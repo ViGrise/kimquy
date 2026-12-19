@@ -30,6 +30,11 @@ tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "sync", "time", "macros"] }
 
+# The same patch as in the Cargo.toml of the node's workspace, since a patch
+# applies to one workspace.
+[patch.crates-io]
+librqbit-utp = { git = "https://github.com/ikatson/librqbit-utp", rev = "06e1c53c8df6edb2830d6aab64a6d4bed8479908" }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

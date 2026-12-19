@@ -110,6 +110,11 @@ maxminddb = { version = "0.34.0", default-features = false }
 #   tokio, tracing, thiserror -> shared
 #   clap                   -> kimquy-cli
 
+# Version 0.7.0 with ringbuf 0.5.2, which fixes RUSTSEC-2026-0293. Remove this
+# once crates.io has a release of librqbit-utp after 0.7.0.
+[patch.crates-io]
+librqbit-utp = { git = "https://github.com/ikatson/librqbit-utp", rev = "06e1c53c8df6edb2830d6aab64a6d4bed8479908" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
