@@ -19,6 +19,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       recovery_key_out,
       coding,
       healing_threshold,
+      audits_per_day,
     } => {
       let coding = coding.as_deref().map(parse_coding).transpose()?;
       let request = Request::CreateCatalog {
@@ -27,6 +28,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
         defaults: PublisherParams {
           coding,
           healing_threshold,
+          audits_per_holder_per_day: audits_per_day,
           ..PublisherParams::default()
         },
         recovery_out: absolute(&recovery_key_out)?,

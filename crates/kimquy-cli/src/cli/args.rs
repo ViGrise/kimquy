@@ -172,6 +172,10 @@ pub enum CatalogCommand {
     /// Live shards per group below which holders rebuild the group.
     #[arg(long)]
     healing_threshold: Option<u16>,
+    /// Audits each holder receives a day, from all others together. More
+    /// find a lost holder sooner and cost every holder traffic.
+    #[arg(long)]
+    audits_per_day: Option<u32>,
   },
   /// Lists the catalogs this node knows, or with --directory the catalogs a
   /// directory lists.
