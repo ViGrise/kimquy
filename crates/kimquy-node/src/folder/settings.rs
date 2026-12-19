@@ -54,7 +54,7 @@ pub struct FileSettings {
   pub title: Option<String>,
   /// External sources of the same file, as `scheme=identifier`.
   pub sources: Option<Vec<String>>,
-  /// Coding and compression parameters.
+  /// Coding, compression, healing and torrent parameters.
   pub encoding: PublisherParams,
 }
 
@@ -229,6 +229,21 @@ fn read_settings(
     settings.encoding.compression_min_saving = take_count(&mut compression, "min_saving")?
       .map(|saving| u8::try_from(saving).unwrap_or(u8::MAX));
     no_more(&compression, &name("compression"))?;
+  }
+  if let Some(mut healing) = take_table(&mut table, "healing")? {
+    settings.encoding.healing_threshold = take_count(&mut healing, "threshold")?
+      .map(|threshold| u16::try_from(threshold).unwrap_or(u16::MAX));
+    no_more(&healing, &name("healing"))?;
+  }
+  if let Some(mut bittorrent) = take_table(&mut table, "bittorrent")? {
+    settings.encoding.create_torrent = match bittorrent.remove("create_torrent") {
+      None => None,
+      Some(Value::Boolean(create)) => Some(create),
+      Some(_) => {
+        return Err(invalid(&name("bittorrent.create_torrent"), "true or false"));
+      }
+    };
+    no_more(&bittorrent, &name("bittorrent"))?;
   }
   for key in refused {
     let set = match *key {

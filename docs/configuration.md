@@ -130,7 +130,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 ## Publisher parameters
 
-Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). The folder and file scopes of `healing.threshold` and `bittorrent.create_torrent` are not built yet.
+Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). A folder or file `healing.threshold` is carried by the file's record, where it must be 11 to 40, and it must fit the file's coding; a catalog threshold outside the range of a file's own coding gives way to 90% of that file's shards.
 
 | Publisher parameter | Scopes | Default |
 | --- | --- | --- |
@@ -140,4 +140,4 @@ Every parameter below is part of the signed catalog format. `kimquy catalog crea
 | `placement.max_share_per_country`, `placement.max_share_per_network` | catalog | 25% |
 | `audits.per_holder_per_day` | catalog | 20 |
 | `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` | catalog, folder, file | `auto`, 19, 10% |
-| `bittorrent.create_torrent` | catalog | on |
+| `bittorrent.create_torrent` | catalog, folder, file | on |

@@ -1,8 +1,8 @@
 //! The holders placement uses for a catalog, and how a node finds them.
 
-use kimquy_catalog::{CatalogId, PublisherParams};
+use kimquy_catalog::{CatalogId, PublisherParams, Record};
 use kimquy_content::ContentId;
-use kimquy_erasure::LayoutRecord;
+use kimquy_erasure::{CodingParams, LayoutRecord};
 use kimquy_net::dht::NodeId;
 use kimquy_replicate::healing::default_threshold;
 use kimquy_replicate::placement::{Holder, Limits, place_group};
@@ -42,12 +42,21 @@ impl Holders {
     )
   }
 
-  pub(in crate::node) fn threshold(&self, layout: &LayoutRecord) -> usize {
-    let params = layout.params();
-    self.threshold.map_or_else(
-      || default_threshold(params.data(), params.total()),
-      usize::from,
-    )
+  /// The live shards each group of a file should keep: the threshold its
+  /// record sets, then the catalog's, then the default for its coding. A
+  /// threshold outside the range of the file's own coding is passed over,
+  /// since a folder or a file may set another coding than its catalog.
+  pub(in crate::node) fn threshold(&self, layout: &LayoutRecord, record: &Record) -> usize {
+    self.threshold_of(layout.params(), &record.replication)
+  }
+
+  fn threshold_of(&self, coding: CodingParams, file: &PublisherParams) -> usize {
+    [file.healing_threshold, self.threshold]
+      .into_iter()
+      .flatten()
+      .map(usize::from)
+      .find(|threshold| coding.check_heal_threshold(*threshold).is_ok())
+      .unwrap_or_else(|| default_threshold(coding.data(), coding.total()))
   }
 }
 
@@ -104,5 +113,32 @@ impl Node {
           .unwrap_or(limits.max_share_per_network),
       },
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_file_threshold_wins_and_one_outside_the_coding_is_passed_over()
+  -> Result<(), Box<dyn std::error::Error>> {
+    let holders = Holders {
+      keys: vec![],
+      placement: vec![],
+      limits: Limits::default(),
+      threshold: Some(38),
+    };
+    let unset = PublisherParams::default();
+    let file = PublisherParams {
+      healing_threshold: Some(20),
+      ..PublisherParams::default()
+    };
+    let small = CodingParams::new(4, 4)?;
+    assert_eq!(holders.threshold_of(CodingParams::DEFAULT, &file), 20);
+    assert_eq!(holders.threshold_of(CodingParams::DEFAULT, &unset), 38);
+    // 38 live shards cannot exist in a group of 8, which would rebuild forever.
+    assert_eq!(holders.threshold_of(small, &unset), 7);
+    Ok(())
   }
 }

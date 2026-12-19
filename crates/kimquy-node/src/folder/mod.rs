@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use kimquy_catalog::{Branch, CatalogId, RemovalReason};
+use kimquy_catalog::{Branch, CatalogId, RemovalReason, SourceRef};
 use kimquy_content::ContentId;
 use kimquy_store::{LinkedFile, Owner, Store};
 
@@ -63,8 +63,8 @@ pub struct FolderReport {
   /// the folder's `on_delete` is `unpublish`.
   pub left: Names,
   /// Files left out, each with the reason: the same content as another
-  /// file, removed with `kimquy unpublish`, still being written, or a
-  /// sidecar that does not parse.
+  /// file, removed with `kimquy unpublish`, still being written, or
+  /// settings that do not parse or fit together.
   pub skipped: Names,
 }
 
@@ -146,6 +146,7 @@ impl PublishFolders {
     // Linked files are kept under their canonical paths.
     let root = std::fs::canonicalize(&folder.path)?;
     let branch = self.publisher.branch(folder.catalog)?;
+    let defaults = self.publisher.defaults(folder.catalog)?;
     let here: HashMap<&Path, &LinkedFile> = linked
       .iter()
       .filter(|l| l.path.starts_with(&root))
@@ -180,7 +181,18 @@ impl PublishFolders {
       };
       if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
         claimed.insert(link.content, name.clone());
-        if described(&branch, link.content, &info, &self.store_folder) {
+        let encoding = settings.encoding.over(&defaults);
+        let torrent = Torrent {
+          created: kept_torrent(&self.store_folder, link.content),
+          wanted: encoding.create_torrent.unwrap_or(true),
+        };
+        if described(
+          &branch,
+          link.content,
+          &info,
+          settings.encoding.healing_threshold,
+          &torrent,
+        ) {
           report.unchanged += 1;
           continue;
         }
@@ -206,7 +218,7 @@ impl PublishFolders {
         continue;
       }
       let old = link.map(|l| l.content).filter(|old| *old != content);
-      self.publisher.publish(
+      let published = self.publisher.publish(
         folder.catalog,
         file,
         info,
@@ -216,7 +228,16 @@ impl PublishFolders {
           replaces: old,
           unpublish_replaced: folder.on_change == Retire::Unpublish,
         },
-      )?;
+      );
+      match published {
+        Ok(_) => {}
+        // Settings that do not fit together concern this file alone.
+        Err(NodeError::Config(e)) => {
+          report.skipped.push(format!("{name}: {e}"));
+          continue;
+        }
+        Err(e) => return Err(e),
+      }
       if let Some(old) = old {
         self.release(folder.catalog, old)?;
       }
@@ -271,23 +292,39 @@ impl PublishFolders {
   }
 }
 
-/// Whether the branch already lists `content` with `info`. The torrent the
-/// node created for the file at publish counts as part of `info`.
-fn described(branch: &Branch, content: ContentId, info: &FileInfo, store_folder: &Path) -> bool {
-  let created = kept_torrent(store_folder, content);
+/// The torrent a node creates for a file it publishes.
+struct Torrent {
+  /// Its infohash, once created.
+  created: Option<String>,
+  /// Whether the file's record lists it (`bittorrent.create_torrent`).
+  wanted: bool,
+}
+
+/// Whether the branch already lists `content` with `info`, the file's own
+/// healing threshold, and the torrent the node creates if it is wanted.
+fn described(
+  branch: &Branch,
+  content: ContentId,
+  info: &FileInfo,
+  threshold: Option<u16>,
+  torrent: &Torrent,
+) -> bool {
   branch.entries().get(&content.0).is_some_and(|record| {
+    let is_created = |s: &SourceRef| s.scheme == "btih" && Some(&s.id) == torrent.created.as_ref();
+    if torrent.wanted && !record.sources.iter().any(is_created) {
+      return false;
+    }
     let sources: Vec<_> = record
       .sources
       .iter()
-      .filter(|s| {
-        info.sources.contains(s) || !(s.scheme == "btih" && Some(&s.id) == created.as_ref())
-      })
+      .filter(|s| info.sources.contains(s) || !(torrent.wanted && is_created(s)))
       .cloned()
       .collect();
     record.path == info.path
       && record.title == info.title
       && record.license == info.license
       && record.attribution == info.attribution
+      && record.replication.healing_threshold == threshold
       && sources == info.sources
   })
 }

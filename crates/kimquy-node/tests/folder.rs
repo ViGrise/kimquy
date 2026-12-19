@@ -137,3 +137,71 @@ async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> Test
   publisher.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let data = work.path().join("data");
+  fs::create_dir_all(&data)?;
+  let store = tempfile::tempdir()?;
+  let catalog = {
+    let node = Node::start(
+      store.path(),
+      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    )
+    .await?;
+    let catalog = node.publisher().create_catalog(
+      "Thơ",
+      "takedown@example.org",
+      PublisherParams::default(),
+      &work.path().join("recovery.key"),
+    )?;
+    node.shutdown().await?;
+    catalog
+  };
+  for name in ["bad.txt", "folder.txt", "own.txt"] {
+    fs::write(data.join(name), format!("{name}\n").repeat(100))?;
+  }
+  // A group of 40 shards with 10 data shards cannot heal at 10.
+  fs::write(data.join("bad.txt.kimquy.toml"), "healing.threshold = 10\n")?;
+  fs::write(
+    data.join("own.txt.kimquy.toml"),
+    "healing.threshold = 20\nbittorrent.create_torrent = true\n",
+  )?;
+  let config = NodeConfig::parse(&format!(
+    "[network]\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\nhealing.threshold = 30\nbittorrent.create_torrent = false\n",
+    data.display()
+  ))?;
+  let publisher = Node::start(store.path(), config).await?;
+  // The healing threshold of a file's record, and whether it lists a torrent.
+  let listed = |name: &str| -> Result<(Option<u16>, bool), Box<dyn Error>> {
+    let view = common::view(publisher.catalogs(), &catalog)?;
+    let record = view
+      .iter()
+      .map(|(_, v)| v.entry.clone())
+      .find(|r| r.path == name)
+      .ok_or_else(|| format!("{name} is not listed"))?;
+    Ok((
+      record.replication.healing_threshold,
+      record.sources.iter().any(|s| s.scheme == "btih"),
+    ))
+  };
+
+  let first = publisher.upkeep().await?;
+  let folder = report(&first.folders)?;
+  assert_eq!(folder.published.first, ["folder.txt", "own.txt"]);
+  assert_eq!(folder.skipped.total, 1, "{:?}", folder.skipped);
+  assert_eq!(listed("folder.txt")?, (Some(30), false));
+  assert_eq!(listed("own.txt")?, (Some(20), true));
+
+  // Settings that change reach the record, though the content stays the same.
+  fs::write(data.join("own.txt.kimquy.toml"), "healing.threshold = 25\n")?;
+  let second = publisher.upkeep().await?;
+  assert_eq!(report(&second.folders)?.published.first, ["own.txt"]);
+  assert_eq!(listed("own.txt")?, (Some(25), false));
+  let third = publisher.upkeep().await?;
+  assert_eq!(report(&third.folders)?.unchanged, 2);
+
+  publisher.shutdown().await?;
+  Ok(())
+}

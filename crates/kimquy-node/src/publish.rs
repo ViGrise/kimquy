@@ -14,7 +14,7 @@ use kimquy_catalog::{
   PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
 };
 use kimquy_content::{CodecChoice, CompressionOptions, ContentId};
-use kimquy_erasure::{EncodeOptions, ShardId, ShardSink, encode_file};
+use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
 use crate::{Catalogs, NodeError, lock};
@@ -226,6 +226,15 @@ impl Publisher {
     )
   }
 
+  /// The publisher parameters `catalog` sets for its files.
+  pub(crate) fn defaults(&self, catalog: CatalogId) -> Result<PublisherParams, NodeError> {
+    let head = self
+      .catalogs
+      .head(&catalog)?
+      .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
+    Ok(head.verify()?.0.header.defaults.clone())
+  }
+
   /// The current branch of the node's signer in `catalog`, which holds what
   /// this node published there.
   pub fn branch(&self, catalog: CatalogId) -> Result<Branch, NodeError> {
@@ -375,6 +384,7 @@ fn publish_file(
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
   let params = placing.encoding.over(&head.verify()?.0.header.defaults);
   let options = encode_options(&params);
+  let replication = replication_of(&placing.encoding, options.coding)?;
   let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
   let _ = fs::remove_file(&stored_path);
   let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
@@ -425,7 +435,7 @@ fn publish_file(
     sources: info.sources,
     license: info.license,
     attribution: info.attribution,
-    replication: PublisherParams::default(),
+    replication,
     replaces: placing.replaces.filter(|old| *old != content_id),
     added: 0,
     time: 0,
@@ -452,6 +462,27 @@ fn publish_file(
     Ok(())
   })?;
   Ok(content_id)
+}
+
+/// The replication parameters a record carries for a file placed with
+/// `placing`, checked against the file's coding.
+fn replication_of(
+  placing: &PublisherParams,
+  coding: CodingParams,
+) -> Result<PublisherParams, NodeError> {
+  let replication = PublisherParams {
+    healing_threshold: placing.healing_threshold,
+    ..PublisherParams::default()
+  };
+  if let Some(threshold) = replication.healing_threshold {
+    coding
+      .check_heal_threshold(usize::from(threshold))
+      .map_err(|e| NodeError::Config(e.to_string()))?;
+    replication
+      .encode()
+      .map_err(|e| NodeError::Config(e.to_string()))?;
+  }
+  Ok(replication)
 }
 
 /// The folder in the store that keeps the torrents of whole files.

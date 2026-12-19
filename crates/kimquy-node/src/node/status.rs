@@ -121,7 +121,7 @@ impl Node {
       for &key in &holders.keys[1..] {
         claims_by_holder.push(peers.held(key, content).await.map(<[_]>::to_vec));
       }
-      let threshold = holders.threshold(&layout);
+      let threshold = holders.threshold(&layout, record);
       status.shards_per_group = status.shards_per_group.max(params.total() as u32);
       let mut file = FileStatus {
         content,

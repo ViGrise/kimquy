@@ -117,7 +117,7 @@ impl GroupRound<'_, '_> {
     let shard_len = shard_size(self.group_len()?, self.layout.params()) as u64;
     let content = self.layout.content_id();
     let placed = self.holders.place(&content, self.group, total);
-    let threshold = self.holders.threshold(self.layout);
+    let threshold = self.holders.threshold(self.layout, self.record);
     let counted = self.counted();
     let mut claims = None;
     for (index, assigned) in placed.iter().enumerate() {
