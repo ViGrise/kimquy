@@ -1,6 +1,6 @@
 # Installation
 
-Kimquy has no release yet, so [build from source](#build-from-source) until the first one. The sections below describe what each release on [GitHub Releases](https://github.com/ViGrise/kimquy/releases) holds.
+Each release on [GitHub Releases](https://github.com/ViGrise/kimquy/releases) holds the files below. You can also [build from source](#build-from-source).
 
 ## Desktop app
 

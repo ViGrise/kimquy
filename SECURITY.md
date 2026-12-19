@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Kimquy has no release yet. Security fixes go to the `main` branch. Once releases exist, fixes are released for the latest minor version, and before 1.0 each minor release can contain incompatible changes.
+Security fixes go to the `main` branch and are released for the latest minor version.
 
 | Version | Supported |
 | --- | --- |

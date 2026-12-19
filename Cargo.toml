@@ -18,7 +18,7 @@ members = [
 default-members = ["crates/kimquy-cli"]
 
 [workspace.package]
-version = "0.0.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.91"
 license = "Apache-2.0"

@@ -6,7 +6,7 @@ Run commands from the repository root.
 
 1. Build with `scripts/build.sh` or `scripts/build.sh --release`.
 2. Run `scripts/test.sh` for the complete default checks of the workspace: formatting, Rust tests and Clippy with warnings denied. `scripts/test-app.sh` checks the [app](#app).
-3. Check dependency licenses, bans and sources with `cargo deny --locked --config .config/deny.toml check licenses sources bans`. `scripts/advisories.sh` checks that each RustSec advisory has a tracking issue.
+3. Check dependency licenses, bans and sources with `cargo deny --locked --config .config/deny.toml check licenses sources bans`. `scripts/advisories.sh` checks RustSec advisories: one without a tracking issue fails the check, and an unmaintained crate only prints a warning.
 
 ## App
 
@@ -28,10 +28,10 @@ The pages call `kimquy-api` through one client, `app/src/api/client.ts`, in proc
 
 The workflow `.github/workflows/ci.yml` tests every change to the workspace and the app on Linux and macOS and builds both container images. A push to `main` also publishes the images under the tag `main`. A tag `v<version>` that equals `version` in `Cargo.toml` builds and publishes a release: images, binaries for Linux, macOS and Windows, Linux packages, Windows installers, the desktop app, a source archive with vendored dependencies, checksums and release notes. The label `release-build` on a pull request builds the macOS and Windows files, the desktop app and the source archive without publishing.
 
-1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge. The desktop app takes the same version when it is built.
+1. Set `version` in `Cargo.toml`, run `cargo check` in the repository root and in `app/src-tauri` to update both lockfiles, and merge. The desktop app takes the same version when it is built.
 2. Tag the merge commit `v<version>` and push the tag.
 
-`scripts/release/create-signing-key.sh` creates the key that signs release files and stores it as a secret of the repository; without it, releases carry checksums and no signatures. `scripts/test/smoke.sh`, `static-binary.sh` and `container.sh` check a built binary, a static binary and an image.
+`scripts/release/create-signing-key.sh` creates the key that signs release files and stores it as a secret of the repository; without it, releases carry checksums and no signatures. An advisory other than an unmaintained crate blocks the release until it has a tracking issue; the workflow `advisories.yml` opens missing issues each day and when `Cargo.lock` changes on `main`. `scripts/test/smoke.sh`, `static-binary.sh` and `container.sh` check a built binary, a static binary and an image.
 
 ## Code organization
 

@@ -61,12 +61,13 @@ See the [architecture](docs/architecture.md) for the layers and crates, and the 
 
 ## Installation
 
-Kimquy has no release yet. Build from source; [installation](docs/installation.md) also describes the install scripts, packages and images that come with a release:
+On Linux and macOS, the install script takes the latest release:
 
 ```bash
-scripts/build.sh
-cargo run -p kimquy-cli -- --help
+curl -fsSL https://github.com/ViGrise/kimquy/releases/latest/download/install.sh | bash
 ```
+
+[Installation](docs/installation.md) also covers the desktop app, Windows, Linux packages, Docker images and building from source.
 
 Publish a file and run a node (the store defaults to `~/kimquy/store`, the configuration to `~/kimquy/kimquy.toml`; see [store folder and configuration file](docs/installation.md#store-folder-and-configuration-file)):
 
