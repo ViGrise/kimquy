@@ -74,8 +74,6 @@ impl GroupRound<'_, '_> {
     Ok(())
   }
 
-  /// The shard indices of the group each holder says it holds, this node's
-  /// own first; `None` for a holder that did not answer.
   /// Whether each holder's claims count toward live shards: this node's own,
   /// and those of holders that passed one of its audits.
   fn counted(&self) -> Vec<bool> {
@@ -89,6 +87,8 @@ impl GroupRound<'_, '_> {
       .collect()
   }
 
+  /// The shard indices of the group each holder says it holds, this node's
+  /// own first; `None` for a holder that did not answer.
   async fn claims(&mut self) -> Vec<Option<BTreeSet<usize>>> {
     let content = self.layout.content_id();
     let group = self.group as u32;

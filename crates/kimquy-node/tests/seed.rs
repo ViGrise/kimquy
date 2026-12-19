@@ -1,13 +1,17 @@
 //! A publisher with `bittorrent.seed` creates the torrent of each file it
 //! publishes, lists it in the record and seeds it, until the file leaves the
-//! catalog.
+//! catalog. A holder of shards seeds the pieces they are.
 
 use std::error::Error;
 use std::fs;
 use std::sync::Arc;
+use std::time::Duration;
 
-use kimquy_bittorrent::{BitTorrentClient, BitTorrentOptions, BitTorrentSource};
+use kimquy_bittorrent::{
+  BitTorrentClient, BitTorrentOptions, BitTorrentSource, PIECE_LEN, torrent_of_file,
+};
 use kimquy_catalog::{License, PublisherParams, RemovalReason};
+use kimquy_erasure::CodingParams;
 use kimquy_node::{FileInfo, Node, NodeConfig};
 use kimquy_sources::Source;
 
@@ -89,5 +93,109 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
     .unpublish_file(catalog, content, RemovalReason::Error, None)?;
   assert_eq!(node.upkeep().await?.seeding, 0);
   node.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shard_holder_seeds_the_pieces_it_holds() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let folder = tempfile::tempdir()?;
+  let publisher = Node::start(
+    folder.path(),
+    NodeConfig::parse(
+      "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
+    )?,
+  )
+  .await?;
+  let catalog = publisher.publisher().create_catalog(
+    "Âm thanh",
+    "takedown@example.org",
+    PublisherParams {
+      coding: Some(CodingParams::new(1, 1)?),
+      ..PublisherParams::default()
+    },
+    &work.path().join("recovery.key"),
+  )?;
+  // Noise does not compress, so the file is stored as it is. Each of its 20
+  // full groups is one data shard and one parity shard.
+  let mut noise = vec![0; 20 * PIECE_LEN + 77];
+  blake3::Hasher::new().finalize_xof().fill(&mut noise);
+  let path = work.path().join("noise.bin");
+  fs::write(&path, &noise)?;
+  let content = publisher.publisher().publish_file(
+    catalog,
+    &path,
+    FileInfo {
+      path: "noise.bin".into(),
+      title: "Noise".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![],
+    },
+  )?;
+  assert_eq!(publisher.upkeep().await?.seeding, 1);
+  let swarm = publisher
+    .bittorrent_addr()
+    .ok_or("the publisher does not accept peers")?;
+
+  let held = tempfile::tempdir()?;
+  let holder = Node::start(
+    held.path(),
+    NodeConfig::parse(&format!(
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
+      publisher.network().invite()?
+    ))?,
+  )
+  .await?;
+  // The holder takes its shards, fetches the torrent, then seeds.
+  let mut seeding = 0;
+  for _ in 0..40 {
+    seeding = holder.upkeep().await?.seeding;
+    if seeding == 1 {
+      break;
+    }
+    tokio::time::sleep(Duration::from_millis(250)).await;
+  }
+  assert_eq!(seeding, 1);
+  publisher.shutdown().await?;
+
+  let pieces: Vec<usize> = holder
+    .store()
+    .shards_of(content)?
+    .iter()
+    .filter(|id| id.index == 0 && id.group < 20)
+    .map(|id| id.group as usize)
+    .collect();
+  let (first, last) = (pieces[0], pieces[pieces.len() - 1]);
+  let torrent = torrent_of_file(&path, &content.to_string())?;
+  let peer = holder
+    .bittorrent_addr()
+    .ok_or("the holder does not accept peers")?;
+  let reader = BitTorrentSource::new(Arc::new(BitTorrentClient::new(
+    BitTorrentOptions {
+      folder: work.path().join("reader"),
+      dht: false,
+      peers: vec![peer],
+      listen: None,
+      upload_rate: 0,
+      download_rate: 0,
+    },
+    tokio::runtime::Handle::current(),
+  )));
+  let read = tokio::task::spawn_blocking(move || {
+    let mut out = Vec::new();
+    for piece in [first, last] {
+      let start = (piece * PIECE_LEN) as u64;
+      reader.read(&torrent.btih(), start..start + PIECE_LEN as u64, &mut out)?;
+    }
+    Ok::<_, kimquy_sources::SourceError>(out)
+  })
+  .await??;
+  let expected = [first, last]
+    .map(|piece| &noise[piece * PIECE_LEN..(piece + 1) * PIECE_LEN])
+    .concat();
+  assert!(read == expected, "the pieces differ from the file");
+  holder.shutdown().await?;
   Ok(())
 }

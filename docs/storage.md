@@ -43,6 +43,7 @@ store/
   node.key, node.pow     the node's secret key (readable by its owner only) and proof-of-work nonce
   control                port and cookie of the running node's control channel (readable by its owner only)
   torrents/<ContentID>   torrent files of published files, recreated from the file when missing
+  torrents/swarm/        torrent files fetched for seeding shards, by infohash
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only)
   peers                  peer cache: address records of recent contacts
   search/v<version>/     local search index, rebuilt from the catalogs

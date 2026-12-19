@@ -7,11 +7,10 @@ use std::time::Duration;
 
 use kimquy_sources::{Source, SourceError};
 
-use crate::identifier::{Identifier, identifier};
+use crate::identifier::{Identifier, identifier, infohash_of};
 use librqbit::api::TorrentIdOrHash;
-use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent, Session};
+use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrent, Session};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio::sync::Mutex;
 
 use crate::client::{BitTorrentClient, unavailable};
 
@@ -24,55 +23,23 @@ const STALL: Duration = Duration::from_secs(120);
 /// Reads files from BitTorrent swarms.
 pub struct BitTorrentSource {
   client: Arc<BitTorrentClient>,
-  /// One torrent is open at a time, so a read never removes a torrent
-  /// another read is using.
-  reading: Mutex<()>,
 }
 
 impl BitTorrentSource {
   /// A source that reads through `client`. Its methods block, so they are
   /// called from blocking threads.
   pub fn new(client: Arc<BitTorrentClient>) -> Self {
-    Self {
-      client,
-      reading: Mutex::new(()),
-    }
+    Self { client }
   }
 
   async fn session(&self) -> Result<&Arc<Session>, SourceError> {
     self.client.session().await
   }
 
-  fn add_options(&self) -> AddTorrentOptions {
-    AddTorrentOptions {
-      overwrite: true,
-      initial_peers: (!self.client.options.peers.is_empty())
-        .then(|| self.client.options.peers.clone()),
-      ..Default::default()
-    }
-  }
-
   /// The torrent's metadata file and the index and length of the file the
   /// identifier names.
   async fn resolve(&self, id: &Identifier) -> Result<(Vec<u8>, usize, u64), SourceError> {
-    let session = self.session().await?;
-    let magnet = format!("magnet:?xt=urn:btih:{}", id.infohash);
-    let listed = tokio::time::timeout(
-      RESOLVE_TIMEOUT,
-      session.add_torrent(
-        AddTorrent::from_url(magnet),
-        Some(AddTorrentOptions {
-          list_only: true,
-          ..self.add_options()
-        }),
-      ),
-    )
-    .await
-    .map_err(|_| unavailable("no peer sent the torrent's metadata in time"))?
-    .map_err(unavailable)?;
-    let AddTorrentResponse::ListOnly(listed) = listed else {
-      return Err(unavailable("the torrent is already open"));
-    };
+    let listed = self.client.describe(&id.infohash, RESOLVE_TIMEOUT).await?;
     let mut found = None;
     let mut files = 0;
     for (index, file) in listed.info.iter_file_details().enumerate() {
@@ -106,12 +73,17 @@ impl BitTorrentSource {
     range: Range<u64>,
     out: &mut dyn Write,
   ) -> Result<(), SourceError> {
-    let _one_at_a_time = self.reading.lock().await;
+    // One torrent is open at a time, so a read never removes a torrent
+    // another read is using.
+    let _one_at_a_time = self.client.reading.lock().await;
     let (torrent, index, len) = self.resolve(id).await?;
     if range.end > len {
       return Err(SourceError::Mismatch);
     }
     let session = self.session().await?;
+    if let Some(infohash) = infohash_of(&id.infohash) {
+      self.client.stop_seeding(infohash).await?;
+    }
     let added = session
       .add_torrent(
         AddTorrent::from_bytes(torrent),
@@ -126,7 +98,7 @@ impl BitTorrentSource {
               .to_string_lossy()
               .into_owned(),
           ),
-          ..self.add_options()
+          ..self.client.add_options()
         }),
       )
       .await
@@ -200,7 +172,7 @@ impl Source for BitTorrentSource {
   fn length(&self, identifier_text: &str) -> Result<u64, SourceError> {
     let id = identifier(identifier_text)?;
     self.client.runtime.block_on(async {
-      let _one_at_a_time = self.reading.lock().await;
+      let _one_at_a_time = self.client.reading.lock().await;
       let (_, _, len) = self.resolve(&id).await?;
       Ok(len)
     })

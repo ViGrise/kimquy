@@ -121,3 +121,45 @@ async fn a_seeded_file_is_read_from_the_swarm_as_shards() -> TestResult {
   assert_eq!(fs::read(&path)?, noise, "seeding never changes the file");
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_reads_the_rest_of_a_torrent_it_seeds_pieces_of() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let mut noise = vec![0; 3 * PIECE_LEN + 77];
+  blake3::Hasher::new().finalize_xof().fill(&mut noise);
+  let path = work.path().join("noise.bin");
+  fs::write(&path, &noise)?;
+  let torrent = torrent_of_file(&path, "noise.bin")?;
+  let client = |name: &str, peers| {
+    Arc::new(BitTorrentClient::new(
+      BitTorrentOptions {
+        folder: work.path().join(name),
+        dht: false,
+        peers,
+        listen: Some((Ipv4Addr::LOCALHOST, 0).into()),
+        upload_rate: 0,
+        download_rate: 0,
+      },
+      tokio::runtime::Handle::current(),
+    ))
+  };
+  let whole = client("whole", vec![]);
+  whole.seed(&torrent, &path).await?;
+  let peer = whole.listen_addr().ok_or("the seeder does not listen")?;
+
+  let holder = client("holder", vec![peer]);
+  let first = noise[..PIECE_LEN].to_vec();
+  holder
+    .seed_pieces(&torrent, [0].into(), Arc::new(move |_| Ok(first.clone())))
+    .await?;
+  let source = BitTorrentSource::new(holder);
+  let btih = torrent.btih();
+  let length = noise.len() as u64;
+  let read = tokio::task::spawn_blocking(move || {
+    let mut out = Vec::new();
+    source.read(&btih, 0..length, &mut out).map(|()| out)
+  })
+  .await??;
+  assert!(read == noise, "the read differs from the file");
+  Ok(())
+}

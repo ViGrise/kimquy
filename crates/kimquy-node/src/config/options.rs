@@ -345,6 +345,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::None,
   },
+  // BitTorrent peers asked first for every torrent, as IP addresses with ports.
+  OptionSpec {
+    name: "bittorrent.peers",
+    kind: Kind::List,
+    catalog: false,
+    file: false,
+    default: || Value::List(vec![]),
+  },
   // Bytes per second the BitTorrent client uploads and downloads; 0 for no limit.
   OptionSpec {
     name: "bittorrent.upload_rate",

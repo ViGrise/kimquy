@@ -120,6 +120,8 @@ pub struct Node {
   sources: Vec<Arc<dyn Source>>,
   /// The BitTorrent client, which reads `btih` sources and seeds.
   bittorrent: Arc<BitTorrentClient>,
+  /// Torrents of files the node holds shards of, fetched from their swarms.
+  torrents: seed::SwarmTorrents,
   /// The pluggable transport relay connections go through, while it runs.
   _wire: Option<Wire>,
   /// Country and network data for IP addresses.
@@ -196,6 +198,7 @@ impl Node {
       audited: Mutex::new(HashMap::new()),
       sources: start_sources(folder, &config, &network, &bittorrent).await?,
       bittorrent,
+      torrents: seed::SwarmTorrents::new(folder),
       ip_data: config.ip_data()?,
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),

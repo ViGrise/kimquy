@@ -330,7 +330,15 @@ impl NodeConfig {
     Ok(BitTorrentOptions {
       folder: folder.to_path_buf(),
       dht: true,
-      peers: Vec::new(),
+      peers: self
+        .list("bittorrent.peers")?
+        .iter()
+        .map(|peer| {
+          peer
+            .parse()
+            .map_err(|e| config_error(format!("bittorrent.peers: {peer}: {e}")))
+        })
+        .collect::<Result<_, _>>()?,
       listen: seeding.then_some(bind),
       upload_rate: self.number("bittorrent.upload_rate", Scope::Global)?,
       download_rate: self.number("bittorrent.download_rate", Scope::Global)?,
@@ -419,7 +427,6 @@ impl NodeConfig {
     Ok(())
   }
 
-  /// Refuses a source that shows the node's address when the node runs relay-only.
   /// Refuses a `sources.order` that names a source the node does not have.
   fn check_source_order(&self) -> Result<(), NodeError> {
     let plugins = self.plugins()?;
@@ -439,6 +446,8 @@ impl NodeConfig {
     Ok(())
   }
 
+  /// Refuses a source that shows the node's address when the node runs
+  /// relay-only.
   fn check_sources(&self) -> Result<(), NodeError> {
     if !self.relay_only()? {
       return Ok(());

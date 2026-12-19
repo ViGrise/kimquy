@@ -83,8 +83,9 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `bittorrent.seed` (seed the torrents of the whole files the node keeps for a catalog; refused with `relay-only`) | global, catalog, file | off |
+| `bittorrent.seed` (seed the torrents of the whole files and the data shards the node keeps for a catalog; refused with `relay-only`) | global, catalog, file | off |
 | `bittorrent.bind` (local address and port the BitTorrent client accepts peers on while it seeds) | global | any |
+| `bittorrent.peers` (IP addresses with ports of BitTorrent peers asked first for every torrent) | global | none |
 | `bittorrent.upload_rate`, `bittorrent.download_rate` (bytes per second) | global | no limit |
 | `bittorrent.dht` (`full`, `read-only`) *(not built yet)* | global | `read-only` if available, else `full` |
 

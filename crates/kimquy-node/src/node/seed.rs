@@ -1,23 +1,60 @@
-//! Seeding: the node seeds the torrent of each whole file it keeps for a
-//! catalog with `bittorrent.seed`, when the file's record lists that
-//! torrent, and stops seeding a file it no longer keeps or may not share.
+//! Seeding: for a catalog with `bittorrent.seed`, the node seeds the
+//! torrents its records list, from the whole files it keeps and from the
+//! data shards it holds of other files, and stops when it no longer keeps
+//! or may not share them.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use kimquy_bittorrent::Torrent;
+use kimquy_bittorrent::{BitTorrentClient, PIECE_LEN, PieceReader, Share, Torrent};
 use kimquy_catalog::{CatalogKind, Record};
+use kimquy_content::{Codec, ContentId};
+use kimquy_erasure::{LayoutRecord, ShardId};
+use kimquy_sources::SourceError;
+use tokio::task::JoinSet;
 
-use super::Node;
-use crate::publish::torrent_file;
+use super::{Node, lock};
+use crate::publish::{TORRENTS_FOLDER, torrent_file};
 use crate::{NodeError, Scope};
 
+/// How long fetching one torrent from its swarm may take.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many torrents are fetched at a time.
+const FETCHES: usize = 8;
+
+/// The file the node seeds a torrent from.
+enum Kept {
+  Whole(PathBuf),
+  Pieces(BTreeSet<u32>, ContentId, usize),
+}
+
+impl Kept {
+  fn share(&self) -> Share {
+    match self {
+      Self::Whole(_) => Share::Whole,
+      Self::Pieces(held, ..) => Share::Pieces(held.clone()),
+    }
+  }
+}
+
+/// The data shards of a file the node holds, as pieces of its torrent.
+struct DataShards {
+  layout: Arc<LayoutRecord>,
+  pieces: BTreeSet<u32>,
+}
+
 impl Node {
-  /// Brings the seeded torrents in line with the whole files and options.
-  /// Returns how many torrents the node seeds; a torrent that fails to
-  /// start is left for the next round.
+  /// Brings the seeded torrents in line with what the node keeps and its
+  /// options. Returns how many torrents the node seeds; a torrent that
+  /// fails to start is left for the next round.
   pub(super) async fn seed(&self) -> Result<usize, NodeError> {
-    let mut wanted: HashMap<[u8; 20], (Torrent, PathBuf)> = HashMap::new();
+    let mut wanted: HashMap<[u8; 20], (Torrent, Kept)> = HashMap::new();
+    // Torrents whose pieces the node holds, by infohash, with file lengths.
+    let mut pieced: HashMap<String, u64> = HashMap::new();
     for catalog in self.held()? {
       let Some(head) = self.catalogs.head(&catalog)? else {
         continue;
@@ -37,41 +74,112 @@ impl Node {
         {
           continue;
         }
-        let listed: Vec<&str> = record
+        let listed: Vec<String> = record
           .sources
           .iter()
           .filter(|s| s.scheme == "btih")
-          .map(|s| s.id.as_str())
+          .map(|s| s.id.to_ascii_lowercase())
           .collect();
+        if listed.is_empty() {
+          continue;
+        }
         let path = self
           .store
           .whole_file_path(content)
           .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-        let (Some(path), false) = (path, listed.is_empty()) else {
+        if let Some(path) = path {
+          let folder = self.folder.clone();
+          let file = path.clone();
+          let torrent = tokio::task::spawn_blocking(move || torrent_file(&folder, content, &file))
+            .await
+            .map_err(|e| NodeError::Unavailable(e.to_string()))??;
+          if listed.contains(&torrent.btih()) {
+            wanted.insert(torrent.infohash, (torrent, Kept::Whole(path)));
+          }
+          continue;
+        }
+        let Some(DataShards { layout, pieces }) = self.held_pieces(content)? else {
           continue;
         };
-        let folder = self.folder.clone();
-        let file = path.clone();
-        let torrent = tokio::task::spawn_blocking(move || torrent_file(&folder, content, &file))
-          .await
-          .map_err(|e| NodeError::Unavailable(e.to_string()))??;
-        if listed.contains(&torrent.btih().as_str()) {
-          wanted.insert(torrent.infohash, (torrent, path));
+        for btih in listed {
+          // A path names one file of a torrent of several, whose pieces
+          // need not start where the file's shards do.
+          if btih.contains('/') {
+            continue;
+          }
+          if let Some(torrent) = self.torrents.kept(&btih) {
+            let data = layout.params().data();
+            wanted
+              .entry(torrent.infohash)
+              .or_insert((torrent, Kept::Pieces(pieces.clone(), content, data)));
+          }
+          pieced.insert(btih, layout.original_len());
         }
       }
     }
-    for infohash in self.bittorrent.seeding() {
-      if !wanted.contains_key(&infohash) {
+    self.torrents.fetch(&self.bittorrent, pieced);
+    for (infohash, share) in self.bittorrent.seeding() {
+      let same = wanted
+        .get(&infohash)
+        .is_some_and(|(_, kept)| kept.share() == share);
+      if !same {
         let _ = self.bittorrent.stop_seeding(infohash).await;
       }
     }
     let seeding = self.bittorrent.seeding();
-    for (infohash, (torrent, path)) in &wanted {
-      if !seeding.contains(infohash) {
-        let _ = self.bittorrent.seed(torrent, path).await;
+    for (infohash, (torrent, kept)) in wanted {
+      if seeding.contains_key(&infohash) {
+        continue;
       }
+      let _ = match kept {
+        Kept::Whole(path) => self.bittorrent.seed(&torrent, &path).await,
+        Kept::Pieces(held, content, data) => {
+          let read = self.piece_reader(content, data);
+          self.bittorrent.seed_pieces(&torrent, held, read).await
+        }
+      };
     }
     Ok(self.bittorrent.seeding().len())
+  }
+
+  /// The pieces of the torrent of `content` that are data shards the node
+  /// holds, with the file's layout; `None` when it holds none. A file
+  /// stored as it is has one piece in each data shard of its full groups.
+  fn held_pieces(&self, content: ContentId) -> Result<Option<DataShards>, NodeError> {
+    let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+    let Some(layout) = self.store.layout(content).map_err(store_error)? else {
+      return Ok(None);
+    };
+    if !matches!(layout.codec(), Codec::None) {
+      return Ok(None);
+    }
+    let data = layout.params().data();
+    let full = layout.stored_len() / (data * PIECE_LEN) as u64;
+    let pieces: BTreeSet<u32> = self
+      .store
+      .shards_of(content)
+      .map_err(store_error)?
+      .into_iter()
+      .filter(|id| usize::from(id.index) < data && u64::from(id.group) < full)
+      .filter_map(|id| u32::try_from(id.group as usize * data + usize::from(id.index)).ok())
+      .collect();
+    Ok((!pieces.is_empty()).then_some(DataShards { layout, pieces }))
+  }
+
+  fn piece_reader(&self, content: ContentId, data: usize) -> PieceReader {
+    let store = Arc::clone(&self.store);
+    Arc::new(move |piece| {
+      let piece = piece as usize;
+      let id = ShardId {
+        content_id: content,
+        group: (piece / data) as u32,
+        index: (piece % data) as u16,
+      };
+      store
+        .get_shard(id)
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+    })
   }
 
   /// The address the node's BitTorrent client accepts peers on, once it
@@ -79,4 +187,89 @@ impl Node {
   pub fn bittorrent_addr(&self) -> Option<std::net::SocketAddr> {
     self.bittorrent.listen_addr()
   }
+}
+
+/// Torrents of files the node holds shards of. Only someone with the whole
+/// file can compute its torrent, so the node fetches it from the swarm, in
+/// the background, and keeps it by infohash.
+pub(super) struct SwarmTorrents {
+  folder: PathBuf,
+  /// Torrents whose pieces are not the file's data shards.
+  unfit: Arc<Mutex<HashSet<String>>>,
+  /// The fetches that run; dropping them stops them.
+  fetching: Mutex<JoinSet<()>>,
+}
+
+impl SwarmTorrents {
+  pub(super) fn new(store_folder: &Path) -> Self {
+    Self {
+      folder: store_folder.join(TORRENTS_FOLDER).join("swarm"),
+      unfit: Arc::default(),
+      fetching: Mutex::default(),
+    }
+  }
+
+  fn kept(&self, btih: &str) -> Option<Torrent> {
+    let bytes = std::fs::read(self.folder.join(btih)).ok()?;
+    Torrent::from_bytes(bytes).filter(|t| t.btih() == btih)
+  }
+
+  /// Fetches the torrents in `wanted` (file lengths by infohash) that the
+  /// node lacks, unless earlier fetches still run, and drops the kept ones
+  /// that are not in it.
+  fn fetch(&self, client: &Arc<BitTorrentClient>, wanted: HashMap<String, u64>) {
+    let mut fetching = lock(&self.fetching);
+    while fetching.try_join_next().is_some() {}
+    if !fetching.is_empty() {
+      return;
+    }
+    for entry in std::fs::read_dir(&self.folder)
+      .into_iter()
+      .flatten()
+      .flatten()
+    {
+      if !wanted.contains_key(&*entry.file_name().to_string_lossy()) {
+        let _ = std::fs::remove_file(entry.path());
+      }
+    }
+    let missing: VecDeque<(String, u64)> = {
+      let unfit = lock(&self.unfit);
+      wanted
+        .into_iter()
+        .filter(|(btih, _)| !unfit.contains(btih) && self.kept(btih).is_none())
+        .collect()
+    };
+    let workers = missing.len().min(FETCHES);
+    let missing = Arc::new(Mutex::new(missing));
+    for _ in 0..workers {
+      let missing = Arc::clone(&missing);
+      let unfit = Arc::clone(&self.unfit);
+      let client = Arc::clone(client);
+      let folder = self.folder.clone();
+      fetching.spawn(async move {
+        loop {
+          let Some((btih, length)) = lock(&missing).pop_front() else {
+            return;
+          };
+          match client.fetch_torrent(&btih, length, FETCH_TIMEOUT).await {
+            Ok(torrent) => {
+              let _ = keep(&folder, &btih, &torrent);
+            }
+            Err(SourceError::Mismatch) => {
+              lock(&unfit).insert(btih);
+            }
+            // The next round asks the swarm again.
+            Err(_) => {}
+          }
+        }
+      });
+    }
+  }
+}
+
+fn keep(folder: &Path, btih: &str, torrent: &Torrent) -> io::Result<()> {
+  std::fs::create_dir_all(folder)?;
+  let partial = folder.join(format!("{btih}.partial"));
+  std::fs::write(&partial, &torrent.bytes)?;
+  std::fs::rename(partial, folder.join(btih))
 }

@@ -1,7 +1,7 @@
 //! The node's BitTorrent client: one session, with one peer ID and one DHT
-//! node, that reads `btih` sources and seeds the node's whole files.
+//! node, that reads `btih` sources and seeds what the node keeps.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -12,6 +12,8 @@ use librqbit::limits::LimitsConfig;
 use librqbit::{ListenerOptions, Session, SessionOptions};
 use tokio::runtime::Handle;
 use tokio::sync::OnceCell;
+
+use crate::seed::Share;
 
 /// How the BitTorrent client reaches peers.
 #[derive(Debug, Clone)]
@@ -37,8 +39,12 @@ pub struct BitTorrentClient {
   pub(crate) options: BitTorrentOptions,
   pub(crate) runtime: Handle,
   session: OnceCell<Arc<Session>>,
-  /// Infohashes the client seeds, apart from torrents it reads from.
-  seeded: Mutex<HashSet<[u8; 20]>>,
+  /// What the client seeds of each infohash, apart from torrents it reads
+  /// from.
+  seeded: Mutex<HashMap<[u8; 20], Share>>,
+  /// Held while a source read has a torrent open. A session holds an
+  /// infohash once, so reading one takes it over from seeding.
+  pub(crate) reading: tokio::sync::Mutex<()>,
 }
 
 pub(crate) fn unavailable(e: impl std::fmt::Display) -> SourceError {
@@ -57,10 +63,11 @@ impl BitTorrentClient {
       runtime,
       session: OnceCell::new(),
       seeded: Mutex::default(),
+      reading: tokio::sync::Mutex::default(),
     }
   }
 
-  pub(crate) fn seeded(&self) -> MutexGuard<'_, HashSet<[u8; 20]>> {
+  pub(crate) fn seeded(&self) -> MutexGuard<'_, HashMap<[u8; 20], Share>> {
     self.seeded.lock().unwrap_or_else(|p| p.into_inner())
   }
 

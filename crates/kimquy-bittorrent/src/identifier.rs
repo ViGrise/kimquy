@@ -22,3 +22,15 @@ pub(crate) fn identifier(text: &str) -> Result<Identifier, SourceError> {
     path,
   })
 }
+
+/// The bytes of an infohash written in hexadecimal.
+pub(crate) fn infohash_of(hex: &str) -> Option<[u8; 20]> {
+  let mut infohash = [0; 20];
+  if hex.len() != 40 {
+    return None;
+  }
+  for (byte, digits) in infohash.iter_mut().zip(hex.as_bytes().chunks(2)) {
+    *byte = u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
+  }
+  Some(infohash)
+}
