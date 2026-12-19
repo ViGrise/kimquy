@@ -1,5 +1,5 @@
 [Unit]
-Description=Kimquy preservation network node
+Description=Kimquy data preservation network node
 Documentation=https://github.com/ViGrise/kimquy/blob/main/docs/production.md
 After=network-online.target
 Wants=network-online.target

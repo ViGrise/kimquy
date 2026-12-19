@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use kimquy_catalog::CatalogId;
 
-/// Kimquy: a decentralized network that preserves openly licensed and
-/// public-domain content.
+/// Kimquy, a data preservation network: keeps openly licensed and
+/// public-domain content on many independent nodes.
 #[derive(Parser)]
 #[command(name = "kimquy", version)]
 pub struct Cli {

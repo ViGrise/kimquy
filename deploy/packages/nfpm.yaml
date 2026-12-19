@@ -12,7 +12,7 @@ vendor: ViGrise
 homepage: https://github.com/ViGrise/kimquy
 license: Apache-2.0
 description: |-
-  Node of a decentralized preservation network.
+  Node of the Kimquy data preservation network.
   Kimquy keeps openly licensed and public-domain content on independent nodes
   that choose which signed catalogs they replicate.
 depends:
