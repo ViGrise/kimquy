@@ -288,9 +288,10 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
     .stdout(Stdio::null())
     .spawn()?;
   let control = store.join("control");
+  // The node has the store open before it answers commands, which wait for it.
   let mut waited = 0;
-  while !control.exists() && waited < 600 {
-    std::thread::sleep(Duration::from_millis(50));
+  while !store.join("index.redb").exists() && waited < 600 {
+    std::thread::sleep(Duration::from_millis(5));
     waited += 1;
   }
 

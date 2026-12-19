@@ -14,6 +14,9 @@ pub enum StoreError {
   /// The index database failed.
   #[error("index error: {0}")]
   Index(String),
+  /// Another process, such as a running node, has the store open.
+  #[error("another process has the store open")]
+  InUse,
   /// A stored shard or whole file no longer matches its hash.
   #[error("shard {0:?} is corrupt or its whole file changed")]
   Corrupt(ShardId),
@@ -41,6 +44,15 @@ pub enum StoreError {
   Erasure(#[from] ErasureError),
 }
 
+impl From<redb::DatabaseError> for StoreError {
+  fn from(e: redb::DatabaseError) -> Self {
+    match e {
+      redb::DatabaseError::DatabaseAlreadyOpen => Self::InUse,
+      other => Self::Index(other.to_string()),
+    }
+  }
+}
+
 macro_rules! index_error {
   ($($t:ty),*) => {$(
     impl From<$t> for StoreError {
@@ -51,7 +63,6 @@ macro_rules! index_error {
   )*};
 }
 index_error!(
-  redb::DatabaseError,
   redb::TransactionError,
   redb::TableError,
   redb::StorageError,

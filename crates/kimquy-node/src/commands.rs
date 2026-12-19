@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use kimquy_store::Store;
+use kimquy_store::{Store, StoreError};
 
 use crate::{
   Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request,
@@ -44,11 +44,12 @@ impl Commands {
   /// Only one process may hold a store, so this fails while a node runs on it.
   pub fn open(folder: &Path, config: NodeConfig) -> Result<Self, NodeError> {
     let catalogs = Catalogs::open(folder)?;
-    let store = Arc::new(Store::open(folder).map_err(|e| {
-      NodeError::Unavailable(format!(
+    let store = Arc::new(Store::open(folder).map_err(|e| match e {
+      StoreError::InUse => NodeError::StoreInUse,
+      e => NodeError::Unavailable(format!(
         "cannot open the store in {} ({e})",
         folder.display()
-      ))
+      )),
     })?);
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
     let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone(), blocklist);

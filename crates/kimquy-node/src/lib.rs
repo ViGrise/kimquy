@@ -71,6 +71,10 @@ pub enum NodeError {
   /// The running node refused a control request.
   #[error("{0}")]
   Refused(String),
+  /// Another process has the store open, such as a node that is starting
+  /// and does not answer commands yet.
+  #[error("another process has the store open; a node that starts or stops takes a few seconds")]
+  StoreInUse,
   /// No peer could provide what a sync needs.
   #[error("{0}")]
   Unavailable(String),

@@ -16,11 +16,15 @@ mod search;
 mod store;
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use kimquy_node::{Commands, ControlClient, NodeConfig, Reply, Request};
+use kimquy_node::{Commands, ControlClient, NodeConfig, NodeError, Reply, Request};
 
 pub use args::Cli;
 use args::Command;
+
+/// How long a command waits for a node that is starting or stopping.
+const NODE_WAIT: Duration = Duration::from_secs(20);
 
 /// Runs the command the arguments name.
 pub fn run(cli: Cli) -> Result<(), String> {
@@ -75,13 +79,21 @@ fn load_config(path: &Path) -> Result<NodeConfig, String> {
 }
 
 /// Applies a change through the node running on the store folder, or
-/// directly to the store when no node runs there.
+/// directly to the store when no node runs there. A node that is starting
+/// or stopping is waited for.
 fn change(folder: &Path, config: &Path, request: Request) -> Result<Reply, String> {
-  match ControlClient::connect(folder).map_err(error)? {
-    Some(node) => node.send(&request).map_err(error),
-    None => Commands::open(folder, load_config(config)?)
-      .and_then(|commands| commands.apply(request))
-      .map_err(error),
+  let latest = Instant::now() + NODE_WAIT;
+  loop {
+    if let Some(node) = ControlClient::connect(folder).map_err(error)? {
+      return node.send(&request).map_err(error);
+    }
+    match Commands::open(folder, load_config(config)?) {
+      Ok(commands) => return commands.apply(request).map_err(error),
+      Err(NodeError::StoreInUse) if Instant::now() < latest => {
+        std::thread::sleep(Duration::from_millis(100));
+      }
+      Err(e) => return Err(error(e)),
+    }
   }
 }
 
