@@ -138,10 +138,10 @@ pub struct Node {
   /// Torrents of files the node holds shards of, fetched from their swarms.
   torrents: seed::SwarmTorrents,
   /// The pluggable transport relay connections go through, while it runs.
-  _wire: Option<Wire>,
+  wire: Option<Wire>,
   /// What keeps a relay-only node without a transport from connecting to
   /// relays its operator did not name.
-  _relay_proxy: Option<ConnectProxy>,
+  relay_proxy: Option<ConnectProxy>,
   /// Country and network data for IP addresses.
   ip_data: IpData,
   /// ContentIDs the node refuses to store or serve.
@@ -250,8 +250,8 @@ impl Node {
       checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
-      _wire: wire,
-      _relay_proxy: relay_proxy,
+      wire,
+      relay_proxy,
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),

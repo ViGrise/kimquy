@@ -114,7 +114,13 @@ impl Node {
   async fn audit_holder(&self, key: [u8; 32], records: &[&Record]) -> Target {
     let mut peers = Peers::new(self);
     if peers.get(key).await.is_none() {
-      return Target::Unreachable;
+      // A holder this node may not call has failed nothing. It stays in
+      // placement, so this node places shards as the others do.
+      return if self.may_call(&key).await {
+        Target::Unreachable
+      } else {
+        Target::Nothing
+      };
     }
     for _ in 0..AUDIT_PICKS.min(records.len() * 2) {
       let record = records[pick(records.len())];

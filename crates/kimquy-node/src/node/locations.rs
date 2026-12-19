@@ -29,6 +29,21 @@ impl Node {
     }
   }
 
+  /// Whether this node's relay rules let it call `key`: a relay-only node
+  /// calls peers through the relays its operator named alone.
+  pub(super) async fn may_call(&self, key: &[u8; 32]) -> bool {
+    if self.relay_proxy.is_none() && self.wire.is_none() {
+      return true;
+    }
+    let Some(addr) = self.network.dht().resolve(key).await else {
+      return true;
+    };
+    let named = self.config.relay_endpoints();
+    addr.relay_urls().any(|url| {
+      kimquy_wire::bridge::relay_endpoint(url.as_str()).is_ok_and(|r| named.contains(&r))
+    })
+  }
+
   /// Records where the holder `key` is, from the route `peer` takes. A
   /// relay route counts only for a holder whose address record lists no
   /// direct address, because a holder with one may be reached through its
@@ -67,7 +82,7 @@ impl Node {
   /// through a pluggable transport looks up no relay, since resolving its
   /// name outside the transport would show the network a Kimquy relay name.
   async fn relay_location(&self, url: &str) -> Location {
-    if self._wire.is_some() {
+    if self.wire.is_some() {
       return Location::default();
     }
     if let Some((location, at)) = lock(&self.relays).get(url)

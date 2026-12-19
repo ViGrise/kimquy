@@ -130,6 +130,21 @@ async fn without_a_transport_the_proxy_reaches_the_named_relays_alone() -> TestR
   assert_eq!(&back, b"ping");
   let (_, refused) = request(proxy.addr(), &other.to_string()).await?;
   assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+
+  // Iroh measures a relay without TLS with plain requests, which the stand-in
+  // relay sends back as they reached it.
+  let plain = async |target: SocketAddr| -> Result<String, Box<dyn Error>> {
+    let mut stream = TcpStream::connect(proxy.addr()).await?;
+    let ask = format!("GET http://{target}/ping HTTP/1.1\r\nHost: {target}\r\n\r\n");
+    stream.write_all(ask.as_bytes()).await?;
+    let mut answer = vec![0; 4096];
+    let read = stream.read(&mut answer).await?;
+    Ok(String::from_utf8_lossy(&answer[..read]).into_owned())
+  };
+  let reached = plain(relay).await?;
+  assert!(reached.starts_with("GET /ping HTTP/1.1\r\n"), "{reached}");
+  let refused = plain(other).await?;
+  assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
   Ok(())
 }
 

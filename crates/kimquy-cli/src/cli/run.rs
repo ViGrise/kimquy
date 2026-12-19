@@ -22,8 +22,11 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
   runtime.block_on(async {
     let node = Node::start(store, config).await.map_err(error)?;
     println!("node {}", hex(&node.network().public_key()));
-    if let Ok(invite) = node.network().invite() {
-      println!("invite {invite}");
+    match node.network().invite() {
+      Ok(invite) => println!("invite {invite}"),
+      Err(_) => eprintln!(
+        "peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
+      ),
     }
     node
       .run_until(Duration::from_secs(interval.max(1)), stop_requested(), |report| {

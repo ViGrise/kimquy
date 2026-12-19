@@ -83,8 +83,18 @@ impl ConnectProxy {
   }
 }
 
-/// Reads the CONNECT target, `host:port`.
-async fn read_target(stream: &mut TcpStream) -> Result<(String, u16), WireError> {
+/// What a client asks the proxy for.
+struct Ask {
+  host: String,
+  port: u16,
+  /// For a plain HTTP request, the header to send the relay; a CONNECT
+  /// opens a tunnel and has none.
+  forward: Option<String>,
+}
+
+/// Reads one request: a CONNECT to `host:port`, or a plain request for an
+/// `http://` URL, which is how clients reach relays without TLS.
+async fn read_ask(stream: &mut TcpStream) -> Result<Ask, WireError> {
   let mut header = Vec::new();
   let mut byte = [0; 1];
   while !header.ends_with(b"\r\n\r\n") {
@@ -95,19 +105,40 @@ async fn read_target(stream: &mut TcpStream) -> Result<(String, u16), WireError>
     header.push(byte[0]);
   }
   let text = String::from_utf8_lossy(&header);
-  let mut words = text.split_whitespace();
-  let (Some("CONNECT"), Some(target)) = (words.next(), words.next()) else {
-    return Err(WireError::Transport(
-      "only CONNECT requests are served".into(),
-    ));
+  let malformed = || WireError::Transport("malformed proxy request".into());
+  let (first, rest) = text.split_once("\r\n").ok_or_else(malformed)?;
+  let mut words = first.split_whitespace();
+  let (Some(method), Some(target)) = (words.next(), words.next()) else {
+    return Err(malformed());
   };
-  let (host, port) = target
-    .rsplit_once(':')
-    .ok_or_else(|| WireError::Transport("the target has no port".into()))?;
-  let port = port
-    .parse()
-    .map_err(|_| WireError::Transport("invalid target port".into()))?;
-  Ok((host.trim_matches(['[', ']']).to_string(), port))
+  if method == "CONNECT" {
+    let (host, port) = target.rsplit_once(':').ok_or_else(malformed)?;
+    return Ok(Ask {
+      host: host.trim_matches(['[', ']']).to_string(),
+      port: port.parse().map_err(|_| malformed())?,
+      forward: None,
+    });
+  }
+  let (host, port) = relay_endpoint(target).map_err(WireError::Transport)?;
+  let after_scheme = target.split_once("://").ok_or_else(malformed)?.1;
+  let path = after_scheme.find('/').map_or("/", |at| &after_scheme[at..]);
+  // One request per connection, so each is checked against the relays.
+  let headers: String = rest
+    .lines()
+    .filter(|line| !line.is_empty())
+    .filter(|line| {
+      let name = line.split(':').next().unwrap_or_default();
+      !name.eq_ignore_ascii_case("connection") && !name.eq_ignore_ascii_case("proxy-connection")
+    })
+    .map(|line| format!("{line}\r\n"))
+    .collect();
+  Ok(Ask {
+    host,
+    port,
+    forward: Some(format!(
+      "{method} {path} HTTP/1.1\r\n{headers}Connection: close\r\n\r\n"
+    )),
+  })
 }
 
 /// Connects to the relay at `host:port`; `None` when the operator did not
@@ -128,10 +159,10 @@ async fn reach(relays: &Relays, host: &str, port: u16) -> Option<Result<TcpStrea
 }
 
 async fn tunnel(mut client: TcpStream, relays: &Relays) -> Result<(), WireError> {
-  let (host, port) = tokio::time::timeout(HEADER_TIMEOUT, read_target(&mut client))
+  let ask = tokio::time::timeout(HEADER_TIMEOUT, read_ask(&mut client))
     .await
     .map_err(|_| WireError::Transport("the request came too slowly".into()))??;
-  let Some(reached) = reach(relays, &host, port).await else {
+  let Some(reached) = reach(relays, &ask.host, ask.port).await else {
     client
       .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
       .await?;
@@ -146,9 +177,14 @@ async fn tunnel(mut client: TcpStream, relays: &Relays) -> Result<(), WireError>
       return Err(e);
     }
   };
-  client
-    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-    .await?;
+  match ask.forward {
+    Some(header) => upstream.write_all(header.as_bytes()).await?,
+    None => {
+      client
+        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        .await?;
+    }
+  }
   tokio::io::copy_bidirectional(&mut client, &mut upstream).await?;
   Ok(())
 }

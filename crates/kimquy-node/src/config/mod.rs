@@ -383,6 +383,15 @@ impl NodeConfig {
     &self.folders
   }
 
+  /// The host and port of each relay in `network.relays`.
+  pub(crate) fn relay_endpoints(&self) -> Vec<(String, u16)> {
+    let relays = self.list("network.relays").unwrap_or_default();
+    relays
+      .iter()
+      .filter_map(|url| kimquy_wire::bridge::relay_endpoint(url).ok())
+      .collect()
+  }
+
   /// `reputation.share`: whether peers may read this node's signed ratings.
   pub fn shares_ratings(&self) -> Result<bool, NodeError> {
     self.flag("reputation.share", Scope::Global)

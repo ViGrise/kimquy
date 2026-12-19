@@ -286,6 +286,16 @@ def run():
     else:
         print((status(publisher, catalog) or {}).get("text", ""))
 
+    for n in HIDDEN:
+        # The rogue relay's node is listed and cannot be called, so it is not proven.
+        seen = wait_for(
+            f"{node_name(n)} audits every node",
+            180,
+            lambda: (now := status(node_name(n), catalog)) and now["proven"] >= NODES and now,
+            5,
+        )
+        check(bool(seen) and seen["lost"] == 0, f"{node_name(n)}, behind relays, counts every node")
+
     start_node(READER, [first], catalog, quota="0")
     name = node_name(READER)
     wait_for(
