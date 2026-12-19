@@ -13,14 +13,14 @@ use std::sync::Mutex;
 use kimquy_bittorrent::{BitTorrentClient, BitTorrentSource};
 use kimquy_catalog::CatalogId;
 use kimquy_erasure::{LayoutId, LayoutRecord};
-use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_net::dht::NodeId;
+use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
 use kimquy_sources::{HttpSource, IrohBlobsSource, PluginSource, Source};
 use kimquy_store::Store;
-use kimquy_wire::Wire;
+use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
 mod index;
@@ -133,6 +133,9 @@ pub struct Node {
   torrents: seed::SwarmTorrents,
   /// The pluggable transport relay connections go through, while it runs.
   _wire: Option<Wire>,
+  /// What keeps a relay-only node without a transport from connecting to
+  /// relays its operator did not name.
+  _relay_proxy: Option<ConnectProxy>,
   /// Country and network data for IP addresses.
   ip_data: IpData,
   /// ContentIDs the node refuses to store or serve.
@@ -174,6 +177,15 @@ impl Node {
         Some(wire)
       }
       None => None,
+    };
+    let relay_proxy = if wire.is_none() && net_config.address == AddressMode::RelayOnly {
+      let proxy = ConnectProxy::direct(&net_config.relays)
+        .await
+        .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+      net_config.proxy = Some(proxy.url());
+      Some(proxy)
+    } else {
+      None
     };
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
@@ -229,6 +241,7 @@ impl Node {
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
       _wire: wire,
+      _relay_proxy: relay_proxy,
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),

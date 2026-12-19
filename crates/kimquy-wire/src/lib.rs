@@ -73,6 +73,6 @@ impl Wire {
 
   /// The proxy URL for Iroh's relay client, such as `http://127.0.0.1:41234`.
   pub fn proxy_url(&self) -> String {
-    format!("http://{}", self.proxy.addr())
+    self.proxy.url()
   }
 }

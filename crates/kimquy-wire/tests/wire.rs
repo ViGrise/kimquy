@@ -118,6 +118,21 @@ async fn the_proxy_tunnels_only_to_relays_behind_a_bridge() -> TestResult {
   Ok(())
 }
 
+#[tokio::test]
+async fn without_a_transport_the_proxy_reaches_the_named_relays_alone() -> TestResult {
+  let (relay, other) = (echo().await?, echo().await?);
+  let proxy = ConnectProxy::direct(&[format!("http://{relay}")]).await?;
+  let (mut tunnel, head) = request(proxy.addr(), &relay.to_string()).await?;
+  assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+  tunnel.write_all(b"ping").await?;
+  let mut back = [0; 4];
+  tunnel.read_exact(&mut back).await?;
+  assert_eq!(&back, b"ping");
+  let (_, refused) = request(proxy.addr(), &other.to_string()).await?;
+  assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+  Ok(())
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_managed_transport_reports_its_socks_address() -> TestResult {

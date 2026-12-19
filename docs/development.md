@@ -8,6 +8,10 @@ Run commands from the repository root.
 2. Run `scripts/test.sh` for the complete default checks: formatting, Rust tests and Clippy with warnings denied.
 3. Check dependency licenses, bans and sources with `cargo deny --locked --config .config/deny.toml check licenses sources bans`. `scripts/advisories.sh` checks that each RustSec advisory has a tracking issue.
 
+## Test network
+
+`scripts/testnet/run.py` runs a network on one machine with Docker: 20 nodes in five regions with delays between 5 and 120 ms, five of them relay-fronted, two relays, a machine that only reads, and a node that joins through a relay nobody else chose. Each is a container with its own address, on a network without a way out. The run publishes files and checks that every node holds its shards, that a reader gets every file byte for byte, that relay-fronted nodes send packets to their relays alone, that no file is lost when 30% of the nodes stop at once, the publisher among them, that the network heals, and that a tombstone removes a file everywhere. It takes about ten minutes after the first build of the image, and Docker needs 8 GB of memory. `--no-build` uses the image of the last run, `--keep` leaves the machines running, and `SEED` chooses which nodes stop.
+
 ## Code organization
 
 Each crate owns one layer of the [architecture](architecture.md#layers) and talks only to its neighbors. A module with child modules lives in its own directory with `mod.rs`; leaf child modules are files inside that directory, named for their responsibility. `lib.rs` and `mod.rs` hold the module doc, the module declarations and the re-exports that keep the public API stable. Unit tests sit next to the code: inline in a leaf file, or in `tests.rs` inside a module directory. Integration tests live in each crate's `tests/`. The `kimquy` binary has a thin `main.rs`, and `src/cli/` holds the arguments and one file per command. The source tree is in [architecture](architecture.md#source-organization). Formats that go on disk or on the wire have test vectors in `tests/vectors/`.
