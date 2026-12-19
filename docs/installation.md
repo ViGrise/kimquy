@@ -10,7 +10,7 @@ The desktop app runs a node of its own and shows it in a window, or shows the no
 | --- | --- |
 | macOS | `kimquy-desktop-darwin-arm64.dmg` (Apple silicon), `kimquy-desktop-darwin-amd64.dmg` (Intel) |
 | Windows | `kimquy-desktop-windows-amd64.exe`, `kimquy-desktop-windows-arm64.exe` |
-| Linux | `kimquy-desktop-linux-<arch>.deb`, `kimquy-desktop-linux-<arch>.rpm` |
+| Linux | `kimquy-desktop-linux-<arch>.deb`, `kimquy-desktop-linux-<arch>.rpm`, and `kimquy-desktop-linux-<arch>.AppImage`, which runs on most distributions without installing: make it executable with `chmod +x` and open it |
 
 The app is not signed with a certificate of Apple or Microsoft. On macOS, open it once, then allow it under System Settings, Privacy & Security; on Windows, choose "More info" and "Run anyway".
 

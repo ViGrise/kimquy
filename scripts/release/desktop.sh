@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the desktop app for the host and collects its installers as
-# kimquy-desktop-<platform>.<ext>: dmg on macOS, exe on Windows, deb and rpm on
-# Linux. Needs Node.js, and on Linux the libraries in docs/development.md.
+# kimquy-desktop-<platform>.<ext>: dmg on macOS, exe on Windows, deb, rpm and
+# AppImage on Linux. Needs Node.js, and on Linux the libraries in
+# docs/development.md.
 #
 # Usage: scripts/release/desktop.sh <platform> <version> <output-dir>
 set -euo pipefail
@@ -17,7 +18,7 @@ output="$(cd "$3" && pwd)"
 case "$platform" in
   darwin-*) bundles=(dmg) folders=(dmg) ;;
   windows-*) bundles=(nsis) folders=(nsis) ;;
-  linux-*) bundles=(deb rpm) folders=(deb rpm) ;;
+  linux-*) bundles=(deb rpm appimage) folders=(deb rpm appimage) ;;
   *)
     echo "unsupported platform: $platform" >&2
     exit 2
@@ -25,9 +26,15 @@ case "$platform" in
 esac
 
 cd "$root/app"
+# The AppImage tools run as AppImages themselves, which needs no FUSE when they
+# unpack first.
+export APPIMAGE_EXTRACT_AND_RUN=1
 npm ci
-bundle="$(cd src-tauri && cargo metadata --locked --no-deps --format-version 1 \
-  | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory.replaceAll("\\", "/")')/release/bundle"
+target="$(cd src-tauri && cargo metadata --locked --no-deps --format-version 1 \
+  | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory')"
+# Git Bash on Windows reads paths in its own form.
+command -v cygpath >/dev/null && target="$(cygpath -u "$target")"
+bundle="$target/release/bundle"
 rm -rf "$bundle"
 # The workspace version is the one release version, so the app takes it here.
 npx tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
@@ -35,6 +42,7 @@ npx tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
 for folder in "${folders[@]}"; do
   ext="$folder"
   [[ "$folder" == nsis ]] && ext=exe
+  [[ "$folder" == appimage ]] && ext=AppImage
   built=("$bundle/$folder/"*."$ext")
   [[ ${#built[@]} -eq 1 && -f "${built[0]}" ]] || { echo "no single $ext in $bundle/$folder" >&2; exit 1; }
   cp "${built[0]}" "$output/kimquy-desktop-$platform.$ext"

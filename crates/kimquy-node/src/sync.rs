@@ -62,8 +62,11 @@ pub async fn sync_catalog(
   catalogs: &Catalogs,
   catalog: CatalogId,
 ) -> Result<SyncReport, NodeError> {
+  // Heads from the network are merged here, and kept once every tree node
+  // they name is held, so a kept head always reads whole.
+  let mut head = catalogs.head(&catalog)?;
   if let Some(bytes) = network.dht().head(catalog.0).await? {
-    merge(catalogs, &bytes);
+    head = merge(catalog, head, &bytes);
   }
   let holders = network.dht().holders(catalog.0).await;
   let others = holders
@@ -81,16 +84,15 @@ pub async fn sync_catalog(
   }))
   .await;
   let mut peers = Vec::new();
-  for (peer, head) in answers.into_iter().flatten() {
-    if let Some(bytes) = head {
-      merge(catalogs, &bytes);
+  for (peer, received) in answers.into_iter().flatten() {
+    if let Some(bytes) = received {
+      head = merge(catalog, head, &bytes);
     }
     peers.push(peer);
   }
 
-  let head = catalogs
-    .head(&catalog)?
-    .ok_or_else(|| NodeError::Unavailable(format!("no peer knows catalog {catalog}")))?;
+  let head =
+    head.ok_or_else(|| NodeError::Unavailable(format!("no peer knows catalog {catalog}")))?;
   let (verified, branches) = head.verify()?;
   let mut nodes_fetched = 0;
   for root in &branches {
@@ -98,6 +100,7 @@ pub async fn sync_catalog(
       nodes_fetched += fetch_tree(catalogs, &peers, tree_root).await?;
     }
   }
+  catalogs.merge_head(&head)?;
   Ok(SyncReport {
     header_seq: verified.header.seq,
     branches,
@@ -106,10 +109,18 @@ pub async fn sync_catalog(
   })
 }
 
-/// Keeps a head received from a peer when it verifies; anything else is ignored.
-fn merge(catalogs: &Catalogs, bytes: &[u8]) {
-  if let Ok(head) = CatalogHead::decode(bytes) {
-    let _ = catalogs.merge_head(&head);
+/// `head` merged with a head of `catalog` received from a peer when that one
+/// verifies; anything else is ignored.
+fn merge(catalog: CatalogId, head: Option<CatalogHead>, bytes: &[u8]) -> Option<CatalogHead> {
+  let Some(received) = CatalogHead::decode(bytes)
+    .ok()
+    .filter(|h| h.catalog().ok() == Some(catalog) && h.verify().is_ok())
+  else {
+    return head;
+  };
+  match head {
+    Some(kept) => kept.merge(&received).ok().or(Some(kept)),
+    None => received.merge(&received).ok(),
   }
 }
 

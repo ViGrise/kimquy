@@ -2,18 +2,67 @@
 //! the DHT and the fetch protocol.
 
 use std::error::Error;
+use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod common;
 
 use common::{Publisher, record, view};
 use kimquy_catalog::{RemovalReason, Tombstone};
-use kimquy_net::{AddressMode, NetConfig, Network};
+use kimquy_erasure::ShardId;
+use kimquy_net::{AddressMode, NetConfig, Network, Provider};
 use kimquy_node::locate::Location;
 use kimquy_node::{Catalogs, NodeProvider, publish_catalog, sync_catalog};
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+fn net_config(n: u8) -> NetConfig {
+  NetConfig {
+    secret_key: [n + 1; 32],
+    address: AddressMode::Public,
+    relays: vec![],
+    bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+    pow_nonce: None,
+    dht_per_range: 20,
+    seeds: vec![],
+    proxy: None,
+    serve: Default::default(),
+  }
+}
+
+/// Serves what a node would, except for tree nodes while `withholds` is set.
+struct Withholding {
+  provider: NodeProvider,
+  withholds: AtomicBool,
+}
+
+impl Provider for Withholding {
+  fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
+    if self.withholds.load(Ordering::Relaxed) {
+      return Ok(None);
+    }
+    self.provider.object(hash)
+  }
+
+  fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
+    self.provider.shard(id)
+  }
+
+  fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
+    self.provider.head(catalog)
+  }
+
+  fn merge_head(
+    &self,
+    catalog: &[u8; 32],
+    existing: Option<&[u8]>,
+    incoming: &[u8],
+  ) -> io::Result<Option<Vec<u8>>> {
+    self.provider.merge_head(catalog, existing, incoming)
+  }
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult {
@@ -24,17 +73,7 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
   let mut catalogs = Vec::new();
   for (n, folder) in folders.iter().enumerate() {
     let node_catalogs = Catalogs::open(folder.path())?;
-    let config = NetConfig {
-      secret_key: [n as u8 + 1; 32],
-      address: AddressMode::Public,
-      relays: vec![],
-      bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-      pow_nonce: None,
-      dht_per_range: 20,
-      seeds: vec![],
-      proxy: None,
-      serve: Default::default(),
-    };
+    let config = net_config(n as u8);
     nodes.push(
       Network::bind(
         &config,
@@ -112,5 +151,86 @@ async fn a_subscriber_syncs_a_catalog_and_then_only_its_changes() -> TestResult 
   for node in nodes {
     node.shutdown().await?;
   }
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_head_whose_trees_cannot_be_fetched_is_not_kept() -> TestResult {
+  let folders = (0..2)
+    .map(|_| tempfile::tempdir())
+    .collect::<Result<Vec<_>, _>>()?;
+  let (publishing, subscribing) = (
+    Catalogs::open(folders[0].path())?,
+    Catalogs::open(folders[1].path())?,
+  );
+  let withholding = Arc::new(Withholding {
+    provider: NodeProvider::new(publishing.clone(), None),
+    withholds: AtomicBool::new(false),
+  });
+  let publisher = Network::bind(&net_config(0), withholding.clone()).await?;
+  let subscriber = Network::bind(
+    &net_config(1),
+    Arc::new(NodeProvider::new(subscribing.clone(), None)),
+  )
+  .await?;
+  subscriber
+    .dht()
+    .bootstrap(std::slice::from_ref(&publisher.addr()))
+    .await;
+  publisher.dht().bootstrap(&[]).await;
+
+  let mut catalog = Publisher::new()?;
+  for n in 0..50 {
+    catalog.branch.add(record(n, 100))?;
+  }
+  catalog.commit(&publishing, 1)?;
+  publish_catalog(
+    &publisher,
+    &publishing,
+    catalog.id,
+    1 << 30,
+    &Location::default(),
+  )
+  .await?;
+  sync_catalog(&subscriber, &subscribing, catalog.id).await?;
+  let first = view(&subscribing, &catalog.id)?;
+
+  // The next version's head arrives, but none of its new tree nodes do.
+  catalog.branch.add(record(50, 200))?;
+  catalog.commit(&publishing, 2)?;
+  publish_catalog(
+    &publisher,
+    &publishing,
+    catalog.id,
+    1 << 30,
+    &Location::default(),
+  )
+  .await?;
+  withholding.withholds.store(true, Ordering::Relaxed);
+  assert!(
+    sync_catalog(&subscriber, &subscribing, catalog.id)
+      .await
+      .is_err()
+  );
+  assert_eq!(
+    view(&subscribing, &catalog.id)?,
+    first,
+    "the catalog still reads whole"
+  );
+
+  withholding.withholds.store(false, Ordering::Relaxed);
+  assert_eq!(
+    sync_catalog(&subscriber, &subscribing, catalog.id)
+      .await?
+      .header_seq,
+    2
+  );
+  assert_eq!(
+    view(&subscribing, &catalog.id)?,
+    view(&publishing, &catalog.id)?
+  );
+
+  publisher.shutdown().await?;
+  subscriber.shutdown().await?;
   Ok(())
 }
