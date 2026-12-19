@@ -1,24 +1,23 @@
 //! The `catalog follow` command: subscribes the node to a catalog in the
 //! configuration file, with the space the operator gives it.
 
-use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 
 use kimquy_catalog::CatalogId;
-use kimquy_node::{NodeConfig, parse_size};
+use kimquy_node::{ConfigEdit, NodeConfig, parse_size};
+
+use super::error;
 
 /// The space suggested when the operator is asked.
 const SUGGESTED_QUOTA: &str = "5 GiB";
 
 pub fn follow(config_path: &Path, catalog: CatalogId, quota: Option<String>) -> Result<(), String> {
-  let text = match fs::read_to_string(config_path) {
-    Ok(text) => text,
-    Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-    Err(e) => return Err(format!("{}: {e}", config_path.display())),
-  };
-  let current = NodeConfig::parse(&text).map_err(|e| format!("{}: {e}", config_path.display()))?;
-  if current.subscriptions().contains(&catalog) {
+  if NodeConfig::load(config_path)
+    .map_err(error)?
+    .subscriptions()
+    .contains(&catalog)
+  {
     return Err(format!(
       "{} already follows {catalog}; change its [catalog.\"{catalog}\"] table instead",
       config_path.display()
@@ -28,24 +27,9 @@ pub fn follow(config_path: &Path, catalog: CatalogId, quota: Option<String>) -> 
     Some(quota) => quota,
     None => ask_quota()?,
   };
-  if parse_size(&quota).is_none() {
-    return Err(format!(
-      "{quota} is not a size, such as \"{SUGGESTED_QUOTA}\""
-    ));
-  }
-  let separator = if text.is_empty() || text.ends_with("\n\n") {
-    ""
-  } else if text.ends_with('\n') {
-    "\n"
-  } else {
-    "\n\n"
-  };
-  let updated = format!("{text}{separator}[catalog.\"{catalog}\"]\nstorage.quota = \"{quota}\"\n");
-  NodeConfig::parse(&updated).map_err(|e| e.to_string())?;
-  if let Some(dir) = config_path.parent() {
-    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-  }
-  fs::write(config_path, updated).map_err(|e| format!("{}: {e}", config_path.display()))?;
+  let space = parse_size(&quota)
+    .ok_or_else(|| format!("{quota} is not a size, such as \"{SUGGESTED_QUOTA}\""))?;
+  NodeConfig::edit(config_path, &[ConfigEdit::Follow(catalog, space)]).map_err(error)?;
   eprintln!("following {catalog} with {quota}; a running node reads it at its next start");
   Ok(())
 }

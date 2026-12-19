@@ -21,11 +21,13 @@ use toml::{Table, Value as Toml};
 use crate::NodeError;
 use crate::folder::{PublishFolder, read_folders};
 
+mod edit;
 mod options;
 mod parse;
 #[cfg(test)]
 mod tests;
 
+pub use edit::ConfigEdit;
 pub use options::{OPTIONS, OptionSpec};
 pub use parse::parse_size;
 

@@ -71,11 +71,7 @@ fn home_path(variable: &str, default: &str) -> PathBuf {
 }
 
 fn load_config(path: &Path) -> Result<NodeConfig, String> {
-  match std::fs::read_to_string(path) {
-    Ok(text) => NodeConfig::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(NodeConfig::default()),
-    Err(e) => Err(format!("{}: {e}", path.display())),
-  }
+  NodeConfig::load(path).map_err(error)
 }
 
 /// Applies a change through the node running on the store folder, or

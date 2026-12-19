@@ -26,6 +26,7 @@ use tokio::sync::Notify;
 mod index;
 mod locations;
 mod needs;
+mod overview;
 mod pace;
 mod ratings;
 mod read;
@@ -35,6 +36,7 @@ mod seed;
 mod status;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
+pub use overview::{Activity, CatalogOverview, Event, Overview};
 pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
@@ -122,6 +124,8 @@ pub struct Node {
   store: Arc<Store>,
   /// What the node shares of the files it read.
   reads: Option<reads::SharedReads>,
+  /// What happened since the node started.
+  activity: overview::ActivityLog,
   publisher: Publisher,
   /// The publish folders, scanned every upkeep round.
   folders: PublishFolders,
@@ -270,6 +274,7 @@ impl Node {
       catalogs,
       store,
       reads,
+      activity: overview::ActivityLog::default(),
     })
   }
 
@@ -412,6 +417,7 @@ impl Node {
       &self.folder.join(PEERS_FILE),
       &self.network.dht().snapshot(),
     )?;
+    self.activity.round(&report);
     Ok(report)
   }
 

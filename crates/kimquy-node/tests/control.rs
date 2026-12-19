@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use kimquy_catalog::License;
 use kimquy_node::{
-  CONTROL_FILE, Catalogs, ControlClient, FileInfo, Node, NodeConfig, Reply, Request,
+  CONTROL_FILE, Catalogs, ControlClient, Event, FileInfo, Node, NodeConfig, Reply, Request,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -82,6 +82,18 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   let Reply::Content(content) = reply else {
     return Err("no ContentID".into());
   };
+  let Reply::Overview(overview) = ControlClient::connect(folder.path())?
+    .ok_or("no node")?
+    .send(&Request::Overview)?
+  else {
+    return Err("no overview".into());
+  };
+  let shown = &overview.catalogs[0];
+  assert_eq!((shown.catalog, shown.name.as_str()), (catalog, "owned"));
+  assert_eq!((shown.entries, shown.files_held), (1, 1));
+  assert!(shown.published && !shown.followed && shown.used > 0);
+  assert_eq!(overview.activity[0].event, Event::Published(1));
+
   let copy = offline.path().join("copy.txt");
   let read = ControlClient::connect(folder.path())?
     .ok_or("no node")?

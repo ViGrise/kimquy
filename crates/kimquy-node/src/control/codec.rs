@@ -4,14 +4,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ciborium::Value;
-use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason, SourceRef};
+use kimquy_catalog::{CatalogId, CatalogKind, License, PublisherParams, RemovalReason, SourceRef};
 use kimquy_content::ContentId;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 
 use crate::locate::Location;
 use crate::{
-  CatalogStatus, FileInfo, FileStatus, FolderReport, HolderStanding, HolderStatus, Imported,
-  Listing, Names, Need, NodeError, ReadReport, Reply, Request, StoredFile,
+  Activity, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, FolderReport,
+  HolderStanding, HolderStatus, Imported, Listing, Names, Need, NodeError, Overview, ReadReport,
+  Reply, Request, StoredFile,
 };
 use kimquy_store::ReindexReport;
 
@@ -96,6 +97,7 @@ pub(super) fn encode_request(
     Request::Mount { folder } => map.text("op", "mount").text("folder", path_text(folder)?),
     Request::Unmount { folder } => map.text("op", "unmount").text("folder", path_text(folder)?),
     Request::Needs => map.text("op", "needs"),
+    Request::Overview => map.text("op", "overview"),
     Request::FolderStatus => map.text("op", "folder_status"),
     Request::Reindex => map.text("op", "reindex"),
     Request::StoreList { catalog, after } => map
@@ -195,6 +197,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       folder: absolute(fields.text("folder").map_err(cbor)?)?,
     },
     "needs" => Request::Needs,
+    "overview" => Request::Overview,
     "folder_status" => Request::FolderStatus,
     "reindex" => Request::Reindex,
     "store_list" => Request::StoreList {
@@ -243,6 +246,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
         .build(),
     ),
     Ok(Reply::Status(status)) => MapBuilder::new().value("status", encode_status(status)),
+    Ok(Reply::Overview(overview)) => MapBuilder::new().value("overview", encode_overview(overview)),
     Ok(Reply::Needs(needs)) => MapBuilder::new().value(
       "needs",
       Value::Array(
@@ -410,6 +414,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
     }
     return Ok(Reply::Needs(decoded));
   }
+  if let Some(overview) = fields.take_opt("overview") {
+    return Ok(Reply::Overview(decode_overview(overview)?));
+  }
   if let Some(status) = fields.take_opt("status") {
     return Ok(Reply::Status(decode_status(status)?));
   }
@@ -500,20 +507,7 @@ fn encode_status(status: &CatalogStatus) -> Value {
         .build()
     })
     .collect();
-  let listed = status
-    .listed
-    .iter()
-    .map(|f| {
-      MapBuilder::new()
-        .bytes("content", &f.content.0)
-        .text("path", &f.path)
-        .uint("below_target", u64::from(f.below_target))
-        .uint("fewest_live", u64::from(f.fewest_live))
-        .uint("target", u64::from(f.target))
-        .uint("data", u64::from(f.data))
-        .build()
-    })
-    .collect();
+  let listed = status.listed.iter().map(encode_file_status).collect();
   MapBuilder::new()
     .value("holders", Value::Array(holders))
     .uint("files", status.files)
@@ -522,12 +516,145 @@ fn encode_status(status: &CatalogStatus) -> Value {
     .uint("below_target", status.below_target)
     .uint("needs_source", status.needs_source)
     .value("listed", Value::Array(listed))
+    .opt("weakest", status.weakest.as_ref().map(encode_file_status))
     .build()
+}
+
+fn encode_file_status(file: &FileStatus) -> Value {
+  MapBuilder::new()
+    .bytes("content", &file.content.0)
+    .text("path", &file.path)
+    .uint("below_target", u64::from(file.below_target))
+    .uint("fewest_live", u64::from(file.fewest_live))
+    .uint("target", u64::from(file.target))
+    .uint("data", u64::from(file.data))
+    .build()
+}
+
+fn small(n: u64) -> Result<u32, NodeError> {
+  u32::try_from(n).map_err(|_| invalid("a count in the status is too large"))
+}
+
+fn decode_file_status(value: Value) -> Result<FileStatus, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut f = Fields::new(value).map_err(cbor)?;
+  Ok(FileStatus {
+    content: ContentId(f.hash("content").map_err(cbor)?),
+    path: f.text("path").map_err(cbor)?,
+    below_target: small(f.uint("below_target").map_err(cbor)?)?,
+    fewest_live: small(f.uint("fewest_live").map_err(cbor)?)?,
+    target: small(f.uint("target").map_err(cbor)?)?,
+    data: small(f.uint("data").map_err(cbor)?)?,
+  })
+}
+
+const KINDS: [(CatalogKind, &str); 3] = [
+  (CatalogKind::Content, "content"),
+  (CatalogKind::Directory, "directory"),
+  (CatalogKind::Blocklist, "blocklist"),
+];
+
+fn encode_overview(overview: &Overview) -> Value {
+  let catalogs = overview.catalogs.iter().map(|c| {
+    let kind = KINDS
+      .iter()
+      .find(|(kind, _)| Some(*kind) == c.kind)
+      .map(|(_, name)| Value::Text((*name).into()));
+    MapBuilder::new()
+      .bytes("catalog", &c.catalog.0)
+      .text("name", &c.name)
+      .opt("kind", kind)
+      .uint("entries", c.entries)
+      .uint("quota", c.quota)
+      .uint("used", c.used)
+      .uint("files_held", c.files_held)
+      .bool("published", c.published)
+      .bool("followed", c.followed)
+      .build()
+  });
+  let activity = overview.activity.iter().map(|a| {
+    let (event, count, text) = match &a.event {
+      Event::Fetched(n) => ("fetched", Some(*n), None),
+      Event::Rebuilt(n) => ("rebuilt", Some(*n), None),
+      Event::Released(n) => ("released", Some(*n), None),
+      Event::Published(n) => ("published", Some(*n), None),
+      Event::HoldersLost(n) => ("holders_lost", Some(*n), None),
+      Event::Trouble(reason) => ("trouble", None, Some(reason.clone())),
+      Event::Recovered => ("recovered", None, None),
+    };
+    MapBuilder::new()
+      .uint("time", a.time)
+      .opt("catalog", a.catalog.map(|c| Value::Bytes(c.0.to_vec())))
+      .text("event", event)
+      .opt("count", count.map(Value::from))
+      .opt("text", text.map(Value::Text))
+      .build()
+  });
+  MapBuilder::new()
+    .bytes("public_key", &overview.public_key)
+    .opt("invite", text_opt(&overview.invite))
+    .uint("contacts", overview.contacts)
+    .uint("proven", overview.proven)
+    .value("catalogs", Value::Array(catalogs.collect()))
+    .value("activity", Value::Array(activity.collect()))
+    .build()
+}
+
+fn decode_overview(value: Value) -> Result<Overview, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let mut catalogs = Vec::new();
+  for catalog in fields.array("catalogs").map_err(cbor)? {
+    let mut c = Fields::new(catalog).map_err(cbor)?;
+    let kind = c.text_opt("kind").map_err(cbor)?;
+    catalogs.push(CatalogOverview {
+      catalog: CatalogId(c.hash("catalog").map_err(cbor)?),
+      name: c.text("name").map_err(cbor)?,
+      kind: KINDS
+        .iter()
+        .find(|(_, name)| Some(*name) == kind.as_deref())
+        .map(|(kind, _)| *kind),
+      entries: c.uint("entries").map_err(cbor)?,
+      quota: c.uint("quota").map_err(cbor)?,
+      used: c.uint("used").map_err(cbor)?,
+      files_held: c.uint("files_held").map_err(cbor)?,
+      published: c.bool_opt("published").map_err(cbor)? == Some(true),
+      followed: c.bool_opt("followed").map_err(cbor)? == Some(true),
+    });
+  }
+  let mut activity = Vec::new();
+  for entry in fields.array("activity").map_err(cbor)? {
+    let mut a = Fields::new(entry).map_err(cbor)?;
+    let name = a.text("event").map_err(cbor)?;
+    let count = a.uint_opt("count").map_err(cbor)?.unwrap_or_default();
+    let event = match name.as_str() {
+      "fetched" => Event::Fetched(count),
+      "rebuilt" => Event::Rebuilt(count),
+      "released" => Event::Released(count),
+      "published" => Event::Published(count),
+      "holders_lost" => Event::HoldersLost(count),
+      "trouble" => Event::Trouble(a.text("text").map_err(cbor)?),
+      "recovered" => Event::Recovered,
+      other => return Err(invalid(format!("unknown event {other}"))),
+    };
+    activity.push(Activity {
+      time: a.uint("time").map_err(cbor)?,
+      catalog: a.hash_opt("catalog").map_err(cbor)?.map(CatalogId),
+      event,
+    });
+  }
+  Ok(Overview {
+    public_key: fields.hash("public_key").map_err(cbor)?,
+    invite: fields.text_opt("invite").map_err(cbor)?,
+    contacts: fields.uint("contacts").map_err(cbor)?,
+    proven: fields.uint("proven").map_err(cbor)?,
+    catalogs,
+    activity,
+  })
 }
 
 fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
   let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
-  let small = |n: u64| u32::try_from(n).map_err(|_| invalid("a count in the status is too large"));
   let mut fields = Fields::new(value).map_err(cbor)?;
   let mut holders = Vec::new();
   for holder in fields.array("holders").map_err(cbor)? {
@@ -556,15 +683,7 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
   }
   let mut listed = Vec::new();
   for file in fields.array("listed").map_err(cbor)? {
-    let mut f = Fields::new(file).map_err(cbor)?;
-    listed.push(FileStatus {
-      content: ContentId(f.hash("content").map_err(cbor)?),
-      path: f.text("path").map_err(cbor)?,
-      below_target: small(f.uint("below_target").map_err(cbor)?)?,
-      fewest_live: small(f.uint("fewest_live").map_err(cbor)?)?,
-      target: small(f.uint("target").map_err(cbor)?)?,
-      data: small(f.uint("data").map_err(cbor)?)?,
-    });
+    listed.push(decode_file_status(file)?);
   }
   Ok(CatalogStatus {
     holders,
@@ -574,6 +693,10 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
     below_target: fields.uint("below_target").map_err(cbor)?,
     needs_source: fields.uint("needs_source").map_err(cbor)?,
     listed,
+    weakest: fields
+      .take_opt("weakest")
+      .map(decode_file_status)
+      .transpose()?,
   })
 }
 

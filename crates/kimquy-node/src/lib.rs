@@ -23,7 +23,7 @@ mod sync;
 pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
-pub use config::{NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
+pub use config::{ConfigEdit, NodeConfig, OPTIONS, OptionSpec, Origin, Scope, Value, parse_size};
 pub use control::{CONTROL_FILE, ControlClient};
 pub use folder::{
   FileSettings, FolderReport, IGNORE_FILE, Names, PublishFolder, PublishFolders, Retire,
@@ -33,8 +33,9 @@ pub use import::{Imported, Importer};
 pub use license::{license_from, parse_license, parse_source};
 pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
-  ALERT_EVERY, Alert, Audits, CatalogStatus, ESTABLISHED_AFTER, FileStatus, HolderStanding,
-  HolderStatus, MAX_LISTED, Need, Node, ReadReport, Replication, SEARCH_FOLDER, Upkeep,
+  ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
+  FileStatus, HolderStanding, HolderStatus, MAX_LISTED, Need, Node, Overview, ReadReport,
+  Replication, SEARCH_FOLDER, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, Placing, Publisher, Reply, Request};

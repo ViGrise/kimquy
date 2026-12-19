@@ -137,6 +137,11 @@ async fn answer(
       .await
       .map(Reply::Needs)
       .map_err(|e| e.to_string()),
+    Ok(Request::Overview) => tokio::task::spawn_blocking(move || node.overview())
+      .await
+      .map_err(|e| e.to_string())
+      .and_then(|overview| overview.map_err(|e| e.to_string()))
+      .map(Reply::Overview),
     Ok(Request::Status { catalog }) => node
       .status(catalog)
       .await
@@ -144,7 +149,18 @@ async fn answer(
       .map_err(|e| e.to_string()),
     Ok(request) => match tokio::task::spawn_blocking({
       let commands = node.commands();
-      move || commands.apply(request)
+      let node = Arc::clone(&node);
+      move || {
+        let publishes = match &request {
+          Request::Publish { catalog, .. } => Some(*catalog),
+          _ => None,
+        };
+        let reply = commands.apply(request)?;
+        if let Some(catalog) = publishes {
+          node.published_file(catalog);
+        }
+        Ok::<_, NodeError>(reply)
+      }
     })
     .await
     {

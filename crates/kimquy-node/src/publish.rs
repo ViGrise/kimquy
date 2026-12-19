@@ -105,6 +105,9 @@ pub enum Request {
     /// The folder.
     folder: PathBuf,
   },
+  /// Reports what the node does at a glance; see [`crate::Node::overview`].
+  /// Only a running node answers it.
+  Overview,
   /// Reports a catalog's holders and durability; see [`crate::Node::status`].
   /// Only a running node answers it.
   Status {
@@ -149,6 +152,8 @@ pub enum Reply {
   Imported(crate::Imported),
   /// Where a read file's shards came from.
   Read(crate::ReadReport),
+  /// The node at a glance.
+  Overview(crate::Overview),
   /// A catalog's holders and durability.
   Status(crate::CatalogStatus),
   /// Catalogs that need holders.

@@ -103,7 +103,7 @@ impl Node {
 
   /// Bytes the store keeps for `owner`: shards, and whole files at their
   /// original length when `counts_whole` is set.
-  fn used(&self, owner: Owner, counts_whole: bool) -> Result<u64, NodeError> {
+  pub(super) fn used(&self, owner: Owner, counts_whole: bool) -> Result<u64, NodeError> {
     let mut used = 0;
     for content in self.store.owned_by(owner).map_err(store_error)? {
       let Some(layout) = self.store.layout(content).map_err(store_error)? else {

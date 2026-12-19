@@ -1,0 +1,290 @@
+//! Changes to the configuration file that programs make for the operator.
+//! The rest of the file stays as the operator wrote it, comments included,
+//! and a change that leaves the configuration invalid is refused before the
+//! file is touched. A running node reads the file at its next start.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use kimquy_catalog::CatalogId;
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+
+use super::{NodeConfig, Value};
+use crate::NodeError;
+
+/// One change to the configuration file.
+#[derive(Debug, Clone)]
+pub enum ConfigEdit {
+  /// Subscribes to a catalog with this many bytes for it.
+  Follow(CatalogId, u64),
+  /// Removes the catalog's table, and with it the subscription.
+  Unfollow(CatalogId),
+  /// Sets an option for the whole node, or for one followed catalog.
+  Set(Option<CatalogId>, String, Value),
+  /// Publishes the files of a folder in a catalog of this node, under a
+  /// license id when one is given.
+  AddFolder(PathBuf, CatalogId, Option<String>),
+  /// Stops publishing from a folder.
+  RemoveFolder(PathBuf),
+}
+
+fn refused(message: String) -> NodeError {
+  NodeError::Refused(message)
+}
+
+impl NodeConfig {
+  /// Reads the configuration file at `path`; the defaults when there is none.
+  pub fn load(path: &Path) -> Result<Self, NodeError> {
+    Self::parse(&read(path)?).map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))
+  }
+
+  /// Makes `edits` in the file at `path`, all or none, and returns the
+  /// configuration it holds then.
+  pub fn edit(path: &Path, edits: &[ConfigEdit]) -> Result<Self, NodeError> {
+    let mut document: DocumentMut = read(path)?
+      .parse()
+      .map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))?;
+    for edit in edits {
+      apply(&mut document, edit)?;
+    }
+    let text = document.to_string();
+    let config = Self::parse(&text)?;
+    if let Some(folder) = path.parent() {
+      fs::create_dir_all(folder)?;
+    }
+    let partial = path.with_extension("toml.partial");
+    fs::write(&partial, text)?;
+    if let Ok(existing) = fs::metadata(path) {
+      fs::set_permissions(&partial, existing.permissions())?;
+    }
+    fs::rename(partial, path)?;
+    Ok(config)
+  }
+}
+
+fn read(path: &Path) -> Result<String, NodeError> {
+  match fs::read_to_string(path) {
+    Ok(text) => Ok(text),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+    Err(e) => Err(NodeError::Config(format!("{}: {e}", path.display()))),
+  }
+}
+
+/// The table `name` of `parent`, added when there is none. `implicit` tables
+/// print no header of their own.
+fn table<'a>(
+  parent: &'a mut Table,
+  name: &str,
+  implicit: bool,
+) -> Result<&'a mut Table, NodeError> {
+  let item = parent.entry(name).or_insert_with(|| {
+    let mut table = Table::new();
+    table.set_implicit(implicit);
+    Item::Table(table)
+  });
+  item
+    .as_table_mut()
+    .ok_or_else(|| refused(format!("{name} is not a table in the configuration file")))
+}
+
+fn toml_value(option: &str, new: &Value) -> Result<Item, NodeError> {
+  Ok(match new {
+    Value::Text(text) => value(text),
+    Value::Flag(on) => value(*on),
+    Value::Number(number) => {
+      let number = i64::try_from(*number).map_err(|_| refused(format!("{option} is too large")))?;
+      value(number)
+    }
+    Value::List(items) => value(items.iter().collect::<toml_edit::Array>()),
+    Value::None => Item::None,
+  })
+}
+
+/// Sets `option` in `table`, where it may be written with dots
+/// (`storage.quota = 0`) or in tables. [`Value::None`] removes it.
+fn set(table: &mut Table, option: &str, new: &Value) -> Result<(), NodeError> {
+  let mut names: Vec<&str> = option.split('.').collect();
+  let Some(last) = names.pop() else {
+    return Ok(());
+  };
+  let mut at: &mut dyn toml_edit::TableLike = table;
+  for name in names {
+    let item = at.entry(name).or_insert_with(|| {
+      let mut inner = Table::new();
+      inner.set_dotted(true);
+      Item::Table(inner)
+    });
+    at = item
+      .as_table_like_mut()
+      .ok_or_else(|| refused(format!("{name} is not a table in the configuration file")))?;
+  }
+  match toml_value(option, new)? {
+    Item::None => {
+      at.remove(last);
+    }
+    new => {
+      // The comment beside a value stays with it.
+      let decor = at
+        .get(last)
+        .and_then(Item::as_value)
+        .map(|v| v.decor().clone());
+      at.insert(last, new);
+      if let (Some(decor), Some(new)) = (decor, at.get_mut(last).and_then(Item::as_value_mut)) {
+        *new.decor_mut() = decor;
+      }
+    }
+  }
+  Ok(())
+}
+
+fn followed<'a>(
+  document: &'a mut DocumentMut,
+  catalog: &CatalogId,
+) -> Result<&'a mut Table, NodeError> {
+  document
+    .get_mut("catalog")
+    .and_then(|catalogs| catalogs.get_mut(catalog.to_string()))
+    .and_then(Item::as_table_mut)
+    .ok_or_else(|| refused(format!("the configuration file does not follow {catalog}")))
+}
+
+fn folders(document: &mut DocumentMut) -> Result<&mut ArrayOfTables, NodeError> {
+  document
+    .entry("folder")
+    .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
+    .as_array_of_tables_mut()
+    .ok_or_else(|| refused("folder is not [[folder]] tables in the configuration file".into()))
+}
+
+fn apply(document: &mut DocumentMut, edit: &ConfigEdit) -> Result<(), NodeError> {
+  match edit {
+    ConfigEdit::Follow(catalog, space) => {
+      let catalogs = table(document, "catalog", true)?;
+      let name = catalog.to_string();
+      if catalogs.contains_key(&name) {
+        return Err(refused(format!(
+          "the configuration file already follows {catalog}; change its [catalog.\"{catalog}\"] table instead"
+        )));
+      }
+      let followed = table(catalogs, &name, false)?;
+      set(followed, "storage.quota", &Value::Number(*space))
+    }
+    ConfigEdit::Unfollow(catalog) => {
+      followed(document, catalog)?;
+      if let Some(catalogs) = document.get_mut("catalog").and_then(Item::as_table_mut) {
+        catalogs.remove(&catalog.to_string());
+      }
+      Ok(())
+    }
+    ConfigEdit::Set(None, option, new) => {
+      let (section, rest) = option
+        .split_once('.')
+        .ok_or_else(|| refused(format!("unknown option {option}")))?;
+      set(table(document, section, false)?, rest, new)
+    }
+    ConfigEdit::Set(Some(catalog), option, new) => set(followed(document, catalog)?, option, new),
+    ConfigEdit::AddFolder(path, catalog, license) => {
+      let path = path
+        .to_str()
+        .ok_or_else(|| refused(format!("{} is not valid UTF-8", path.display())))?;
+      let mut folder = Table::new();
+      folder.insert("path", value(path));
+      folder.insert("catalog", value(catalog.to_string()));
+      if let Some(license) = license {
+        folder.insert("default_license", value(license));
+      }
+      folders(document)?.push(folder);
+      Ok(())
+    }
+    ConfigEdit::RemoveFolder(path) => {
+      folders(document)?
+        .retain(|folder| folder.get("path").and_then(Item::as_str).map(Path::new) != Some(path));
+      Ok(())
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::Scope;
+
+  type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+  #[test]
+  fn changes_keep_what_the_operator_wrote() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("sub/kimquy.toml");
+    let (first, second) = (CatalogId([1; 32]), CatalogId([2; 32]));
+    let publish = folder.path().join("publish");
+    NodeConfig::edit(&path, &[ConfigEdit::Follow(first, 5)])?;
+    let written = format!(
+      "# mine\n[serve]\npeer_rate = 10 # slow line\n\n{}",
+      fs::read_to_string(&path)?
+    );
+    fs::write(&path, &written)?;
+
+    let config = NodeConfig::edit(
+      &path,
+      &[
+        ConfigEdit::Set(None, "serve.peer_rate".into(), Value::Number(20)),
+        ConfigEdit::Set(None, "sources.http.enabled".into(), Value::Flag(false)),
+        ConfigEdit::Set(
+          Some(first),
+          "storage.pin".into(),
+          Value::Text("full".into()),
+        ),
+        ConfigEdit::Follow(second, 0),
+        ConfigEdit::AddFolder(publish.clone(), first, Some("CC0-1.0".into())),
+      ],
+    )?;
+    assert_eq!(config.subscriptions(), [first, second]);
+    assert_eq!((config.quota(first)?, config.quota(second)?), (5, 0));
+    assert!(config.pins_whole_files(Scope::Catalog(first))?);
+    assert!(!config.source_enabled("http", Scope::Global)?);
+    assert_eq!(config.folders().len(), 1);
+    let text = fs::read_to_string(&path)?;
+    assert!(text.starts_with("# mine\n"), "{text}");
+    assert!(text.contains("peer_rate = 20 # slow line"), "{text}");
+
+    let config = NodeConfig::edit(
+      &path,
+      &[
+        ConfigEdit::Unfollow(second),
+        ConfigEdit::RemoveFolder(publish),
+        ConfigEdit::Set(None, "serve.peer_rate".into(), Value::None),
+      ],
+    )?;
+    assert_eq!(config.subscriptions(), [first]);
+    assert!(config.folders().is_empty());
+    assert_eq!(
+      config.get("serve.peer_rate", Scope::Global)?.0,
+      Value::Number(0)
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn a_change_the_node_would_refuse_leaves_the_file_alone() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("kimquy.toml");
+    let catalog = CatalogId([1; 32]);
+    NodeConfig::edit(&path, &[ConfigEdit::Follow(catalog, 5)])?;
+    let before = fs::read_to_string(&path)?;
+    let seeds_hidden = [ConfigEdit::Set(
+      None,
+      "network.address".into(),
+      Value::Text("relay-only".into()),
+    )];
+    assert!(
+      NodeConfig::edit(&path, &seeds_hidden).is_err(),
+      "no relay is named"
+    );
+    assert!(NodeConfig::edit(&path, &[ConfigEdit::Follow(catalog, 9)]).is_err());
+    let unknown = ConfigEdit::Set(None, "serve.speed".into(), Value::Number(1));
+    assert!(NodeConfig::edit(&path, &[unknown]).is_err());
+    assert_eq!(fs::read_to_string(&path)?, before);
+    Ok(())
+  }
+}

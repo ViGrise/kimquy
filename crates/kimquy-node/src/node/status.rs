@@ -86,6 +86,9 @@ pub struct CatalogStatus {
   pub needs_source: u64,
   /// Files with a group below target, at most [`MAX_LISTED`].
   pub listed: Vec<FileStatus>,
+  /// The file with the fewest live shards in a group, whether or not that
+  /// is below its target.
+  pub weakest: Option<FileStatus>,
 }
 
 impl Node {
@@ -154,6 +157,13 @@ impl Node {
         if alive < target {
           file.below_target += 1;
         }
+      }
+      if status
+        .weakest
+        .as_ref()
+        .is_none_or(|weakest| file.fewest_live < weakest.fewest_live)
+      {
+        status.weakest = Some(file.clone());
       }
       if file.below_target > 0 {
         status.below_target += 1;
