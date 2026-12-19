@@ -9,6 +9,7 @@
 
 pub mod blobs;
 pub mod http;
+pub mod origin;
 pub mod plugin;
 mod verify;
 
@@ -17,6 +18,7 @@ use std::ops::Range;
 
 pub use blobs::IrohBlobsSource;
 pub use http::HttpSource;
+pub use origin::{Origin, Stated, Statement};
 pub use plugin::PluginSource;
 pub use verify::group_shards;
 

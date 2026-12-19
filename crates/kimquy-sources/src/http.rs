@@ -71,6 +71,25 @@ impl HttpSource {
       .new_agent();
     Self { agent, proxied }
   }
+
+  /// The text at `url`, at most `limit` bytes.
+  pub(crate) fn text(&self, url: &str, limit: u64) -> Result<String, SourceError> {
+    let response = self
+      .agent
+      .get(url)
+      .header("User-Agent", concat!("kimquy/", env!("CARGO_PKG_VERSION")))
+      .call()
+      .map_err(unavailable)?;
+    if !response.status().is_success() {
+      return Err(unavailable(format!("HTTP {}", response.status())));
+    }
+    response
+      .into_body()
+      .with_config()
+      .limit(limit)
+      .read_to_string()
+      .map_err(unavailable)
+  }
 }
 
 fn url(identifier: &str) -> Result<&str, SourceError> {

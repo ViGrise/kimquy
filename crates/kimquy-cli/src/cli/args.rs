@@ -246,8 +246,13 @@ pub struct PublishArgs {
   #[arg(long)]
   pub catalog: CatalogId,
   /// License: an SPDX expression, `public-domain`, `LicenseRef-own-work` or `unknown`.
-  #[arg(long)]
-  pub license: String,
+  #[arg(long, required_unless_present = "license_from")]
+  pub license: Option<String>,
+  /// Take the license, the title and the credit from the archive the file
+  /// comes from: arxiv:<id>, gutenberg:<number> or commons:<file name>. This
+  /// asks the archive over the Internet.
+  #[arg(long, value_name = "ORIGIN", conflicts_with_all = ["license", "basis", "jurisdictions"])]
+  pub license_from: Option<String>,
   /// Why the work is in the public domain; required with `public-domain`.
   #[arg(long)]
   pub basis: Option<String>,

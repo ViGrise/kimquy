@@ -7,22 +7,41 @@ use kimquy_content::ContentId;
 use kimquy_node::{FileInfo, Reply, Request, parse_license, parse_source};
 
 use super::args::PublishArgs;
-use super::{absolute, change, error};
+use super::{absolute, change, error, load_config};
 
 pub fn publish(store: &Path, config_path: &Path, args: PublishArgs) -> Result<(), String> {
   let PublishArgs {
     file,
     catalog,
     license,
+    license_from,
     basis,
     jurisdictions,
-    attribution,
-    title,
+    mut attribution,
+    mut title,
     path,
     media_type,
     sources,
   } = args;
-  let license = parse_license(&license, basis, jurisdictions).map_err(error)?;
+  let license = match license_from {
+    Some(origin) => {
+      let config = load_config(config_path)?;
+      let (license, stated) = kimquy_node::license_from(&origin, &config).map_err(error)?;
+      attribution = attribution.or(stated.credit);
+      title = title.or(stated.title);
+      eprintln!(
+        "license {}, title {}, credit {}",
+        license.id(),
+        title.as_deref().unwrap_or("-"),
+        attribution.as_deref().unwrap_or("-")
+      );
+      license
+    }
+    None => {
+      let id = license.ok_or("give --license or --license-from")?;
+      parse_license(&id, basis, jurisdictions).map_err(error)?
+    }
+  };
   let sources = sources
     .iter()
     .map(|s| parse_source(s).map_err(error))

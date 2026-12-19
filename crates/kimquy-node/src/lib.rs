@@ -30,7 +30,7 @@ pub use folder::{
   SIDECAR_SUFFIX,
 };
 pub use import::{Imported, Importer};
-pub use license::{parse_license, parse_source};
+pub use license::{license_from, parse_license, parse_source};
 pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
   ALERT_EVERY, Alert, Audits, CatalogStatus, ESTABLISHED_AFTER, FileStatus, HolderStanding,

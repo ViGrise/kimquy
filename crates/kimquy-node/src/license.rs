@@ -2,8 +2,9 @@
 //! publisher writes, in a command or a file.
 
 use kimquy_catalog::{Jurisdictions, License, SourceRef};
+use kimquy_sources::{HttpSource, Origin, Stated, Statement};
 
-use crate::NodeError;
+use crate::{NodeConfig, NodeError};
 
 /// A license from its id: an SPDX expression, `public-domain` with a basis
 /// and the jurisdictions where the claim holds (`*` for everywhere),
@@ -36,6 +37,42 @@ pub fn parse_license(
     "unknown" => License::Unknown,
     spdx => License::Spdx(spdx.into()),
   })
+}
+
+/// What the archive in `origin`, such as `arxiv:2101.00027`, says about a
+/// work, with the license it states. The archive sees the request, so a
+/// relay-only node asks through `sources.http.proxy` or not at all.
+pub fn license_from(origin: &str, config: &NodeConfig) -> Result<(License, Statement), NodeError> {
+  let refused = |message: String| NodeError::Refused(message);
+  let origin: Origin = origin.parse().map_err(|_| {
+    refused(format!(
+      "{origin}: expected arxiv:<id>, gutenberg:<number> or commons:<file name>"
+    ))
+  })?;
+  let http = match config.http_proxy()? {
+    Some(proxy) => HttpSource::through(&proxy).map_err(|e| refused(e.to_string()))?,
+    None if config.relay_only()? => {
+      return Err(refused(
+        "asking the archive would show this node's address; set sources.http.proxy or give --license"
+          .into(),
+      ));
+    }
+    None => HttpSource::new(),
+  };
+  let statement = origin.statement(&http).map_err(|e| {
+    refused(format!(
+      "{e}; check the license yourself and give --license"
+    ))
+  })?;
+  let license = match &statement.license {
+    Stated::Spdx(id) => parse_license(id, None, vec![])?,
+    Stated::PublicDomain { basis, country } => parse_license(
+      "public-domain",
+      Some(basis.clone()),
+      vec![(*country).into()],
+    )?,
+  };
+  Ok((license, statement))
 }
 
 /// An external source written as `scheme=identifier`, such as
