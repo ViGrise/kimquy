@@ -7,6 +7,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointAddr};
 
 use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
+use crate::bans::Guard;
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
 use crate::handler::{AuditHandler, FetchHandler, RatingsHandler, WorkHandler};
@@ -61,16 +62,24 @@ impl Network {
       .map_err(|e| NetError::Bind(e.to_string()))?
       .add(DhtLookup::new(&dht));
     let limiter = Arc::new(Limiter::new(config.serve));
+    let guard = Guard::new(
+      config.serve.ban_time,
+      config.serve.peer_requests,
+      Arc::clone(&provider),
+    );
     let router = Router::builder(endpoint)
+      .incoming_filter(guard.filter())
       .accept(
         RATINGS_ALPN,
         RatingsHandler {
+          guard: guard.clone(),
           provider: Arc::clone(&provider),
         },
       )
       .accept(
         WORK_ALPN,
         WorkHandler {
+          guard: guard.clone(),
           provider: Arc::clone(&provider),
           limiter: Arc::clone(&limiter),
         },
@@ -78,11 +87,25 @@ impl Network {
       .accept(
         AUDIT_ALPN,
         AuditHandler {
+          guard: guard.clone(),
           provider: Arc::clone(&provider),
         },
       )
-      .accept(FETCH_ALPN, FetchHandler { provider, limiter })
-      .accept(DHT_ALPN, DhtHandler(dht.clone()))
+      .accept(
+        FETCH_ALPN,
+        FetchHandler {
+          guard: guard.clone(),
+          provider,
+          limiter,
+        },
+      )
+      .accept(
+        DHT_ALPN,
+        DhtHandler {
+          guard,
+          dht: dht.clone(),
+        },
+      )
       .spawn();
     Ok(Self { router, dht })
   }

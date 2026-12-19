@@ -14,7 +14,8 @@ use crate::work::{Offer, QUEUE_BITS};
 /// those that are idle.
 const PEERS_KEPT: usize = 4096;
 
-/// Serving rates in bytes per second; 0 for no limit.
+/// Limits on what a node serves. Rates are in bytes per second, and 0 is no
+/// limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ServeLimits {
   /// `serve.upload_rate`: everything the node serves.
@@ -28,6 +29,12 @@ pub struct ServeLimits {
   /// `serve.work_bits`: zero bits of the work that gives a reader its full
   /// share while readers queue; 0 asks for none. Needs `reader_rate`.
   pub work_bits: u32,
+  /// `serve.peer_requests`: requests a peer that is not an audited holder
+  /// may make in a minute before it is banned. Needs `ban_time`.
+  pub peer_requests: u64,
+  /// `serve.ban_time`: seconds a peer is turned away after repeated
+  /// malformed messages or too many requests; 0 bans nobody.
+  pub ban_time: u64,
 }
 
 /// Length of the readers' queue from which work is asked for.
@@ -218,7 +225,7 @@ mod tests {
       upload_rate: 4_000_000,
       reader_rate: 1_000_000,
       peer_rate: 500_000,
-      work_bits: 0,
+      ..ServeLimits::default()
     });
     let start = Instant::now();
     let after = |at: Instant| at.saturating_duration_since(start);

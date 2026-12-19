@@ -8,6 +8,7 @@
 //! object hashes. See `docs/design.md`, section 4.
 
 pub mod audit;
+mod bans;
 pub mod bootstrap;
 mod config;
 pub mod dht;

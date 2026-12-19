@@ -98,6 +98,8 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `serve.reader_rate` (bytes per second served to every peer that is not an audited holder, together) | global | 0: no limit |
 | `serve.peer_rate` (bytes per second served to each peer that is not an audited holder) | global | 0: no limit |
 | `serve.work_bits` (zero bits of the work readers prove for their full share while they queue, 0 to 20; needs `serve.reader_rate`) | global | 0: no work |
+| `serve.peer_requests` (requests per minute, on all protocols together, from a peer that is not an audited holder before it is banned; needs `serve.ban_time`) | global | 0: no limit |
+| `serve.ban_time` (seconds a peer is turned away after repeated malformed messages or too many requests; 0 bans nobody) | global | 600 |
 
 Holders that passed an audit of this node draw on `serve.upload_rate` alone, so readers cannot hold up the shards that healing needs ([serving limits](production.md#serving-limits)).
 

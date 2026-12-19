@@ -8,14 +8,16 @@ use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
 
 use crate::audit::{Answer, Challenge};
+use crate::bans::{Guard, Visitor};
 use crate::exchange::respond;
 use crate::limits::Limiter;
 use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND};
 use crate::work::WorkMessage;
-use crate::{NetError, Provider, Request, stream_error};
+use crate::{NetError, Provider, Request};
 
 #[derive(Clone)]
 pub(crate) struct FetchHandler {
+  pub(crate) guard: Guard,
   pub(crate) provider: Arc<dyn Provider>,
   pub(crate) limiter: Arc<Limiter>,
 }
@@ -29,13 +31,14 @@ impl fmt::Debug for FetchHandler {
 impl ProtocolHandler for FetchHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
     // Each request has its own stream, so a slow request does not hold up others.
-    let peer = *connection.remote_id().as_bytes();
-    while let Ok((send, recv)) = connection.accept_bi().await {
+    let visitor = self.guard.visitor(connection);
+    while let Some((send, recv)) = visitor.next().await {
+      let visitor = visitor.clone();
       let provider = Arc::clone(&self.provider);
       let limiter = Arc::clone(&self.limiter);
       tokio::spawn(async move {
         // A failed stream concerns only the peer that opened it.
-        let _ = serve(provider, &limiter, peer, send, recv).await;
+        let _ = serve(provider, &limiter, &visitor, send, recv).await;
       });
     }
     Ok(())
@@ -45,13 +48,14 @@ impl ProtocolHandler for FetchHandler {
 async fn serve(
   provider: Arc<dyn Provider>,
   limiter: &Limiter,
-  peer: [u8; 32],
+  visitor: &Visitor,
   send: SendStream,
   mut recv: RecvStream,
 ) -> Result<(), NetError> {
-  let request = recv.read_to_end(MAX_REQUEST).await.map_err(stream_error)?;
+  let peer = visitor.key();
+  let request = visitor.read(&mut recv, MAX_REQUEST).await?;
   let (status, payload) = match Request::decode(&request) {
-    Err(e) => (ERROR, e.to_string().into_bytes()),
+    Err(e) => refuse(visitor, &e),
     Ok(request) => {
       let holder = provider.audited_holder(&peer);
       match tokio::task::spawn_blocking(move || answer(provider.as_ref(), request)).await {
@@ -68,6 +72,12 @@ async fn serve(
   respond(send, status, &payload).await
 }
 
+/// Counts a malformed message and answers it with what is wrong.
+fn refuse(visitor: &Visitor, error: &NetError) -> (u8, Vec<u8>) {
+  visitor.malformed();
+  (ERROR, error.to_string().into_bytes())
+}
+
 fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8>>> {
   match request {
     Request::Object(hash) => provider.object(&hash),
@@ -81,6 +91,7 @@ fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8
 
 #[derive(Clone)]
 pub(crate) struct WorkHandler {
+  pub(crate) guard: Guard,
   pub(crate) provider: Arc<dyn Provider>,
   pub(crate) limiter: Arc<Limiter>,
 }
@@ -93,15 +104,16 @@ impl fmt::Debug for WorkHandler {
 
 impl ProtocolHandler for WorkHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-    let peer = *connection.remote_id().as_bytes();
-    while let Ok((send, mut recv)) = connection.accept_bi().await {
-      let Ok(message) = recv.read_to_end(MAX_REQUEST).await else {
+    let visitor = self.guard.visitor(connection);
+    let peer = visitor.key();
+    while let Some((send, mut recv)) = visitor.next().await {
+      let Ok(message) = visitor.read(&mut recv, MAX_REQUEST).await else {
         continue;
       };
       let minute = crate::dht::now() / 60;
       let holder = self.provider.audited_holder(&peer);
       let (status, payload) = match WorkMessage::decode(&message) {
-        Err(e) => (ERROR, e.to_string().into_bytes()),
+        Err(e) => refuse(&visitor, &e),
         Ok(WorkMessage::Ask) => {
           let offer = self.limiter.offer(&peer, minute).filter(|_| !holder);
           match offer.map(|offer| offer.encode()) {
@@ -125,6 +137,7 @@ impl ProtocolHandler for WorkHandler {
 
 #[derive(Clone)]
 pub(crate) struct RatingsHandler {
+  pub(crate) guard: Guard,
   pub(crate) provider: Arc<dyn Provider>,
 }
 
@@ -136,12 +149,13 @@ impl fmt::Debug for RatingsHandler {
 
 impl ProtocolHandler for RatingsHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-    while let Ok((send, mut recv)) = connection.accept_bi().await {
-      let Ok(request) = recv.read_to_end(MAX_REQUEST).await else {
+    let visitor = self.guard.visitor(connection);
+    while let Some((send, mut recv)) = visitor.next().await {
+      let Ok(request) = visitor.read(&mut recv, MAX_REQUEST).await else {
         continue;
       };
       let (status, payload) = match crate::ratings::decode_request(&request) {
-        Err(e) => (ERROR, e.to_string().into_bytes()),
+        Err(e) => refuse(&visitor, &e),
         Ok(()) => match self.provider.ratings() {
           Some(bytes) => (FOUND, bytes),
           None => (NOT_FOUND, Vec::new()),
@@ -155,6 +169,7 @@ impl ProtocolHandler for RatingsHandler {
 
 #[derive(Clone)]
 pub(crate) struct AuditHandler {
+  pub(crate) guard: Guard,
   pub(crate) provider: Arc<dyn Provider>,
 }
 
@@ -166,14 +181,16 @@ impl fmt::Debug for AuditHandler {
 
 impl ProtocolHandler for AuditHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-    while let Ok((send, mut recv)) = connection.accept_bi().await {
+    let visitor = self.guard.visitor(connection);
+    while let Some((send, mut recv)) = visitor.next().await {
+      let visitor = visitor.clone();
       let provider = Arc::clone(&self.provider);
       tokio::spawn(async move {
-        let Ok(request) = recv.read_to_end(MAX_REQUEST).await else {
+        let Ok(request) = visitor.read(&mut recv, MAX_REQUEST).await else {
           return;
         };
         let (status, payload) = match Challenge::decode(&request) {
-          Err(e) => (ERROR, e.to_string().into_bytes()),
+          Err(e) => refuse(&visitor, &e),
           Ok(challenge) => {
             match tokio::task::spawn_blocking(move || prove(provider.as_ref(), challenge)).await {
               Ok(Ok(Some(bytes))) => (FOUND, bytes),

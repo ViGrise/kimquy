@@ -686,6 +686,8 @@ impl NodeConfig {
         peer_rate: self.number("serve.peer_rate", Scope::Global)?,
         work_bits: u32::try_from(self.number("serve.work_bits", Scope::Global)?)
           .map_err(|_| config_error("serve.work_bits is too large".into()))?,
+        peer_requests: self.number("serve.peer_requests", Scope::Global)?,
+        ban_time: self.number("serve.ban_time", Scope::Global)?,
       },
     })
   }

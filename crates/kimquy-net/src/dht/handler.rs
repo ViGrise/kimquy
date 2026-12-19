@@ -9,6 +9,7 @@ use super::message::{MAX_HEAD, MAX_REQUEST};
 use super::{
   AddressRecord, Dht, DhtRequest, DhtResponse, HolderRecord, K, NodeId, Query, ValueKind, lock, now,
 };
+use crate::bans::{Guard, Visitor};
 use crate::{NetError, stream_error};
 
 impl Dht {
@@ -72,17 +73,27 @@ impl Dht {
 }
 
 /// Serves DHT requests on [`DHT_ALPN`].
-#[derive(Debug, Clone)]
-pub(crate) struct DhtHandler(pub(crate) Dht);
+#[derive(Clone)]
+pub(crate) struct DhtHandler {
+  pub(crate) guard: Guard,
+  pub(crate) dht: Dht,
+}
+
+impl std::fmt::Debug for DhtHandler {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str("DhtHandler")
+  }
+}
 
 impl ProtocolHandler for DhtHandler {
   async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
-    let peer_key = *connection.remote_id().as_bytes();
-    while let Ok((send, recv)) = connection.accept_bi().await {
-      let dht = self.0.clone();
+    let visitor = self.guard.visitor(connection);
+    while let Some((send, recv)) = visitor.next().await {
+      let visitor = visitor.clone();
+      let dht = self.dht.clone();
       tokio::spawn(async move {
         // A failed stream concerns only the peer that opened it.
-        let _ = serve(dht, peer_key, send, recv).await;
+        let _ = serve(dht, &visitor, send, recv).await;
       });
     }
     Ok(())
@@ -91,12 +102,13 @@ impl ProtocolHandler for DhtHandler {
 
 async fn serve(
   dht: Dht,
-  peer_key: [u8; 32],
+  visitor: &Visitor,
   mut send: SendStream,
   mut recv: RecvStream,
 ) -> Result<(), NetError> {
-  let bytes = recv.read_to_end(MAX_REQUEST).await.map_err(stream_error)?;
-  let response = dht.answer(peer_key, DhtRequest::decode(&bytes)?).await;
+  let bytes = visitor.read(&mut recv, MAX_REQUEST).await?;
+  let request = DhtRequest::decode(&bytes).inspect_err(|_| visitor.malformed())?;
+  let response = dht.answer(visitor.key(), request).await;
   send
     .write_all(&response.encode()?)
     .await

@@ -43,8 +43,7 @@ pub struct NetConfig {
   /// HTTP CONNECT proxy that relay connections go through, such as the one
   /// a pluggable transport runs (`http://127.0.0.1:41234`).
   pub proxy: Option<String>,
-  /// `serve.upload_rate`, `serve.reader_rate`, `serve.peer_rate` and
-  /// `serve.work_bits`.
+  /// The `serve` options.
   pub serve: ServeLimits,
 }
 
@@ -97,6 +96,11 @@ impl NetConfig {
       return Err(NetError::Config(format!(
         "serve.work_bits is at most {MAX_BASE_BITS}"
       )));
+    }
+    if self.serve.peer_requests > 0 && self.serve.ban_time == 0 {
+      return Err(NetError::Config(
+        "serve.peer_requests needs serve.ban_time: a peer over it is banned for that long".into(),
+      ));
     }
     self.seed_records()?;
     self.relay_urls().map(|_| ())

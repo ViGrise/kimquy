@@ -373,3 +373,83 @@ async fn a_reader_works_for_its_place_at_a_busy_holder_only() -> TestResult {
   server.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test]
+async fn a_peer_that_keeps_sending_malformed_messages_is_turned_away() -> TestResult {
+  let mut serving = config(30, AddressMode::Public, vec![]);
+  serving.serve.ban_time = 600;
+  let server = Network::bind(&serving, provider(false)).await?;
+  let hash = *blake3::hash(b"a catalog tree node").as_bytes();
+  let bind = |seed| async move {
+    let config = config(seed, AddressMode::Public, vec![]);
+    Network::bind(&config, Arc::new(Fixed::default())).await
+  };
+  let (faulty, honest) = (bind(31).await?, bind(32).await?);
+
+  let peer = faulty.connect(server.addr()).await?;
+  for _ in 0..10 {
+    assert!(peer.object(&hash).await?.is_some(), "not banned yet");
+    let (mut send, mut recv) = peer.connection().open_bi().await?;
+    send.write_all(b"no request").await?;
+    send.finish()?;
+    recv.read_to_end(1024).await?;
+  }
+  assert!(
+    peer.object(&hash).await.is_err(),
+    "the open connection ends"
+  );
+  let again = async { faulty.connect(server.addr()).await?.object(&hash).await };
+  assert!(again.await.is_err(), "and another one serves nothing");
+  assert!(
+    server
+      .audit(
+        honest.addr(),
+        &Challenge {
+          shard: AUDITED,
+          chunks: vec![0],
+          nonce: [1; 16],
+        }
+      )
+      .await?
+      .is_none(),
+    "the node itself still calls others"
+  );
+  let peer = honest.connect(server.addr()).await?;
+  assert!(peer.object(&hash).await?.is_some(), "others are served");
+  for node in [faulty, honest, server] {
+    node.shutdown().await?;
+  }
+  Ok(())
+}
+
+#[tokio::test]
+async fn a_peer_over_the_request_limit_is_turned_away_unless_it_is_an_audited_holder() -> TestResult
+{
+  let holder_key = [35; 32];
+  let mut serving = config(33, AddressMode::Public, vec![]);
+  serving.serve.ban_time = 600;
+  serving.serve.peer_requests = 20;
+  let server = Network::bind(
+    &serving,
+    Arc::new(Fixed {
+      audited: Some(*iroh::SecretKey::from_bytes(&holder_key).public().as_bytes()),
+      ..Fixed::default()
+    }),
+  )
+  .await?;
+  for (seed, served) in [(34, false), (35, true)] {
+    let config = config(seed, AddressMode::Public, vec![]);
+    let client = Network::bind(&config, Arc::new(Fixed::default())).await?;
+    let peer = client.connect(server.addr()).await?;
+    for _ in 0..20 {
+      peer.object(&[1; 32]).await?;
+    }
+    assert_eq!(peer.object(&[1; 32]).await.is_ok(), served);
+    client.shutdown().await?;
+  }
+  server.shutdown().await?;
+
+  serving.serve.ban_time = 0;
+  assert!(matches!(serving.validate(), Err(NetError::Config(_))));
+  Ok(())
+}

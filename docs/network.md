@@ -117,6 +117,7 @@ Hashes and signatures already protect content, so fake nodes cannot alter data. 
 | Fake storage | Node accepts shards but does not keep them | Sampled chunk audits against the layout record ([audits](replication.md#audits)); holders that fail lose standing and their shards stop counting toward durability targets |
 | DHT Sybil | Thousands of fake nodes take over a DHT region | Proof-of-work NodeIDs, per-IP-range limits, disjoint-path lookups |
 | Download flood | A peer fetches far more than it serves | Reading is open by design; `serve.reader_rate` and `serve.peer_rate` cap what non-holders get, and audited holders are served first ([serving limits](production.md#serving-limits)) |
+| Protocol abuse | A peer floods a node with malformed messages or requests | The peer's key and its public address are banned for `serve.ban_time` ([serving limits](production.md#serving-limits)) |
 | Eclipse | New node only meets attacker nodes | Bootstrap from independent sources; keep some long-lived peers pinned |
 | Fake tombstones | A new catalog lists someone else's content and tombstones it | A tombstone affects only its own publisher's catalog; wider removal needs a blocklist feed the operator chose |
 | Junk catalogs | New publisher floods millions of meaningless records | Nodes replicate only catalogs they explicitly subscribe to; no catalog is trusted automatically |

@@ -442,6 +442,24 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::Number(0),
   },
+  // Requests a peer that is not an audited holder may make in a minute, on
+  // all protocols together, before it is banned; 0 for no limit.
+  OptionSpec {
+    name: "serve.peer_requests",
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: || Value::Number(0),
+  },
+  // How long a peer is turned away after repeated malformed messages or too
+  // many requests; 0 bans nobody.
+  OptionSpec {
+    name: "serve.ban_time",
+    kind: Kind::Seconds,
+    catalog: false,
+    file: false,
+    default: || Value::Number(600),
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,
