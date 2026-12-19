@@ -54,16 +54,19 @@ async fn rounds(nodes: &[Node], count: usize) -> Result<Vec<Upkeep>, Box<dyn Err
 /// two or three; a slow one, where answers arrive a round late, takes more.
 const MOST_ROUNDS: usize = 10;
 
-/// Runs upkeep rounds on every node at once until `settled` holds after one,
-/// for at most [`MOST_ROUNDS`]; returns every report.
+/// Runs upkeep rounds on every node at once until one ends without a failed
+/// catalog and with `settled` holding, for at most [`MOST_ROUNDS`]; returns
+/// every report.
 async fn settle(
   nodes: &[Node],
   settled: impl Fn(&[Node]) -> Result<bool, Box<dyn Error>>,
 ) -> Result<Vec<Upkeep>, Box<dyn Error>> {
   let mut reports = Vec::new();
   for _ in 0..MOST_ROUNDS {
-    reports.extend(rounds(nodes, 1).await?);
-    if settled(nodes)? {
+    let round = rounds(nodes, 1).await?;
+    let clean = round.iter().all(|upkeep| upkeep.failed.is_empty());
+    reports.extend(round);
+    if clean && settled(nodes)? {
       break;
     }
   }
@@ -197,7 +200,7 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
     Ok(true)
   };
   let upkeeps = settle(&nodes, placed).await?;
-  for upkeep in upkeeps.iter().rev().take(NODES) {
+  for upkeep in &upkeeps[upkeeps.len() - NODES..] {
     assert!(upkeep.failed.is_empty(), "{:?}", upkeep.failed);
   }
   for &content in files.keys() {
