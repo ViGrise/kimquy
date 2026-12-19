@@ -1,0 +1,96 @@
+//! The Kimquy desktop app: a window over a node.
+//!
+//! The app runs a node of its own, or uses the one `kimquy run` already runs
+//! on the same store folder. The page makes the calls of `kimquy-api`, the
+//! same ones a browser makes over HTTP.
+
+mod commands;
+mod host;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use kimquy_api::Api;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+
+use host::{NodeHost, places_of_this_user};
+
+/// First argument of this program when it reads a PDF file for the node.
+pub const PDF_TEXT: &str = "pdf-text";
+
+/// Writes the text of the PDF file `file` to `out`.
+pub fn write_pdf_text(file: &Path, out: &Path) -> Result<(), String> {
+  kimquy_search::write_pdf_text(file, out).map_err(|e| e.to_string())
+}
+
+/// Runs the app until the person quits it.
+pub fn run() -> Result<(), String> {
+  let app = tauri::Builder::default()
+    .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+    .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_opener::init())
+    .setup(|app| {
+      let places = places_of_this_user()?;
+      let host = Arc::new(NodeHost::new(places.clone(), app.handle().clone()));
+      host.start();
+      app.manage(Api::new(places, host.clone()));
+      app.manage(host);
+      tray(app.handle())?;
+      Ok(())
+    })
+    .on_window_event(|window, event| {
+      // The node keeps serving while the window is closed. Quitting, from
+      // the tray menu or the app menu, stops both.
+      if let WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        let _ = window.hide();
+      }
+    })
+    .invoke_handler(tauri::generate_handler![
+      commands::call,
+      commands::start_node,
+      commands::open_file,
+      commands::save_file,
+    ])
+    .build(tauri::generate_context!())
+    .map_err(|e| e.to_string())?;
+  app.run(|app, event| match event {
+    RunEvent::Exit => {
+      if let Some(host) = app.try_state::<Arc<NodeHost>>() {
+        host.stop();
+      }
+    }
+    #[cfg(target_os = "macos")]
+    RunEvent::Reopen { .. } => show(app),
+    _ => {}
+  });
+  Ok(())
+}
+
+fn show(app: &AppHandle) {
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+  }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+  let open = MenuItem::with_id(app, "open", "Open Kimquy", true, None::<&str>)?;
+  let quit = MenuItem::with_id(app, "quit", "Quit and stop the node", true, None::<&str>)?;
+  let mut tray = TrayIconBuilder::with_id("main")
+    .tooltip("Kimquy")
+    .menu(&Menu::with_items(app, &[&open, &quit])?)
+    .on_menu_event(|app, event| match event.id().as_ref() {
+      "open" => show(app),
+      "quit" => app.exit(0),
+      _ => {}
+    });
+  if let Some(icon) = app.default_window_icon() {
+    tray = tray.icon(icon.clone());
+  }
+  tray.build(app)?;
+  Ok(())
+}

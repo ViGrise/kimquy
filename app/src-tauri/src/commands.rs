@@ -1,0 +1,126 @@
+//! What the page may ask of the app.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use kimquy_api::{Api, ApiError, Call};
+use serde_json::Value;
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::host::NodeHost;
+
+/// File types that only show something when they open. Files come from
+/// anyone, so others, programs and pages among them, are saved and never
+/// opened.
+const VIEWED: [&str; 26] = [
+  "pdf", "epub", "txt", "md", "csv", "json", "jpg", "jpeg", "png", "gif", "webp", "tif", "tiff",
+  "bmp", "heic", "mp3", "m4a", "ogg", "opus", "flac", "wav", "mp4", "m4v", "mov", "webm", "mkv",
+];
+
+/// Runs work that may wait for the disk or the network.
+async fn waiting<T: Send + 'static>(
+  work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, String> {
+  tauri::async_runtime::spawn_blocking(work)
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+/// Answers one call of `kimquy-api`.
+#[tauri::command]
+pub async fn call(api: State<'_, Api>, request: Call) -> Result<Value, String> {
+  let api = api.inner().clone();
+  waiting(move || api.call(request)).await
+}
+
+/// Runs the node again after it stopped.
+#[tauri::command]
+pub fn start_node(host: State<'_, Arc<NodeHost>>) {
+  host.start();
+}
+
+/// Opens a file with the person's usual program for its type.
+#[tauri::command]
+pub async fn open_file(app: AppHandle, api: State<'_, Api>, content: String) -> Result<(), String> {
+  let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+  let api = api.inner().clone();
+  let path = waiting(move || {
+    let name = viewed_name(&api.record(&content)?.path)?;
+    let folder = cache.join("opened").join(&content);
+    let path = folder.join(name);
+    if !path.exists() {
+      fs::create_dir_all(&folder)?;
+      api.read(&content, &path)?;
+    }
+    Ok(path)
+  })
+  .await?;
+  app
+    .opener()
+    .open_path(path.to_string_lossy(), None::<&str>)
+    .map_err(|e| e.to_string())
+}
+
+/// Writes a file where the person chose to save it.
+#[tauri::command]
+pub async fn save_file(api: State<'_, Api>, content: String, out: PathBuf) -> Result<(), String> {
+  let api = api.inner().clone();
+  waiting(move || {
+    // The save dialog already asked about a file in the way. It goes only
+    // after the read succeeded.
+    let mut partial = out.clone().into_os_string();
+    partial.push(".kimquy-new");
+    let partial = PathBuf::from(partial);
+    if partial.exists() {
+      fs::remove_file(&partial)?;
+    }
+    api.read(&content, &partial)?;
+    fs::rename(&partial, &out)?;
+    Ok(())
+  })
+  .await
+}
+
+/// The name to open a file under, when its type is one that is only viewed.
+fn viewed_name(path: &str) -> Result<String, ApiError> {
+  let name = Path::new(path)
+    .file_name()
+    .and_then(|name| name.to_str())
+    .unwrap_or_default();
+  let viewed = name
+    .rsplit_once('.')
+    .is_some_and(|(_, ending)| VIEWED.contains(&ending.to_ascii_lowercase().as_str()));
+  if viewed {
+    Ok(name.into())
+  } else {
+    Err(ApiError::Refused(format!(
+      "{name} could run as a program or a page; save it and check it first"
+    )))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::viewed_name;
+
+  #[test]
+  fn only_files_that_show_something_are_opened() {
+    for name in ["a/Report.PDF", "reel 1.mp4", "sóng.txt"] {
+      assert!(viewed_name(name).is_ok(), "{name}");
+    }
+    for name in [
+      "setup.exe",
+      "photo.jpg.command",
+      "page.html",
+      "x.svg",
+      "pdf",
+      "run.sh",
+      "",
+    ] {
+      assert!(viewed_name(name).is_err(), "{name}");
+    }
+  }
+}

@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/manrope";
+
+@theme {
+  --font-sans: "DM Sans Variable", system-ui, sans-serif;
+  --font-display: "Manrope Variable", system-ui, sans-serif;
+
+  /* Dense type and controls: a window full of tables is read at a glance. */
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 13.5px;
+  --text-lg: 14.5px;
+  --text-xl: 17px;
+  --text-2xl: 20px;
+  --spacing-control: 30px;
+
+  --color-forest-950: #142a20;
+  --color-forest-900: #173a29;
+  --color-forest-850: #1e3a2a;
+  --color-forest-800: #1d4b32;
+  --color-forest-750: #294b35;
+  --color-forest-700: #345440;
+  --color-forest-600: #2b6b43;
+  --color-forest-500: #4b9970;
+  --color-mint-300: #9ecbaa;
+  --color-mint-200: #b4e5c5;
+  --color-mint-100: #e4f2e7;
+  --color-ink: #1b3929;
+  --color-muted: #5a6a5f;
+  --color-line: #dfe8e0;
+  --color-line-soft: #e8efe9;
+  --color-line-strong: #c9d8cc;
+  --color-empty: #e3ebe4;
+  --color-paper: #f3f6f3;
+  --color-warn: #d6a34b;
+  --color-warn-ink: #6b4a0f;
+  --color-warn-soft: #fbf1dc;
+  --color-bad: #c96c65;
+  --color-bad-ink: #7c2f2a;
+  --color-bad-soft: #f9e8e6;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-paper font-sans text-base leading-[1.45] text-ink antialiased;
+  }
+  button:not(:disabled),
+  select,
+  [role="switch"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid #6bc58a;
+    outline-offset: 1px;
+  }
+  /* A finger needs a larger target than a pointer. */
+  @media (pointer: coarse) {
+    :root {
+      --spacing-control: 44px;
+    }
+  }
+}
+
+@layer components {
+  /* Drawn here, since each webview draws its own rounded one. */
+  .select {
+    appearance: none;
+    padding-right: 26px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
+      linear-gradient(-45deg, transparent 50%, var(--color-muted) 50%);
+    background-position:
+      right 13px center,
+      right 8px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .slider {
+    appearance: none;
+    background:
+      linear-gradient(
+        to right,
+        var(--color-forest-500) var(--filled),
+        var(--color-empty) var(--filled)
+      )
+      center / 100% 4px no-repeat;
+  }
+  .slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 10px;
+    height: 18px;
+    background: var(--color-forest-800);
+  }
+  .slider::-moz-range-thumb {
+    width: 10px;
+    height: 18px;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-forest-800);
+  }
+}
