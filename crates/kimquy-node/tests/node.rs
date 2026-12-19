@@ -64,3 +64,42 @@ async fn a_subscriber_started_from_its_configuration_follows_a_published_catalog
   publisher.shutdown().await?;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_starts_before_its_seed_joins_once_the_seed_is_back() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  let seed = Node::start(
+    folder.path(),
+    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+  )
+  .await?;
+  let invite = seed.network().invite()?;
+  let addr = *seed
+    .network()
+    .addr()
+    .ip_addrs()
+    .next()
+    .ok_or("the seed has no address")?;
+  seed.shutdown().await?;
+
+  let early_folder = tempfile::tempdir()?;
+  let early = Node::start(
+    early_folder.path(),
+    NodeConfig::parse(&format!(
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n"
+    ))?,
+  )
+  .await?;
+  assert!(early.network().dht().snapshot().is_empty());
+  let seed = Node::start(
+    folder.path(),
+    NodeConfig::parse(&format!("[network]\nbind = \"{addr}\"\n"))?,
+  )
+  .await?;
+  early.upkeep().await?;
+  assert_eq!(early.network().dht().snapshot().len(), 1);
+
+  early.shutdown().await?;
+  seed.shutdown().await?;
+  Ok(())
+}

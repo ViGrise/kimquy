@@ -15,6 +15,7 @@ use kimquy_catalog::CatalogId;
 use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
+use kimquy_net::dht::NodeId;
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
 use kimquy_sources::{HttpSource, IrohBlobsSource, PluginSource, Source};
@@ -53,6 +54,8 @@ const PEERS_FILE: &str = "peers";
 const TRANSPORT_FOLDER: &str = "transport";
 /// Pieces the BitTorrent source downloads, until their range is read.
 const BITTORRENT_FOLDER: &str = "bittorrent";
+/// How long a starting node waits for its home relay.
+const RELAY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a stopping node waits for reads of its mounts.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Search index folder under the store folder.
@@ -182,6 +185,11 @@ impl Node {
         .with_standing(Arc::clone(&standing)),
     );
     let network = Network::bind(&net_config, provider).await?;
+    if !net_config.relays.is_empty() {
+      // The address record that peers and invites carry names the home relay,
+      // the only way to reach a relay-only node, and for it to reach others.
+      let _ = tokio::time::timeout(RELAY_TIMEOUT, network.online()).await;
+    }
     let cached = load_peers(&folder.join(PEERS_FILE))?;
     network.join(&cached, &net_config.seed_records()?).await;
     let mut search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
@@ -288,7 +296,14 @@ impl Node {
     report.folders = tokio::task::spawn_blocking(move || folders.scan(true))
       .await
       .map_err(|e| NodeError::Unavailable(e.to_string()))??;
-    self.network.join(&[], &[]).await;
+    let me = NodeId::of(&self.network.public_key());
+    if self.network.dht().find_node(me).await.is_empty() {
+      // Nobody this node knows answers: it started before its seeds, or the
+      // network was away.
+      let cached = load_peers(&self.folder.join(PEERS_FILE))?;
+      let seeds = self.config.net_config([0; 32])?.seed_records()?;
+      self.network.join(&cached, &seeds).await;
+    }
     let _ = self.network.dht().publish_address().await;
     let mut followed = self.config.subscriptions();
     for feed in self.config.blocklist_feeds()? {

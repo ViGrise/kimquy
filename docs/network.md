@@ -57,7 +57,7 @@ Nodes move data with one Iroh protocol, `kimquy/fetch/1`. Each request opens its
 3. Invite strings: `kimquy1:` followed by the node's signed address record in unpadded base64url. The record carries the public key, proof of work, relay and direct addresses, so the receiver verifies it before use; transport parameters join it with [pluggable transports](#pluggable-transports). Similar to a WireGuard config or a Tor bridge line; shared by QR, message or file.
 4. Peer cache from previous runs: up to 200 address records, newest first, tried before the seeds.
 
-Any one working source is enough to join.
+Any one working source is enough to join. A node waits up to 10 seconds for its home relay before it joins, so its address record and its invite name the relay. When no peer it knows answers, as after it started before its seeds or lost its connection, it asks its peer cache and seeds again in each upkeep round.
 
 While it runs, a node repeats an upkeep round: it refreshes its DHT neighborhood and address record, syncs each subscribed catalog, publishes the head and a holder record of each catalog it gives space to, drops expired DHT records and saves its peer cache. A catalog that fails to sync or publish is reported and retried in the next round without stopping the others.
 

@@ -41,6 +41,10 @@ pub fn parse_invite(text: &str) -> Result<AddressRecord, NetError> {
 /// Writes the peer cache: signed address records, at most [`MAX_CACHED`].
 /// The file is replaced whole, so a crash never leaves half a cache.
 pub fn save_peers(path: &Path, peers: &[AddressRecord]) -> Result<(), NetError> {
+  // A node cut off from the network knows nobody; its cache is the way back.
+  if peers.is_empty() {
+    return Ok(());
+  }
   let records = peers
     .iter()
     .take(MAX_CACHED)
