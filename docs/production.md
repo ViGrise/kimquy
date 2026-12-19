@@ -51,6 +51,15 @@ The operator installs the transport program and names it in `network.transport_c
 - A node with a transport must be relay-only, and every relay in `network.relays` must have a bridge, so no connection bypasses the transport; the configuration is refused otherwise.
 - A bridge line is `<transport> <ip:port> <relay URL> [key=value ...]`, for example `obfs4 192.0.2.3:443 https://relay.example.org cert=... iat-mode=0`.
 
+To run a bridge, install the transport program on a machine whose address is not blocked and start it in front of a relay:
+
+```sh
+kimquy bridge --command /usr/bin/lyrebird --listen 0.0.0.0:443 \
+  --public 192.0.2.3:443 --relay https://relay.example.org
+```
+
+It prints the bridge line. Give the line to readers directly, never in a public list: a censor who finds it blocks the address. A bridge holds no data and needs no node beside it.
+
 ## IP data files
 
 A node with IP data checks the locations that holders declare ([diversity limit](replication.md#declared-and-checked-locations)). The operator names the country and network files in `ip_data.country_file` and `ip_data.network_file`, in the MaxMind DB format. The IP data the project recommends is DB-IP's IP to Country Lite and IP to ASN Lite (CC BY 4.0), which the operator downloads; a node never fetches it itself.

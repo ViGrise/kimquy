@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ureq::Agent;
 use ureq::tls::TlsConfig;
+use ureq::{Agent, Proxy};
 
 use crate::{Source, SourceError};
 
@@ -17,11 +17,23 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Fetches files over HTTP and HTTPS.
 pub struct HttpSource {
   agent: Agent,
+  proxied: bool,
+}
+
+/// Reads a proxy URL. Only proxies that look up host names themselves are
+/// taken, since a lookup by the node would show which servers it reads.
+fn proxy_of(url: &str) -> Result<Proxy, SourceError> {
+  if !url.starts_with("socks5h://") && !url.starts_with("http://") {
+    return Err(unavailable(
+      "a proxy is socks5h://<host>:<port> or http://<host>:<port>",
+    ));
+  }
+  Proxy::new(url).map_err(unavailable)
 }
 
 impl Default for HttpSource {
   fn default() -> Self {
-    Self::new()
+    Self::with(None)
   }
 }
 
@@ -29,6 +41,17 @@ impl HttpSource {
   /// A client that verifies servers against the Mozilla root certificates
   /// with `ring` for TLS.
   pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// A client whose every connection and name lookup goes through `proxy`,
+  /// a `socks5h://` or `http://` (CONNECT) URL, so servers see the proxy's
+  /// address.
+  pub fn through(proxy: &str) -> Result<Self, SourceError> {
+    proxy_of(proxy).map(|proxy| Self::with(Some(proxy)))
+  }
+
+  fn with(proxy: Option<Proxy>) -> Self {
     // rustls offers its ring provider only through this function. What a
     // source returns is checked against hashes, so key exchange without
     // post-quantum groups does not change which bytes are accepted.
@@ -37,14 +60,16 @@ impl HttpSource {
     let tls = TlsConfig::builder()
       .unversioned_rustls_crypto_provider(Arc::new(provider))
       .build();
+    let proxied = proxy.is_some();
     let agent = Agent::config_builder()
+      .proxy(proxy)
       .tls_config(tls)
       .timeout_connect(Some(TIMEOUT))
       .timeout_recv_response(Some(TIMEOUT))
       .http_status_as_error(false)
       .build()
       .new_agent();
-    Self { agent }
+    Self { agent, proxied }
   }
 }
 
@@ -70,7 +95,7 @@ impl Source for HttpSource {
   }
 
   fn exposes_address(&self) -> bool {
-    true
+    !self.proxied
   }
 
   fn supports_ranges(&self) -> bool {

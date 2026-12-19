@@ -15,6 +15,13 @@ fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeE
     "{relay_only}\n[catalog.\"{CATALOG}\"]\nsources.http.enabled = true\n"
   ));
   assert!(refused.is_err());
+  // Through a proxy, servers see the proxy's address.
+  let proxied = NodeConfig::parse(&format!(
+    "{relay_only}\n[sources.http]\nenabled = true\nproxy = \"socks5h://127.0.0.1:9050\"\n"
+  ))?;
+  assert!(proxied.source_enabled("http", Scope::Catalog(catalog))?);
+  let leaking = "[sources.http]\nproxy = \"socks5://127.0.0.1:9050\"\n";
+  assert!(NodeConfig::parse(leaking).is_err());
   Ok(())
 }
 

@@ -22,6 +22,24 @@ pub struct Bridge {
   pub args: Vec<(String, String)>,
 }
 
+impl std::fmt::Display for Bridge {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let host = if self.relay_host.contains(':') {
+      format!("[{}]", self.relay_host)
+    } else {
+      self.relay_host.clone()
+    };
+    write!(f, "{} {} https://{host}", self.transport, self.addr)?;
+    if self.relay_port != 443 {
+      write!(f, ":{}", self.relay_port)?;
+    }
+    for (key, value) in &self.args {
+      write!(f, " {key}={value}")?;
+    }
+    Ok(())
+  }
+}
+
 impl std::str::FromStr for Bridge {
   type Err = WireError;
 

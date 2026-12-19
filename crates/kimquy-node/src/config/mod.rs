@@ -458,8 +458,9 @@ impl NodeConfig {
       return Ok(());
     }
     let plugins = self.plugins()?;
+    let proxied = self.http_proxy()?.is_some();
     let exposes = |source: &str| {
-      EXPOSING_SOURCES.contains(&source)
+      (EXPOSING_SOURCES.contains(&source) && !(source == "http" && proxied))
         || plugins
           .iter()
           .any(|p| p.name == source && p.exposes_address)
@@ -484,6 +485,14 @@ impl NodeConfig {
       }
     }
     Ok(())
+  }
+
+  /// `sources.http.proxy`: the proxy the HTTP source uses, if any.
+  pub fn http_proxy(&self) -> Result<Option<String>, NodeError> {
+    match self.get("sources.http.proxy", Scope::Global)?.0 {
+      Value::Text(url) => Ok(Some(url)),
+      _ => Ok(None),
+    }
   }
 
   /// Whether the external source `name` may be used for `catalog`:

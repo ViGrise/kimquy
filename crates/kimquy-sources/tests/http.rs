@@ -4,10 +4,10 @@
 
 use std::error::Error;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kimquy_content::{CodecChoice, CompressionOptions};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
@@ -139,5 +139,68 @@ fn shards_from_http_match_the_layout_or_are_refused() -> TestResult {
     group_shards(&source, &serve(forged)?, &layout, 1, &scratch),
     Err(SourceError::Mismatch)
   ));
+  Ok(())
+}
+
+/// The hosts a proxy was asked for.
+type NamedHosts = Arc<Mutex<Vec<String>>>;
+
+/// A SOCKS5 proxy that records the host each client names and connects
+/// every one to `server`.
+fn socks_proxy(server: String) -> Result<(String, NamedHosts), Box<dyn Error>> {
+  let listener = TcpListener::bind("127.0.0.1:0")?;
+  let address = listener.local_addr()?;
+  let named = Arc::new(Mutex::new(Vec::new()));
+  let record = Arc::clone(&named);
+  std::thread::spawn(move || {
+    for mut client in listener.incoming().flatten() {
+      let (server, record) = (server.clone(), Arc::clone(&record));
+      std::thread::spawn(move || -> std::io::Result<()> {
+        let mut head = [0; 2];
+        client.read_exact(&mut head)?;
+        client.read_exact(&mut vec![0; usize::from(head[1])])?;
+        client.write_all(&[5, 0])?;
+        let mut request = [0; 5];
+        client.read_exact(&mut request)?;
+        // Address type 3 is a host name, with its length.
+        let mut host = vec![0; usize::from(request[4])];
+        client.read_exact(&mut host)?;
+        client.read_exact(&mut [0; 2])?;
+        if let (3, Ok(mut record)) = (request[3], record.lock()) {
+          record.push(String::from_utf8_lossy(&host).into_owned());
+        }
+        client.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])?;
+        let upstream = TcpStream::connect(server)?;
+        let (mut from, mut to) = (client.try_clone()?, upstream.try_clone()?);
+        std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+        std::io::copy(&mut &upstream, &mut client)?;
+        client.shutdown(std::net::Shutdown::Both)
+      });
+    }
+  });
+  Ok((format!("socks5h://{address}"), named))
+}
+
+#[test]
+fn a_proxied_source_leaves_connections_and_name_lookups_to_the_proxy() -> TestResult {
+  let body = b"Non nuoc ngan nam".to_vec();
+  let url = serve(body.clone())?;
+  let server = url
+    .trim_start_matches("http://")
+    .trim_end_matches("/file")
+    .to_string();
+  let (proxy, named) = socks_proxy(server)?;
+  let source = HttpSource::through(&proxy)?;
+  // No resolver knows this name, so only the proxy can be asked for it.
+  let hidden = "http://archive.invalid/file";
+  assert_eq!(source.length(hidden)?, body.len() as u64);
+  let mut read = Vec::new();
+  source.read(hidden, 4..8, &mut read)?;
+  assert_eq!(read, &body[4..8]);
+  let named = named.lock().map_err(|_| "lock")?;
+  assert!(!named.is_empty() && named.iter().all(|host| host == "archive.invalid"));
+  assert!(!source.exposes_address());
+  // A proxy that takes addresses only would leave lookups to the node.
+  assert!(HttpSource::through("socks5://127.0.0.1:9050").is_err());
   Ok(())
 }

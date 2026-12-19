@@ -23,6 +23,7 @@ kimquy-content.workspace = true
 kimquy-erasure.workspace = true
 kimquy-store.workspace = true
 kimquy-search.workspace = true
+kimquy-wire.workspace = true
 clap.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
 

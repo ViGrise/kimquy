@@ -1,6 +1,7 @@
 //! Command dispatch and the helpers the commands share.
 
 mod args;
+mod bridge;
 mod catalog;
 mod config;
 mod folder;
@@ -45,6 +46,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
       note,
     } => publish::unpublish(&store, &config_path, content_id, catalog, reason, note),
     Command::Get { content_id, out } => get::get(&store, &config_path, content_id, out),
+    Command::Bridge(args) => bridge::bridge(&store, args),
     Command::Mount { folder } => mount::mount(&store, &config_path, folder),
     Command::Unmount { folder } => mount::unmount(&store, &config_path, folder),
     Command::Import { folder } => import::import(&store, &config_path, folder),

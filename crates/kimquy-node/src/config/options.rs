@@ -12,6 +12,7 @@ pub(super) enum Kind {
   Seconds,
   Flag,
   Path,
+  Proxy,
 }
 
 /// A declared option.
@@ -168,6 +169,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
+    default: || Value::None,
+  },
+  // The proxy the HTTP source reaches servers through, such as Tor's SOCKS port.
+  OptionSpec {
+    name: "sources.http.proxy",
+    kind: Kind::Proxy,
+    catalog: false,
+    file: false,
     default: || Value::None,
   },
   OptionSpec {

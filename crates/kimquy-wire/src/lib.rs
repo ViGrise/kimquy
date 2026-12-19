@@ -21,7 +21,7 @@ use std::path::Path;
 
 pub use bridge::Bridge;
 pub use proxy::ConnectProxy;
-pub use pt::ClientTransport;
+pub use pt::{ClientTransport, ServerTransport};
 
 /// Errors from a transport.
 #[derive(Debug, thiserror::Error)]

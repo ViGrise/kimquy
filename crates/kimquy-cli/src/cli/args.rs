@@ -1,5 +1,6 @@
 //! Command-line arguments and the help text they produce.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
@@ -70,6 +71,10 @@ pub enum Command {
     #[arg(long)]
     out: PathBuf,
   },
+  /// Runs a bridge: a pluggable transport server in front of a relay, for
+  /// readers on networks that block the relay. Prints the line readers put
+  /// in network.bridges, and runs until it is stopped.
+  Bridge(BridgeArgs),
   /// Mounts the catalogs the running node holds on an empty folder, as
   /// read-only files fetched when they are read.
   Mount {
@@ -253,4 +258,27 @@ pub struct PublishArgs {
   /// http=https://example.org/book.epub; repeat for several.
   #[arg(long = "source")]
   pub sources: Vec<String>,
+}
+
+/// Arguments of `kimquy bridge`.
+#[derive(Args)]
+pub struct BridgeArgs {
+  /// The transport server program, such as lyrebird.
+  #[arg(long)]
+  pub command: PathBuf,
+  /// The transport the program speaks.
+  #[arg(long, default_value = "obfs4")]
+  pub transport: String,
+  /// The address and port it listens on.
+  #[arg(long, default_value = "0.0.0.0:443")]
+  pub listen: SocketAddr,
+  /// The address and port readers reach it at.
+  #[arg(long)]
+  pub public: SocketAddr,
+  /// The URL of the relay it leads to.
+  #[arg(long)]
+  pub relay: String,
+  /// Where the relay listens; looked up from its URL when left out.
+  #[arg(long)]
+  pub relay_addr: Option<SocketAddr>,
 }

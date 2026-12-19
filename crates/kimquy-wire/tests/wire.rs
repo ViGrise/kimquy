@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use iroh::tls::CaTlsConfig;
 use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, Network};
-use kimquy_wire::{Bridge, ClientTransport, ConnectProxy};
+use kimquy_wire::{Bridge, ClientTransport, ConnectProxy, ServerTransport};
 use nothing::Nothing;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -67,6 +67,21 @@ async fn fake_transport() -> Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<d
   Ok((addr, seen))
 }
 
+/// A server standing in for a relay: it sends back what it gets.
+async fn echo() -> Result<SocketAddr, Box<dyn Error>> {
+  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+  let addr = listener.local_addr()?;
+  tokio::spawn(async move {
+    while let Ok((mut stream, _)) = listener.accept().await {
+      tokio::spawn(async move {
+        let (mut read, mut write) = stream.split();
+        let _ = tokio::io::copy(&mut read, &mut write).await;
+      });
+    }
+  });
+  Ok(addr)
+}
+
 async fn request(proxy: SocketAddr, target: &str) -> Result<(TcpStream, String), Box<dyn Error>> {
   let mut stream = TcpStream::connect(proxy).await?;
   stream
@@ -81,16 +96,7 @@ async fn request(proxy: SocketAddr, target: &str) -> Result<(TcpStream, String),
 
 #[tokio::test]
 async fn the_proxy_tunnels_only_to_relays_behind_a_bridge() -> TestResult {
-  let echo = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-  let echo_addr = echo.local_addr()?;
-  tokio::spawn(async move {
-    while let Ok((mut stream, _)) = echo.accept().await {
-      tokio::spawn(async move {
-        let (mut read, mut write) = stream.split();
-        let _ = tokio::io::copy(&mut read, &mut write).await;
-      });
-    }
-  });
+  let echo_addr = echo().await?;
   let (socks, seen) = fake_transport().await?;
   let bridge: Bridge =
     format!("obfs4 {echo_addr} https://relay.example.org cert=a;b iat-mode=0").parse()?;
@@ -125,6 +131,44 @@ async fn a_managed_transport_reports_its_socks_address() -> TestResult {
   assert_eq!(transport.socks(), SocketAddr::from(([127, 0, 0, 1], 5555)));
   let refused = ClientTransport::launch(sh, &["-c", script], "snowflake", state.path()).await;
   assert!(refused.is_err());
+  Ok(())
+}
+
+/// Runs both ends of a bridge with the real obfs4 program, named by
+/// `KIMQUY_LYREBIRD`.
+#[tokio::test]
+#[ignore = "needs lyrebird, named by KIMQUY_LYREBIRD"]
+async fn lyrebird_carries_a_tunnel_through_a_bridge_that_keeps_its_keys() -> TestResult {
+  let lyrebird = std::path::PathBuf::from(std::env::var("KIMQUY_LYREBIRD")?);
+  let relay = echo().await?;
+  let state = tempfile::tempdir()?;
+  let (server_state, client_state) = (state.path().join("server"), state.path().join("client"));
+  let any = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+  let launch = || ServerTransport::launch(&lyrebird, &[], "obfs4", &server_state, any, relay);
+  let first = launch().await?;
+  let args = first.args().to_vec();
+  drop(first);
+  let server = launch().await?;
+  assert_eq!(server.args(), args, "a restarted bridge keeps its line");
+
+  let bridge = Bridge {
+    transport: "obfs4".into(),
+    addr: server.listening(),
+    relay_host: "relay.example.org".into(),
+    relay_port: 443,
+    args,
+  };
+  let client = ClientTransport::launch(&lyrebird, &[], "obfs4", &client_state).await?;
+  let proxy = ConnectProxy::start(client.socks(), vec![bridge]).await?;
+  let (mut tunnel, head) = request(proxy.addr(), "relay.example.org:443").await?;
+  assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+  let sent = vec![7; 100_000];
+  let (mut read, mut write) = tunnel.split();
+  let mut back = vec![0; sent.len()];
+  let (wrote, got) = tokio::join!(write.write_all(&sent), read.read_exact(&mut back));
+  wrote?;
+  got?;
+  assert!(back == sent);
   Ok(())
 }
 

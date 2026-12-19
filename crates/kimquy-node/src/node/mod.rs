@@ -458,8 +458,13 @@ async fn start_sources(
   network: &Network,
   bittorrent: &Arc<BitTorrentClient>,
 ) -> Result<Vec<Arc<dyn Source>>, NodeError> {
+  let http = match config.http_proxy()? {
+    Some(proxy) => HttpSource::through(&proxy)
+      .map_err(|e| NodeError::Config(format!("sources.http.proxy: {e}")))?,
+    None => HttpSource::new(),
+  };
   let mut sources: Vec<Arc<dyn Source>> = vec![
-    Arc::new(HttpSource::new()),
+    Arc::new(http),
     Arc::new(IrohBlobsSource::new(
       network.endpoint().clone(),
       tokio::runtime::Handle::current(),

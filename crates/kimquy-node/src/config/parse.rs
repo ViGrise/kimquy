@@ -83,6 +83,14 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
     (Kind::Seconds, _) => return Err(wrong("a whole number of seconds")),
     (Kind::Path, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
     (Kind::Path, _) => return Err(wrong("a file path")),
+    (Kind::Proxy, Toml::String(url)) if kimquy_sources::HttpSource::through(&url).is_ok() => {
+      Value::Text(url)
+    }
+    (Kind::Proxy, _) => {
+      return Err(wrong(
+        "socks5h://<host>:<port> or http://<host>:<port>, a proxy that looks up host names itself",
+      ));
+    }
     (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
     (Kind::Flag, _) => return Err(wrong("true or false")),
   })

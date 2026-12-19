@@ -34,7 +34,7 @@ Sources are used only for content listed in the catalogs the node subscribes to,
 
 Each source has its own options ([configuration](configuration.md#sources)): enabled, fetch for readers, fetch for healing and a rate limit, set globally and overridable per catalog (enabling and the two uses also per file), and `sources.order` sets the order sources are tried in after Kimquy holders.
 
-Relay-only mode rejects any source that shows the node's address ([relay-fronted storage nodes](network.md#relay-fronted-storage-nodes)). Sources whose traffic goes through the configured pluggable transport, which relay-only mode would accept, are designed and not built yet.
+Relay-only mode rejects any source that shows the node's address ([relay-fronted storage nodes](network.md#relay-fronted-storage-nodes)). The HTTP source may be turned on in that mode when `sources.http.proxy` names a proxy, such as the SOCKS port of a Tor client the operator runs, which can itself use bridges: servers then see the proxy. The proxy must look up host names itself (`socks5h://` or `http://` with CONNECT), so the node's own resolver does not learn which archives it reads. A pluggable transport cannot carry sources by itself, because a bridge leads to one relay only.
 
 ## Built-in sources
 
