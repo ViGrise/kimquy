@@ -272,6 +272,9 @@ impl Node {
     };
     let params = &verified.header.defaults;
     let holders = self.holders(catalog, quota, params).await;
+    if quota > 0 {
+      lock(&self.rated).insert(catalog, holders.keys[1..].to_vec());
+    }
     let replication = if replicate {
       self.replicate(catalog, quota, &view, &holders).await?
     } else {

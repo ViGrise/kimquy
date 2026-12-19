@@ -123,7 +123,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `reputation.share` (give peers this node's signed [ratings](network.md#sybil-and-poisoning-resistance) of the holders it audits) | global | on |
+| `reputation.share` (give peers this node's signed [ratings](network.md#sybil-and-poisoning-resistance) of the holders of catalogs it gives space to; a node that only reads has none to give) | global | on |
 | `reputation.trusted` (public keys of nodes whose ratings count here, as `kimquy run` prints them) | global | none |
 
 ### `cache`

@@ -125,6 +125,9 @@ pub struct Node {
   standing: Arc<Mutex<Standing>>,
   /// What this node says of them, for peers that ask.
   shared_ratings: SharedRatings,
+  /// The holders of each catalog this node gives space to, which are the
+  /// ones its ratings may name.
+  rated: Mutex<HashMap<CatalogId, Vec<[u8; 32]>>>,
   /// What the nodes its operator trusts say.
   trusted: ratings::TrustedRatings,
   /// Layout records of files this node holds no shard of.
@@ -237,6 +240,7 @@ impl Node {
       publisher,
       standing,
       shared_ratings,
+      rated: Mutex::default(),
       trusted: ratings::TrustedRatings::load(folder, &config.trusted_nodes()?),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),

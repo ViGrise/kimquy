@@ -2,7 +2,7 @@
 //! it signs for others (`reputation.share`), and those it takes from nodes
 //! its operator trusts (`reputation.trusted`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -90,8 +90,19 @@ impl Node {
     };
     replace(&self.folder.join(STANDING_FILE), &standing)?;
     if self.config.shares_ratings()? {
-      let signed = self.network.sign_ratings(proven, now)?.encode()?;
-      *lock(&self.shared_ratings) = Some(signed);
+      // A node announces the catalogs it gives space to. Naming holders of
+      // others would tell which catalogs it only reads.
+      let announced: HashSet<[u8; 32]> = lock(&self.rated).values().flatten().copied().collect();
+      let named: BTreeMap<[u8; 32], u64> = proven
+        .into_iter()
+        .filter(|(holder, _)| announced.contains(holder))
+        .collect();
+      let signed = if named.is_empty() {
+        None
+      } else {
+        Some(self.network.sign_ratings(named, now)?.encode()?)
+      };
+      *lock(&self.shared_ratings) = signed;
     }
     let due: Vec<[u8; 32]> = {
       let kept = lock(&self.trusted.kept);

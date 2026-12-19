@@ -129,3 +129,5 @@ Signed ratings: a node that just joined knows nobody, so it may take the word of
 - Ratings count only from the nodes the operator named. Nobody is trusted by default, and trust is not passed on to the nodes a trusted node trusts.
 - They only lengthen the span of a holder that passes the node's own audits now. They never make a holder's shards count, change placement, or lift a lost standing.
 - They name holders in good standing alone, since a list of bad ones would let a signer harm others.
+
+Ratings name only holders of the catalogs the node gives space to, which it announces anyway. A node audits the holders of catalogs it only reads too, and naming those would tell which catalogs it reads, so a node that only reads shares no ratings.

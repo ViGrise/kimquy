@@ -1,6 +1,6 @@
 //! A node counts a holder that passes its own audits as established on the
 //! signed word of a node its operator trusts, and keeps what it knows of
-//! holders across a restart.
+//! holders across a restart. A node that only reads shares no ratings.
 
 use std::error::Error;
 use std::fs;
@@ -96,6 +96,22 @@ async fn the_word_of_a_trusted_node_counts_for_a_holder_that_passes_here_too() -
     "the holder alone is established"
   );
   assert_eq!(newcomer.network().ratings_of(&holder_key).await?, None);
+
+  // A node that only reads audits holders too, and tells nobody which: the
+  // list would show what it reads.
+  let reader_store = tempfile::tempdir()?;
+  let reading = format!(
+    "{bare}seeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+    library.network().invite()?
+  );
+  let reader = Node::start(reader_store.path(), NodeConfig::parse(&reading)?).await?;
+  let round = reader.upkeep().await?;
+  assert!(round.audits.iter().any(|(_, audits)| audits.passed > 0));
+  let reader_key = reader.network().public_key();
+  assert_eq!(library.network().ratings_of(&reader_key).await?, None);
+  let said = reader.network().ratings_of(&library_key).await?;
+  assert!(said.is_some_and(|ratings| ratings.since(&holder_key).is_some()));
+  reader.shutdown().await?;
 
   // A restart forgets neither its own audits nor the library's word.
   newcomer.shutdown().await?;
