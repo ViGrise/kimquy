@@ -128,9 +128,11 @@ panic = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
-# Proof-of-work and content hashing run often in tests; an unoptimized BLAKE3 makes them slow.
-[profile.dev.package.blake3]
-opt-level = 3
+# Tests run many nodes at once, so hashing, signatures and QUIC run often. Unoptimized,
+# the SIMD code paths of these crates (curve25519-dalek picks AVX2 on x86_64) are many
+# times slower than plain code.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 lto = "thin"
