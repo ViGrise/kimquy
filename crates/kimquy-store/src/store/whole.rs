@@ -7,10 +7,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use kimquy_content::{
-  Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, group_ranges,
-  prepare_stored_stream, read_stored_range,
+  Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, compress_stored_frame,
+  group_ranges, prepare_stored_stream, read_stored_range,
 };
-use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId};
+use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId, shard_size};
 use redb::{ReadableDatabase, ReadableTable};
 
 use super::{BLOBS, LINKED, Owner};
@@ -190,16 +190,34 @@ impl Store {
       .nth(id.group as usize)
       .ok_or_else(corrupt)?;
     let frames = self.frames(id.content_id)?;
-    let group = read_stored_range(&entry.path, layout.codec(), frames.as_ref(), range)?;
-    let mut shard = None;
-    GroupEncoder::new(layout.params()).encode(&group, |index, bytes| {
-      if index == usize::from(id.index) {
-        shard = Some(bytes.to_vec());
-      }
-      Ok(())
-    })?;
-    let shard = shard.ok_or_else(corrupt)?;
+    let (path, codec) = (&entry.path, layout.codec());
+    let read = |range| {
+      read_stored_range(path, codec, frames.as_ref(), range, |numbers| {
+        self.compressed.get(id.content_id, numbers, |number| {
+          compress_stored_frame(path, codec, frames.as_ref(), number)
+        })
+      })
+    };
+    let index = usize::from(id.index);
+    let shard = if index < layout.params().data() {
+      // A data shard is a slice of the group, so the rest of it is not read.
+      let size = shard_size(range.end - range.start, layout.params());
+      let start = range.end.min(range.start + (index * size) as u64);
+      let mut shard = read(start..range.end.min(start + size as u64))?;
+      shard.resize(size, 0);
+      shard
+    } else {
+      let mut parity = None;
+      GroupEncoder::new(layout.params()).encode(&read(range)?, |at, bytes| {
+        if at == index {
+          parity = Some(bytes.to_vec());
+        }
+        Ok(())
+      })?;
+      parity.ok_or_else(corrupt)?
+    };
     if blake3::hash(&shard).as_bytes() != &expected {
+      self.compressed.forget(id.content_id);
       return Err(corrupt());
     }
     Ok(shard)

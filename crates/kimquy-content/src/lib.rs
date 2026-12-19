@@ -23,7 +23,7 @@ pub use compression::{
   decode_stored_stream, prepare_stored_stream,
 };
 pub use content_id::{ContentId, read_hex, write_hex};
-pub use frames::{FrameTable, read_stored_range};
+pub use frames::{FrameTable, compress_stored_frame, read_stored_range};
 pub use groups::{group_ranges, group_size};
 pub use reader::OriginalReader;
 

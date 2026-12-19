@@ -4,6 +4,7 @@
 //! files, packs and whole files. The `redb` index is a cache over them, and
 //! [`Store::reindex`] rebuilds it from the folder.
 
+mod compressed;
 mod error;
 mod pack;
 mod reindex;
@@ -21,6 +22,7 @@ use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN};
 use kimquy_erasure::{LayoutId, LayoutRecord, ShardId};
 use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
+use compressed::CompressedFrames;
 pub use error::StoreError;
 use pack::{ENTRY_HEADER, PackLocation, Packs};
 pub use reindex::ReindexReport;
@@ -44,6 +46,7 @@ pub struct Store {
   db: Database,
   packs: Mutex<Packs>,
   layouts: Mutex<HashMap<ContentId, Arc<LayoutRecord>>>,
+  compressed: CompressedFrames,
 }
 
 impl Store {
@@ -64,6 +67,7 @@ impl Store {
       db,
       packs: Mutex::new(Packs::open(root.join("packs"))?),
       layouts: Mutex::new(HashMap::new()),
+      compressed: CompressedFrames::new(),
     };
     if rebuild {
       store.reindex()?;

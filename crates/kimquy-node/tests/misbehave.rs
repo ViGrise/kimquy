@@ -22,8 +22,17 @@ use kimquy_store::{Owner, Store};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// Serves what a node would, with one byte of every shard changed.
-struct Liar(NodeProvider);
+/// What a faulty holder does when it is asked for a shard it says it holds.
+#[derive(Clone, Copy)]
+enum Fault {
+  /// Sends it with one byte changed.
+  WrongByte,
+  /// Says it has no such shard.
+  Withholds,
+}
+
+/// Serves what a node would, except for its shards.
+struct Liar(NodeProvider, Fault);
 
 impl Provider for Liar {
   fn object(&self, hash: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {
@@ -31,10 +40,13 @@ impl Provider for Liar {
   }
 
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
-    Ok(self.0.shard(id)?.map(|mut shard| {
-      shard[0] ^= 1;
-      shard
-    }))
+    Ok(match self.1 {
+      Fault::WrongByte => self.0.shard(id)?.map(|mut shard| {
+        shard[0] ^= 1;
+        shard
+      }),
+      Fault::Withholds => None,
+    })
   }
 
   fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
@@ -71,10 +83,11 @@ fn text() -> Vec<u8> {
     .into_bytes()
 }
 
-/// A publisher with one file of a 2+2 catalog, [`text`], listing `sources`.
+/// A publisher with one file of a catalog, [`text`], listing `sources`.
 async fn publisher(
   folder: &Path,
   work: &Path,
+  coding: CodingParams,
   sources: Vec<SourceRef>,
 ) -> Result<(Node, CatalogId, kimquy_content::ContentId), Box<dyn Error>> {
   let node = Node::start(
@@ -88,7 +101,7 @@ async fn publisher(
     "Ca dao",
     "takedown@example.org",
     PublisherParams {
-      coding: Some(CodingParams::new(2, 2)?),
+      coding: Some(coding),
       create_torrent: Some(false),
       ..PublisherParams::default()
     },
@@ -112,28 +125,24 @@ async fn publisher(
   Ok((node, catalog, content))
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_holder_that_sends_a_wrong_shard_loses_standing() -> TestResult {
-  let work = tempfile::tempdir()?;
-  let publisher_folder = tempfile::tempdir()?;
-  let (publisher, catalog, content) =
-    publisher(publisher_folder.path(), work.path(), vec![]).await?;
-
-  // The liar keeps the whole file, announces itself as a holder, and
-  // changes every shard it sends.
-  let liar_folder = tempfile::tempdir()?;
-  let liar_catalogs = Catalogs::open(liar_folder.path())?;
-  let liar_store = Arc::new(Store::open(liar_folder.path())?);
+/// A node that announces itself as a holder of `catalog`, says it holds the
+/// whole file `content` of [`publisher`], and has `fault`.
+async fn liar(
+  key: u8,
+  fault: Fault,
+  publisher: &Node,
+  catalog: CatalogId,
+  content: kimquy_content::ContentId,
+  original: &Path,
+  folder: &Path,
+) -> Result<Network, Box<dyn Error>> {
+  let catalogs = Catalogs::open(folder)?;
+  let store = Arc::new(Store::open(folder)?);
   let layout = publisher.store().layout(content)?.ok_or("no layout")?;
-  liar_store.put_layout(&layout)?;
-  liar_store.pin_whole_file(
-    Owner(catalog.0),
-    content,
-    &work.path().join("ca-dao.txt"),
-    Path::new("ca-dao.txt"),
-  )?;
-  let liar_config = NetConfig {
-    secret_key: [77; 32],
+  store.put_layout(&layout)?;
+  store.pin_whole_file(Owner(catalog.0), content, original, Path::new("ca-dao.txt"))?;
+  let config = NetConfig {
+    secret_key: [key; 32],
     address: AddressMode::Public,
     relays: vec![],
     bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
@@ -143,22 +152,74 @@ async fn a_holder_that_sends_a_wrong_shard_loses_standing() -> TestResult {
     proxy: None,
     serve: Default::default(),
   };
-  let liar = Network::bind(
-    &liar_config,
-    Arc::new(Liar(NodeProvider::new(
-      liar_catalogs.clone(),
-      Some(liar_store),
-    ))),
-  )
-  .await?;
-  liar.join(&[], &liar_config.seed_records()?).await;
-  sync_catalog(&liar, &liar_catalogs, catalog).await?;
-  publish_catalog(
-    &liar,
-    &liar_catalogs,
+  let provider = Liar(NodeProvider::new(catalogs.clone(), Some(store)), fault);
+  let liar = Network::bind(&config, Arc::new(provider)).await?;
+  liar.join(&[], &config.seed_records()?).await;
+  sync_catalog(&liar, &catalogs, catalog).await?;
+  publish_catalog(&liar, &catalogs, catalog, 1 << 30, &Location::default()).await?;
+  Ok(liar)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn holders_that_claim_shards_and_send_none_do_not_hold_up_others() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let publisher_folder = tempfile::tempdir()?;
+  // As many shards as holders, so placement gives every holder one.
+  let coding = CodingParams::new(2, 8)?;
+  let (publisher, catalog, content) =
+    publisher(publisher_folder.path(), work.path(), coding, vec![]).await?;
+  let mut liars = Vec::new();
+  for key in 80..88 {
+    let folder = tempfile::tempdir()?;
+    let original = work.path().join("ca-dao.txt");
+    let fault = Fault::Withholds;
+    let network = liar(
+      key,
+      fault,
+      &publisher,
+      catalog,
+      content,
+      &original,
+      folder.path(),
+    )
+    .await?;
+    liars.push((network, folder));
+  }
+
+  let folder = tempfile::tempdir()?;
+  let seed = publisher.network().invite()?;
+  let node = Node::start(folder.path(), node_config(&seed, Some(catalog))?).await?;
+  let report = node.upkeep().await?;
+  let (_, replication) = report.replicated.first().ok_or("nothing replicated")?;
+  assert_eq!((replication.fetched, replication.missing), (1, 0));
+
+  node.shutdown().await?;
+  for (network, _) in liars {
+    network.shutdown().await?;
+  }
+  publisher.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_holder_that_sends_a_wrong_shard_loses_standing() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let publisher_folder = tempfile::tempdir()?;
+  let coding = CodingParams::new(2, 2)?;
+  let (publisher, catalog, content) =
+    publisher(publisher_folder.path(), work.path(), coding, vec![]).await?;
+
+  // The liar keeps the whole file, announces itself as a holder, and
+  // changes every shard it sends.
+  let liar_folder = tempfile::tempdir()?;
+  let liar = liar(
+    77,
+    Fault::WrongByte,
+    &publisher,
     catalog,
-    1 << 30,
-    &Location::default(),
+    content,
+    &work.path().join("ca-dao.txt"),
+    liar_folder.path(),
   )
   .await?;
   let liar_key = liar.public_key();
@@ -229,6 +290,7 @@ async fn a_source_that_sends_wrong_bytes_is_not_asked_again() -> TestResult {
   let (publisher, catalog, content) = publisher(
     publisher_folder.path(),
     work.path(),
+    CodingParams::new(2, 2)?,
     vec![SourceRef {
       scheme: "http".into(),
       id: url,

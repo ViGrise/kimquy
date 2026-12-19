@@ -25,9 +25,14 @@ use crate::node::{Node, lock};
 use crate::{NodeError, Scope};
 use group::GroupRound;
 
-/// How long a holder may take to connect, send a shard or answer an audit.
+/// How long a holder may take to connect, say what it holds or answer an
+/// audit.
 /// It allows for one relay hop.
 const PEER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a holder may take to send a shard. One that keeps the whole file
+/// may have to compress and encode the shard's group first.
+const SHARD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What one replication round did for a catalog.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

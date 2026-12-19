@@ -7,7 +7,7 @@ use kimquy_content::ContentId;
 use kimquy_erasure::ShardId;
 use kimquy_net::Peer;
 
-use super::PEER_TIMEOUT;
+use super::{PEER_TIMEOUT, SHARD_TIMEOUT};
 use crate::node::Node;
 
 /// How long a shard takes from a holder that readers queue for.
@@ -84,16 +84,48 @@ impl<'a> Peers<'a> {
     self.held.get(&(key, content)).and_then(Option::as_deref)
   }
 
-  /// Shard `id` from the holder `key`, when it matches `hash`.
+  /// Shard `id` from the holder `key`, when it matches `hash`. A holder that
+  /// takes longer than [`SHARD_TIMEOUT`] is asked nothing more this round.
   pub(in crate::node) async fn shard(
     &mut self,
     key: [u8; 32],
     id: ShardId,
     hash: &[u8; 32],
   ) -> Option<Vec<u8>> {
+    self.shard_within(key, id, hash, SHARD_TIMEOUT).await
+  }
+
+  /// [`Peers::shard`] for a reader that turns elsewhere at `deadline`, if
+  /// it has one, but waits at least [`PEER_TIMEOUT`].
+  pub(in crate::node) async fn shard_before(
+    &mut self,
+    key: [u8; 32],
+    id: ShardId,
+    hash: &[u8; 32],
+    deadline: Option<Instant>,
+  ) -> Option<Vec<u8>> {
+    let patience = deadline.map_or(SHARD_TIMEOUT, |deadline| {
+      deadline
+        .saturating_duration_since(Instant::now())
+        .clamp(PEER_TIMEOUT, SHARD_TIMEOUT)
+    });
+    self.shard_within(key, id, hash, patience).await
+  }
+
+  async fn shard_within(
+    &mut self,
+    key: [u8; 32],
+    id: ShardId,
+    hash: &[u8; 32],
+    patience: Duration,
+  ) -> Option<Vec<u8>> {
     let asked = Instant::now();
     let peer = self.get(key).await?;
-    let answer = tokio::time::timeout(PEER_TIMEOUT, peer.shard(id)).await;
+    let answer = tokio::time::timeout(patience, peer.shard(id)).await;
+    if answer.is_err() && patience >= SHARD_TIMEOUT {
+      self.open.insert(key, None);
+      return None;
+    }
     if asked.elapsed() >= SLOW
       && let Ok(public_key) = iroh::PublicKey::from_bytes(&key)
     {

@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use zeekstd::SeekTable;
 
@@ -47,6 +48,14 @@ impl FrameTable {
     self.frame_ends.last().copied().unwrap_or(0)
   }
 
+  fn frame_start(&self, number: usize) -> u64 {
+    number
+      .checked_sub(1)
+      .and_then(|before| self.frame_ends.get(before))
+      .copied()
+      .unwrap_or(0)
+  }
+
   /// Serializes the table for a cache.
   pub fn to_bytes(&self) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 + 8 * self.frame_ends.len() + self.seek_table.len());
@@ -77,45 +86,39 @@ impl FrameTable {
 }
 
 /// Returns bytes `range` of the stored stream of `original`, without the
-/// stored stream on disk. For a compressed stream it compresses the frames
-/// that overlap the range again with the encoder settings the codec names;
-/// `frames` must then be the stream's [`FrameTable`].
+/// stored stream on disk. For a compressed stream, `frames` must be the
+/// stream's [`FrameTable`], and `compressed` returns the frames with the
+/// numbers it is given, as [`compress_stored_frame`] makes them.
 pub fn read_stored_range(
   original: &Path,
   codec: &Codec,
   frames: Option<&FrameTable>,
   range: Range<u64>,
+  compressed: impl FnOnce(Range<usize>) -> Result<Vec<Arc<Vec<u8>>>, ContentError>,
 ) -> Result<Vec<u8>, ContentError> {
-  let mut file = File::open(original)?;
-  let Codec::ZstdSeekable {
-    level, frame_size, ..
-  } = codec
-  else {
-    let mut out = vec![0u8; (range.end - range.start) as usize];
+  let length = (range.end - range.start) as usize;
+  if !matches!(codec, Codec::ZstdSeekable { .. }) {
+    let mut file = File::open(original)?;
+    let mut out = vec![0u8; length];
     file.seek(SeekFrom::Start(range.start))?;
     file.read_exact(&mut out)?;
     return Ok(out);
-  };
-  let table = frames.ok_or_else(|| ContentError::Zstd("a frame table is needed".into()))?;
-  let mut out = Vec::with_capacity((range.end - range.start) as usize);
+  }
+  let table = frames.ok_or_else(no_table)?;
+  let mut out = Vec::with_capacity(length);
   let first = table.frame_ends.partition_point(|&end| end <= range.start);
-  let mut raw = vec![0u8; *frame_size as usize];
-  for (i, &end) in table.frame_ends.iter().enumerate().skip(first) {
-    let start = if i == 0 { 0 } else { table.frame_ends[i - 1] };
-    if start >= range.end {
-      break;
+  let last = table
+    .frame_ends
+    .partition_point(|&end| end < range.end)
+    .saturating_add(1)
+    .min(table.frame_ends.len());
+  if first < last {
+    for (number, frame) in (first..last).zip(compressed(first..last)?) {
+      let start = table.frame_start(number);
+      let from = range.start.max(start) - start;
+      let to = range.end.min(start + frame.len() as u64) - start;
+      out.extend_from_slice(&frame[from as usize..to as usize]);
     }
-    file.seek(SeekFrom::Start(i as u64 * u64::from(*frame_size)))?;
-    let n = read_up_to(&mut file, &mut raw)?;
-    let frame = compress_frame(*level, &raw[..n])?;
-    if frame.len() as u64 != end - start {
-      return Err(ContentError::Zstd(format!(
-        "frame {i} compresses to a different length"
-      )));
-    }
-    let from = range.start.max(start) - start;
-    let to = range.end.min(end) - start;
-    out.extend_from_slice(&frame[from as usize..to as usize]);
   }
   let frames_len = table.frames_len();
   if range.end > frames_len {
@@ -128,6 +131,39 @@ pub fn read_stored_range(
     out.extend_from_slice(tail);
   }
   Ok(out)
+}
+
+/// Compresses frame `number` of the stored stream of `original` again, with
+/// the encoder settings `codec` names.
+pub fn compress_stored_frame(
+  original: &Path,
+  codec: &Codec,
+  frames: Option<&FrameTable>,
+  number: usize,
+) -> Result<Vec<u8>, ContentError> {
+  let Codec::ZstdSeekable {
+    level, frame_size, ..
+  } = codec
+  else {
+    return Err(ContentError::Zstd("the stream is not compressed".into()));
+  };
+  let table = frames.ok_or_else(no_table)?;
+  let mut file = File::open(original)?;
+  let mut raw = vec![0u8; *frame_size as usize];
+  file.seek(SeekFrom::Start(number as u64 * u64::from(*frame_size)))?;
+  let n = read_up_to(&mut file, &mut raw)?;
+  let frame = compress_frame(*level, &raw[..n])?;
+  let end = table.frame_ends.get(number).copied().unwrap_or_default();
+  if table.frame_start(number) + frame.len() as u64 != end {
+    return Err(ContentError::Zstd(format!(
+      "frame {number} compresses to a different length"
+    )));
+  }
+  Ok(frame)
+}
+
+fn no_table() -> ContentError {
+  ContentError::Zstd("a frame table is needed".into())
 }
 
 fn read_up_to(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -204,7 +240,19 @@ mod tests {
 
       let end = published.len() as u64;
       for range in [0..end, 0..1, 7..end / 2, end / 3..end - 3, end - 20..end] {
-        let regenerated = read_stored_range(&original, &stream.codec, Some(&table), range.clone())?;
+        let regenerated = read_stored_range(
+          &original,
+          &stream.codec,
+          Some(&table),
+          range.clone(),
+          |numbers| {
+            numbers
+              .map(|n| {
+                compress_stored_frame(&original, &stream.codec, Some(&table), n).map(Arc::new)
+              })
+              .collect()
+          },
+        )?;
         assert_eq!(
           regenerated,
           published[range.start as usize..range.end as usize],

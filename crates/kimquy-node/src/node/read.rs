@@ -273,7 +273,7 @@ impl Node {
           break 'holders;
         }
         if shards.get(index).is_some_and(Option::is_none)
-          && let Some(bytes) = peers.shard(key, id(index), hash).await
+          && let Some(bytes) = peers.shard_before(key, id(index), hash, deadline).await
         {
           shards[index] = Some(bytes);
           found += 1;

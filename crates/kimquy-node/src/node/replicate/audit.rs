@@ -137,7 +137,13 @@ impl Node {
       if claims.is_empty() {
         continue;
       }
-      let (group, index) = claims[pick(claims.len())];
+      let (group, mut index) = claims[pick(claims.len())];
+      let params = layout.params();
+      if claims.iter().filter(|(g, _)| *g == group).count() >= params.total() {
+        // A holder of the whole group computes parity shards from its data
+        // shards, so a data shard proves as much at a fraction of the work.
+        index = pick(params.data()) as u16;
+      }
       let (Some(hash), Some(group_len)) = (
         layout.shard_hash(group as usize, usize::from(index)),
         layout.group_len(group as usize),
@@ -160,7 +166,7 @@ impl Node {
           index,
         },
         *hash,
-        shard_size(group_len, layout.params()) as u64,
+        shard_size(group_len, params) as u64,
       );
     }
     Target::Nothing

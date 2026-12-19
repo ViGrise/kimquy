@@ -132,30 +132,10 @@ impl GroupRound<'_, '_> {
           if claims.is_none() {
             claims = Some(self.claims().await);
           }
-          let claimed = claims.as_deref().unwrap_or_default();
-          match decide(&placed, index, claimed, &counted, threshold) {
-            Heal::Fetch(holder) => {
-              match self.peers.shard(self.holders.keys[holder], id, &hash).await {
-                Some(bytes) => {
-                  self.pace.spend(bytes.len() as u64).await;
-                  self.keep(index, &bytes)?;
-                  self.report.fetched += 1;
-                }
-                None => self.report.missing += 1,
-              }
-            }
-            Heal::Wait => self.report.waiting += 1,
-            Heal::Rebuild if !self.healing => self.report.waiting += 1,
-            Heal::Rebuild => {
-              if self.rebuild(&placed, index, claimed).await? {
-                self.report.rebuilt += 1;
-              } else if self.rebuild_from_sources(&placed, index, claimed).await? {
-                self.report.from_sources += 1;
-              } else {
-                self.report.missing += 1;
-              }
-            }
-          }
+          let claimed = claims.get_or_insert_default();
+          self
+            .obtain(&placed, index, claimed, &counted, threshold)
+            .await?;
         }
         Some(0) => {}
         Some(holder) if self.held.contains(&id) => {
@@ -189,6 +169,57 @@ impl GroupRound<'_, '_> {
       }
     }
     Ok(())
+  }
+
+  /// Fetches or rebuilds shard `wanted`, which placement assigns to this
+  /// node. A holder that says it holds the shard and does not deliver it is
+  /// taken out of `claims` for that shard, so claims alone cannot hold up
+  /// the others.
+  async fn obtain(
+    &mut self,
+    placed: &[Option<usize>],
+    wanted: usize,
+    claims: &mut [Option<BTreeSet<usize>>],
+    counted: &[bool],
+    threshold: usize,
+  ) -> Result<(), NodeError> {
+    let hash = self.hash(wanted)?;
+    let mut undelivered = false;
+    loop {
+      match decide(placed, wanted, claims, counted, threshold) {
+        Heal::Fetch(holder) => {
+          let key = self.holders.keys[holder];
+          if let Some(bytes) = self.peers.shard(key, self.id(wanted), &hash).await {
+            self.pace.spend(bytes.len() as u64).await;
+            self.keep(wanted, &bytes)?;
+            self.report.fetched += 1;
+            return Ok(());
+          }
+          undelivered = true;
+          if let Some(Some(claimed)) = claims.get_mut(holder) {
+            claimed.remove(&wanted);
+          }
+        }
+        Heal::Rebuild if self.healing => {
+          if self.rebuild(placed, wanted, claims).await? {
+            self.report.rebuilt += 1;
+          } else if self.rebuild_from_sources(placed, wanted, claims).await? {
+            self.report.from_sources += 1;
+          } else {
+            self.report.missing += 1;
+          }
+          return Ok(());
+        }
+        Heal::Wait | Heal::Rebuild => {
+          if undelivered {
+            self.report.missing += 1;
+          } else {
+            self.report.waiting += 1;
+          }
+          return Ok(());
+        }
+      }
+    }
   }
 
   fn group_len(&self) -> Result<u64, NodeError> {

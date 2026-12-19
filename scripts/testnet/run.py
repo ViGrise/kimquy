@@ -220,7 +220,7 @@ def samples():
     files = {}
     for size in [17, 70_000, 3 * MIB, 9 * MIB + 1]:
         files[f"noise/{size}.bin"] = chance.randbytes(size)
-    for lines in [1, 4_000, 400_000]:
+    for lines in [1, 4_000, 400_000, 1_200_000]:
         text = "".join(f"{n} {chance.random()} trăm năm trong cõi người ta\n" for n in range(lines))
         files[f"text/{lines}.txt"] = text.encode()
     return files
