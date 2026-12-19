@@ -94,7 +94,7 @@ fn titles(index: &SearchIndex, query: &Search) -> Result<Vec<String>, Box<dyn Er
 fn typed_words_find_files_without_accents_or_case() -> TestResult {
   let mut index = SearchIndex::in_memory()?;
   let catalog = CatalogId([9; 32]);
-  index.update_catalog(catalog, &view(&texts()?))?;
+  index.update_catalog(catalog, &view(&texts()?), &|_| None)?;
 
   assert_eq!(
     titles(&index, &search("nguyen du"))?,
@@ -124,7 +124,7 @@ fn typed_words_find_files_without_accents_or_case() -> TestResult {
 #[test]
 fn filters_narrow_the_results() -> TestResult {
   let mut index = SearchIndex::in_memory()?;
-  index.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+  index.update_catalog(CatalogId([9; 32]), &view(&texts()?), &|_| None)?;
   let mut other = Branch::new();
   other.add(record(
     4,
@@ -133,7 +133,7 @@ fn filters_narrow_the_results() -> TestResult {
     "en",
     License::Spdx("CC0-1.0".into()),
   ))?;
-  index.update_catalog(CatalogId([8; 32]), &view(&other))?;
+  index.update_catalog(CatalogId([8; 32]), &view(&other), &|_| None)?;
 
   let english = Search {
     language: Some("en".into()),
@@ -163,7 +163,7 @@ fn an_update_drops_removed_files_and_survives_reopening() -> TestResult {
   let other = CatalogId([8; 32]);
   {
     let mut index = SearchIndex::open(folder.path())?;
-    index.update_catalog(catalog, &view(&texts()?))?;
+    index.update_catalog(catalog, &view(&texts()?), &|_| None)?;
     let mut notes = Branch::new();
     notes.add(record(
       4,
@@ -172,7 +172,7 @@ fn an_update_drops_removed_files_and_survives_reopening() -> TestResult {
       "en",
       License::Spdx("CC0-1.0".into()),
     ))?;
-    index.update_catalog(other, &view(&notes))?;
+    index.update_catalog(other, &view(&notes), &|_| None)?;
 
     let mut branch = texts()?;
     branch.remove(Tombstone {
@@ -182,7 +182,7 @@ fn an_update_drops_removed_files_and_survives_reopening() -> TestResult {
       time: 200,
       extensions: Vec::new(),
     })?;
-    index.update_catalog(catalog, &view(&branch))?;
+    index.update_catalog(catalog, &view(&branch), &|_| None)?;
   }
   let mut index = SearchIndex::open(folder.path())?;
   assert_eq!(
@@ -198,7 +198,7 @@ fn an_update_drops_removed_files_and_survives_reopening() -> TestResult {
 #[test]
 fn directory_listings_are_searched_apart_from_files() -> TestResult {
   let mut index = SearchIndex::in_memory()?;
-  index.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+  index.update_catalog(CatalogId([9; 32]), &view(&texts()?), &|_| None)?;
   let mut directory = Branch::new();
   directory.add(DirectoryEntry {
     catalog: CatalogId([9; 32]),
@@ -236,7 +236,7 @@ fn years_and_sizes_filter_files() -> TestResult {
     branch.add(book)?;
   }
   let mut index = SearchIndex::in_memory()?;
-  index.update_catalog(CatalogId([9; 32]), &view(&branch))?;
+  index.update_catalog(CatalogId([9; 32]), &view(&branch), &|_| None)?;
 
   let nineteenth = Search {
     years: Some(1801..=1900),
@@ -265,7 +265,7 @@ fn a_reader_searches_while_the_node_holds_the_index() -> TestResult {
     Err(kimquy_search::SearchError::NotBuilt)
   ));
   let mut writer = SearchIndex::open(folder.path())?;
-  writer.update_catalog(CatalogId([9; 32]), &view(&texts()?))?;
+  writer.update_catalog(CatalogId([9; 32]), &view(&texts()?), &|_| None)?;
 
   let mut reader = SearchIndex::open_read_only(folder.path())?;
   assert_eq!(titles(&reader, &search("tien"))?, ["Lục Vân Tiên"]);
@@ -273,5 +273,45 @@ fn a_reader_searches_while_the_node_holds_the_index() -> TestResult {
     reader.remove_catalog(CatalogId([9; 32])),
     Err(kimquy_search::SearchError::ReadOnly)
   ));
+  Ok(())
+}
+
+#[test]
+fn contents_of_whole_files_are_found_until_the_file_is_released() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  let path = folder.path().join("kieu.html");
+  std::fs::write(
+    &path,
+    "<p>Tr&#259;m năm trong cõi người ta</p><script>var hidden;</script>",
+  )?;
+  let mut branch = texts()?;
+  let mut page = record(4, "Bản nôm", &[], "vi", public_domain());
+  page.media_type = "text/html; charset=utf-8".into();
+  branch.add(page)?;
+  let mut image = record(5, "Bìa sách", &[], "vi", public_domain());
+  image.media_type = "image/png".into();
+  branch.add(image)?;
+  let view = view(&branch);
+  let whole = |content: ContentId| (content.0[0] >= 4).then(|| path.clone());
+
+  let catalog = CatalogId([9; 32]);
+  let mut index = SearchIndex::in_memory()?;
+  index.update_catalog(catalog, &view, &|_| None)?;
+  assert!(titles(&index, &search("tram nam"))?.is_empty());
+  // A file that becomes whole later is indexed, though its record is the same.
+  index.update_catalog(catalog, &view, &whole)?;
+  assert_eq!(titles(&index, &search("tram nam"))?, ["Bản nôm"]);
+  assert_eq!(titles(&index, &search("\"cõi người\" nôm"))?, ["Bản nôm"]);
+  assert!(titles(&index, &search("hidden"))?.is_empty());
+
+  // Contents are read once: the entry stays as it is when the file is gone
+  // from disk but still said to be kept.
+  std::fs::remove_file(&path)?;
+  index.update_catalog(catalog, &view, &whole)?;
+  assert_eq!(titles(&index, &search("tram nam"))?, ["Bản nôm"]);
+
+  index.update_catalog(catalog, &view, &|_| None)?;
+  assert!(titles(&index, &search("tram nam"))?.is_empty());
+  assert_eq!(titles(&index, &search("nom"))?, ["Bản nôm"]);
   Ok(())
 }

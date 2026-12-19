@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use kimquy_bittorrent::{BitTorrentClient, BitTorrentSource};
-use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
+use kimquy_catalog::CatalogId;
 use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::Network;
 use kimquy_net::bootstrap::{load_peers, save_peers};
@@ -22,6 +22,7 @@ use kimquy_store::Store;
 use kimquy_wire::Wire;
 use tokio::sync::Notify;
 
+mod index;
 mod locations;
 mod needs;
 mod pace;
@@ -102,7 +103,7 @@ pub struct Node {
   folder: PathBuf,
   search: Arc<Mutex<SearchIndex>>,
   /// The head each catalog's search entries were built from.
-  indexed: Mutex<HashMap<CatalogId, Vec<u8>>>,
+  indexed: Mutex<HashMap<CatalogId, index::Indexed>>,
   config: NodeConfig,
   network: Network,
   catalogs: Catalogs,
@@ -343,75 +344,6 @@ impl Node {
       &self.network.dht().snapshot(),
     )?;
     Ok(report)
-  }
-
-  /// Rebuilds the search entries of each subscribed or published catalog
-  /// whose head changed, and drops the entries of every other catalog.
-  async fn index(&self) -> Result<Vec<CatalogId>, NodeError> {
-    let mut wanted = self.config.subscriptions();
-    wanted.extend(self.published()?);
-    let mut changed = Vec::new();
-    for catalog in &wanted {
-      if let Some(head) = self.catalogs.head(catalog)? {
-        let bytes = head.encode()?;
-        if lock(&self.indexed).get(catalog) != Some(&bytes) {
-          changed.push((*catalog, bytes));
-        }
-      }
-    }
-    let dropped: Vec<CatalogId> = self
-      .catalogs
-      .known()?
-      .into_iter()
-      .filter(|c| !wanted.contains(c))
-      .collect();
-    let (catalogs, search) = (self.catalogs.clone(), Arc::clone(&self.search));
-    let done =
-      tokio::task::spawn_blocking(move || -> Result<Vec<(CatalogId, Vec<u8>)>, NodeError> {
-        let mut index = lock(&search);
-        let search_error = |e: kimquy_search::SearchError| NodeError::Unavailable(e.to_string());
-        for catalog in dropped {
-          index.remove_catalog(catalog).map_err(search_error)?;
-        }
-        let mut done = Vec::new();
-        for (catalog, bytes) in changed {
-          let kind = match catalogs.head(&catalog)? {
-            Some(head) => head.verify()?.0.header.kind,
-            None => continue,
-          };
-          // A catalog whose trees are not all here yet is indexed after a later sync.
-          let built = match kind {
-            CatalogKind::Content => match catalogs.view::<Record>(&catalog) {
-              Ok(Some((_, view))) => index
-                .update_catalog(catalog, &view)
-                .map_err(search_error)
-                .map(|()| true)?,
-              _ => false,
-            },
-            CatalogKind::Directory => match catalogs.view::<DirectoryEntry>(&catalog) {
-              Ok(Some((_, view))) => index
-                .update_directory(catalog, &view)
-                .map_err(search_error)
-                .map(|()| true)?,
-              _ => false,
-            },
-            CatalogKind::Blocklist => true,
-          };
-          if built {
-            done.push((catalog, bytes));
-          }
-        }
-        Ok(done)
-      })
-      .await
-      .map_err(|e| NodeError::Unavailable(e.to_string()))??;
-    let mut indexed = lock(&self.indexed);
-    let mut rebuilt = Vec::new();
-    for (catalog, bytes) in done {
-      indexed.insert(catalog, bytes);
-      rebuilt.push(catalog);
-    }
-    Ok(rebuilt)
   }
 
   /// Audits every other holder of `catalog` once. Upkeep audits a sample

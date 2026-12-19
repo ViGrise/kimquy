@@ -3,10 +3,12 @@
 
 use std::error::Error;
 use std::fs;
+use std::path::Path;
 
 use kimquy_catalog::{CatalogId, License, PublisherParams};
 use kimquy_erasure::CodingParams;
-use kimquy_node::{FileInfo, Node, NodeConfig, Upkeep};
+use kimquy_node::{FileInfo, Node, NodeConfig, SEARCH_FOLDER, Upkeep};
+use kimquy_search::{Search, SearchIndex};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -56,7 +58,7 @@ async fn a_pinned_catalog_is_kept_as_whole_files() -> TestResult {
   let invite = publisher.network().invite()?;
   let pinning = |quota: &str| {
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"{quota}\"\nstorage.pin = \"full\"\n"
+      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"{quota}\"\nstorage.pin = \"full\"\nsearch.index_content = true\n"
     ))
   };
 
@@ -67,6 +69,16 @@ async fn a_pinned_catalog_is_kept_as_whole_files() -> TestResult {
     fs::read(folder.path().join("files/texts/tuc-ngu.txt"))?,
     text
   );
+  // The words of its text are in the search index, and only those of files kept whole.
+  let found = |store: &Path| -> Result<usize, Box<dyn Error>> {
+    let index = SearchIndex::open_read_only(&store.join(SEARCH_FOLDER))?;
+    let words = Search {
+      text: "trồng cây".into(),
+      ..Search::default()
+    };
+    Ok(index.search(&words)?.len())
+  };
+  assert_eq!(found(folder.path())?, 1);
   // Pinned once, the file stays and is not fetched again.
   assert_eq!(pinned(&node.upkeep().await?, catalog), (0, 0));
 
@@ -74,6 +86,7 @@ async fn a_pinned_catalog_is_kept_as_whole_files() -> TestResult {
   let short = Node::start(small.path(), pinning("1 KiB")?).await?;
   assert_eq!(pinned(&short.upkeep().await?, catalog), (0, 1));
   assert!(!small.path().join("files/texts/tuc-ngu.txt").exists());
+  assert_eq!(found(small.path())?, 0);
 
   short.shutdown().await?;
   node.shutdown().await?;

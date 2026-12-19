@@ -51,7 +51,8 @@ pub struct Hit {
 /// A search: free text plus optional filters.
 #[derive(Debug, Clone, Default)]
 pub struct Search {
-  /// Words to find in titles, authors, descriptions, paths and identifiers.
+  /// Words to find in titles, authors, descriptions, paths, identifiers
+  /// and indexed contents.
   /// Every word must match; accents and case are ignored.
   pub text: String,
   /// Only entries of this catalog.
@@ -79,10 +80,18 @@ impl SearchIndex {
     let parser = {
       let mut parser = QueryParser::for_index(
         &self.index,
-        vec![f.title, f.authors, f.description, f.path, f.identifiers],
+        vec![
+          f.title,
+          f.authors,
+          f.description,
+          f.path,
+          f.identifiers,
+          f.contents,
+        ],
       );
       parser.set_conjunction_by_default();
       parser.set_field_boost(f.title, 3.0);
+      parser.set_field_boost(f.contents, 0.5);
       parser
     };
     // Lenient parsing reads stray quotes or colons in typed text as words.

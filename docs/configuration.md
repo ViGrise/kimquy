@@ -127,7 +127,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `search.index_content` *(not built yet)* | global, catalog | off |
+| `search.index_content` (index the text of the files the node keeps whole; [search](catalogs.md#search)) | global, catalog | off |
 
 ## Publisher parameters
 

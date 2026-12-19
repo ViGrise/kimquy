@@ -345,6 +345,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::None,
   },
+  // Whether the text of files the node keeps whole is indexed for search.
+  OptionSpec {
+    name: "search.index_content",
+    kind: Kind::Flag,
+    catalog: true,
+    file: false,
+    default: || Value::Flag(false),
+  },
   // BitTorrent peers asked first for every torrent, as IP addresses with ports.
   OptionSpec {
     name: "bittorrent.peers",

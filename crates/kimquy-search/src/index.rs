@@ -1,11 +1,17 @@
 //! The index of subscribed catalogs: opening, updating and removing entries.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
-use kimquy_catalog::{CatalogId, DirectoryEntry, MergedView, Record};
+use kimquy_catalog::{CatalogId, DirectoryEntry, Entry, MergedView, Record};
+use kimquy_content::ContentId;
+use tantivy::collector::DocSetCollector;
 use tantivy::directory::MmapDirectory;
+use tantivy::query::TermQuery;
+use tantivy::schema::{IndexRecordOption, Value};
 use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 
+use crate::contents::{format_of, text_of};
 use crate::schema::{CATALOG, FILE, Fields, Hex, register_analyzer};
 use crate::{INDEX_VERSION, SearchError};
 
@@ -76,16 +82,27 @@ impl SearchIndex {
     })
   }
 
-  /// Replaces the entries of content catalog `catalog` with the files of `view`.
+  /// Brings the entries of content catalog `catalog` in line with the files
+  /// of `view`. `whole` gives the path of a file whose contents are indexed
+  /// too, if they are text. Entries that stay the same are kept, so a
+  /// file's contents are read once.
   pub fn update_catalog(
     &mut self,
     catalog: CatalogId,
     view: &MergedView<Record>,
+    whole: &dyn Fn(ContentId) -> Option<PathBuf>,
   ) -> Result<(), SearchError> {
-    self.delete_catalog(catalog)?;
+    let mut earlier = self.stamps(catalog)?;
     let f = self.fields;
     for (_, visible) in view.iter() {
       let record = &visible.entry;
+      let contents = format_of(&record.media_type)
+        .and_then(|format| whole(record.content_id).map(|path| (path, format)));
+      let stamp = stamp_of(record, contents.is_some())?;
+      if earlier.remove(&Hex(&record.content_id.0).to_string()) == Some(stamp.clone()) {
+        continue;
+      }
+      self.delete_entry(catalog, &record.content_id.0)?;
       let mut doc = self.base_doc(
         FILE,
         catalog,
@@ -93,6 +110,11 @@ impl SearchIndex {
         &record.title,
         record.license.id(),
       );
+      doc.add_text(f.stamp, stamp);
+      // A file that cannot be read is found by its record alone.
+      if let Some(text) = contents.and_then(|(path, format)| text_of(&path, format).ok()) {
+        doc.add_text(f.contents, text);
+      }
       for author in &record.authors {
         doc.add_text(f.authors, author);
       }
@@ -113,19 +135,25 @@ impl SearchIndex {
       }
       self.writer()?.add_document(doc)?;
     }
-    self.commit()
+    self.drop_entries(catalog, earlier)
   }
 
-  /// Replaces the entries of directory `catalog` with the catalogs of `view`.
+  /// Brings the entries of directory `catalog` in line with the catalogs of
+  /// `view`.
   pub fn update_directory(
     &mut self,
     catalog: CatalogId,
     view: &MergedView<DirectoryEntry>,
   ) -> Result<(), SearchError> {
-    self.delete_catalog(catalog)?;
+    let mut earlier = self.stamps(catalog)?;
     let f = self.fields;
     for (_, visible) in view.iter() {
       let entry = &visible.entry;
+      let stamp = stamp_of(entry, false)?;
+      if earlier.remove(&Hex(&entry.catalog.0).to_string()) == Some(stamp.clone()) {
+        continue;
+      }
+      self.delete_entry(catalog, &entry.catalog.0)?;
       let mut doc = self.base_doc(
         CATALOG,
         catalog,
@@ -133,6 +161,7 @@ impl SearchIndex {
         &entry.name,
         entry.license.id(),
       );
+      doc.add_text(f.stamp, stamp);
       if let Some(description) = &entry.description {
         doc.add_text(f.description, description);
       }
@@ -141,7 +170,7 @@ impl SearchIndex {
       }
       self.writer()?.add_document(doc)?;
     }
-    self.commit()
+    self.drop_entries(catalog, earlier)
   }
 
   /// Drops every entry of `catalog`, as when the node unsubscribes.
@@ -163,9 +192,50 @@ impl SearchIndex {
     doc.add_text(f.kind, kind);
     doc.add_text(f.catalog, Hex(&catalog.0).to_string());
     doc.add_text(f.key, Hex(key).to_string());
+    doc.add_text(f.entry, entry_name(catalog, key));
     doc.add_text(f.title, title);
     doc.add_text(f.license, license);
     doc
+  }
+
+  /// The stamps of the entries of `catalog`, by entry key in hexadecimal.
+  fn stamps(&self, catalog: CatalogId) -> Result<HashMap<String, String>, SearchError> {
+    let f = self.fields;
+    let query = TermQuery::new(
+      Term::from_field_text(f.catalog, &Hex(&catalog.0).to_string()),
+      IndexRecordOption::Basic,
+    );
+    let searcher = self.reader.searcher();
+    let mut stamps = HashMap::new();
+    for address in searcher.search(&query, &DocSetCollector)? {
+      let doc: TantivyDocument = searcher.doc(address)?;
+      let text = |field| doc.get_first(field).and_then(|v| v.as_str());
+      if let (Some(key), Some(stamp)) = (text(f.key), text(f.stamp)) {
+        stamps.insert(key.to_string(), stamp.to_string());
+      }
+    }
+    Ok(stamps)
+  }
+
+  fn delete_entry(&mut self, catalog: CatalogId, key: &[u8]) -> Result<(), SearchError> {
+    let term = Term::from_field_text(self.fields.entry, &entry_name(catalog, key));
+    self.writer()?.delete_term(term);
+    Ok(())
+  }
+
+  /// Drops the entries of `catalog` whose keys are left in `gone`, and
+  /// commits the update.
+  fn drop_entries(
+    &mut self,
+    catalog: CatalogId,
+    gone: HashMap<String, String>,
+  ) -> Result<(), SearchError> {
+    for key in gone.keys() {
+      let name = format!("{}/{key}", Hex(&catalog.0));
+      let term = Term::from_field_text(self.fields.entry, &name);
+      self.writer()?.delete_term(term);
+    }
+    self.commit()
   }
 
   fn writer(&mut self) -> Result<&mut IndexWriter, SearchError> {
@@ -183,6 +253,17 @@ impl SearchIndex {
     self.reader.reload()?;
     Ok(())
   }
+}
+
+fn entry_name(catalog: CatalogId, key: &[u8]) -> String {
+  format!("{}/{}", Hex(&catalog.0), Hex(key))
+}
+
+/// What an index entry is built from: the catalog entry, and whether the
+/// file's contents are in it. Contents never change under one ContentID.
+fn stamp_of(entry: &impl Entry, contents: bool) -> Result<String, SearchError> {
+  let hash = ContentId::of_reader(&entry.encode()?[..])?;
+  Ok(format!("{hash}{}", if contents { "+contents" } else { "" }))
 }
 
 /// The year of an ISO 8601 date (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`), with a

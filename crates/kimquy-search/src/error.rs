@@ -9,6 +9,9 @@ pub enum SearchError {
   /// The index folder could not be opened.
   #[error("cannot open the search index folder: {0}")]
   Folder(#[from] tantivy::directory::error::OpenDirectoryError),
+  /// A catalog entry could not be encoded.
+  #[error(transparent)]
+  Catalog(#[from] kimquy_catalog::CatalogError),
   /// The index has not been built yet.
   #[error("the search index has not been built yet; run the node first")]
   NotBuilt,
