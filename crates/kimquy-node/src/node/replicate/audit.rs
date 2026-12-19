@@ -14,6 +14,9 @@ use crate::node::{Node, lock, now};
 const AUDIT_PICKS: usize = 16;
 /// Default of `audits.per_holder_per_day`.
 const AUDITS_PER_HOLDER_PER_DAY: u32 = 20;
+/// Holders audited at once. Each audit's timeout starts when its turn comes,
+/// so a node with many holders measures them and not its own queue.
+const AUDITS_AT_ONCE: usize = 4;
 
 impl Node {
   /// Challenges holder `key` for shard `id`, whose hash is `hash`.
@@ -83,8 +86,10 @@ impl Node {
       })
       .collect();
     let records = &records;
+    let turns = &tokio::sync::Semaphore::new(AUDITS_AT_ONCE);
     let results: Vec<([u8; 32], bool)> =
       n0_future::join_all(chosen.into_iter().map(|key| async move {
+        let _turn = turns.acquire().await.ok()?;
         let passed = match self.audit_holder(key, records).await {
           Target::Shard(id, hash, len) => Some(self.challenge(key, id, &hash, len).await),
           Target::Unreachable => Some(false),
