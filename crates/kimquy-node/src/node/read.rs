@@ -175,9 +175,7 @@ impl Node {
       .0
       .header
       .defaults;
-    let holders = self
-      .holders(catalog, self.config.quota(catalog)?, &defaults)
-      .await;
+    let holders = self.holders(catalog, self.space(catalog)?, &defaults).await;
     let mut peers = Peers::new(self);
     let layout = self
       .layout(&mut peers, &holders, &record)

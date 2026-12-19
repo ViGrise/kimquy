@@ -97,9 +97,9 @@ impl Node {
       .catalogs
       .view::<Record>(&catalog)?
       .ok_or_else(|| NodeError::Unavailable(format!("this node keeps no catalog {catalog}")))?;
-    let quota = self.config.quota(catalog)?;
+    let space = self.space(catalog)?;
     let holders = self
-      .holders(catalog, quota, &verified.header.defaults)
+      .holders(catalog, space, &verified.header.defaults)
       .await;
     let records = self.network.dht().holders(catalog.0).await;
     let mut peers = Peers::new(self);

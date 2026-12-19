@@ -445,7 +445,7 @@ impl Node {
       let (percent, seconds) = self.config.gives_back(catalog)?;
       shared.drop_paid(catalog, percent, seconds);
       let left = shared.retain(catalog, |content| listed.contains(&content.0))?;
-      if left > 0 && self.config.quota(catalog)? == 0 {
+      if left > 0 && self.space(catalog)? == 0 {
         let dht = self.network.dht();
         // The next round announces again when no DHT node took the record.
         let _ = dht.announce_holder(catalog.0, 0, None, None).await;

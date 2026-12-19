@@ -71,11 +71,12 @@ impl Holders {
 }
 
 impl Node {
-  /// The holders of `catalog` this node places shards on.
+  /// The holders of `catalog` this node places shards on, itself with
+  /// `space` bytes.
   pub(in crate::node) async fn holders(
     &self,
     catalog: CatalogId,
-    quota: u64,
+    space: u64,
     params: &PublisherParams,
   ) -> Holders {
     let me = self.network.public_key();
@@ -83,7 +84,7 @@ impl Node {
     let own = self.own_location().await;
     let mut placement = vec![Holder {
       node: NodeId::of(&me).0,
-      capacity: quota,
+      capacity: space,
       country: own.country,
       network: own.network,
     }];

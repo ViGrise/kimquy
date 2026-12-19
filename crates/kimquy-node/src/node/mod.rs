@@ -354,12 +354,12 @@ impl Node {
     self.blocklist.refresh(&self.config, &self.catalogs)?;
     let location = self.own_location().await;
     for catalog in self.held()? {
-      let quota = self.config.quota(catalog)?;
-      if quota > 0
+      let space = self.space(catalog)?;
+      if space > 0
         && self.catalogs.head(&catalog)?.is_some()
         && !report.announced.contains(&catalog)
       {
-        match publish_catalog(&self.network, &self.catalogs, catalog, quota, &location).await {
+        match publish_catalog(&self.network, &self.catalogs, catalog, space, &location).await {
           Ok(()) => report.announced.push(catalog),
           Err(e) => report.failed.push((catalog, e.to_string())),
         }
@@ -427,6 +427,20 @@ impl Node {
     let mut held = self.config.subscriptions();
     held.extend(self.published()?);
     Ok(held)
+  }
+
+  /// The capacity the node announces for `catalog`: its quota. A publisher
+  /// keeps its own files whole without one, and is at first the only node
+  /// others can find the catalog and its files on, so it announces 1 byte:
+  /// a holder whose copies count, and to which placement sends next to
+  /// nothing.
+  pub(crate) fn space(&self, catalog: CatalogId) -> Result<u64, NodeError> {
+    let quota = self.config.quota(catalog)?;
+    Ok(if self.publisher.signs(catalog) {
+      quota.max(1)
+    } else {
+      quota
+    })
   }
 
   /// Catalogs the node publishes: those whose heads it keeps without

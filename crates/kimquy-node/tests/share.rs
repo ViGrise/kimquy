@@ -61,9 +61,8 @@ async fn a_reader_shares_what_it_read_until_the_catalog_removes_it() -> TestResu
   ];
   let publisher = Node::start(
     folders[0].path(),
-    NodeConfig::parse(
-      "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n\n[storage]\nquota = \"1 GiB\"\n",
-    )?,
+    // A publisher is found and read from without giving any quota.
+    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n")?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(

@@ -286,6 +286,11 @@ impl Publisher {
     self.blocklist.contains(content)
   }
 
+  /// Whether this node holds a key that signs `catalog`.
+  pub(crate) fn signs(&self, catalog: CatalogId) -> bool {
+    owner_key_path(&self.folder, &catalog).exists()
+  }
+
   /// The publisher parameters `catalog` sets for its files.
   pub(crate) fn defaults(&self, catalog: CatalogId) -> Result<PublisherParams, NodeError> {
     let head = self

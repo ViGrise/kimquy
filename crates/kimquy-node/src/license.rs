@@ -2,7 +2,7 @@
 //! publisher writes, in a command or a file.
 
 use kimquy_catalog::{Jurisdictions, License, SourceRef};
-use kimquy_sources::{HttpSource, Origin, Stated, Statement};
+use kimquy_sources::{HttpSource, Origin, SourceError, Stated, Statement};
 
 use crate::{NodeConfig, NodeError};
 
@@ -60,8 +60,12 @@ pub fn license_from(origin: &str, config: &NodeConfig) -> Result<(License, State
     None => HttpSource::new(),
   };
   let statement = origin.statement(&http).map_err(|e| {
+    let reason = match e {
+      SourceError::Unavailable(reason) => reason,
+      other => other.to_string(),
+    };
     refused(format!(
-      "{e}; check the license yourself and give --license"
+      "{reason}; check the license yourself and give --license"
     ))
   })?;
   let license = match &statement.license {
