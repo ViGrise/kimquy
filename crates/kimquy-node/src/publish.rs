@@ -14,10 +14,10 @@ use kimquy_catalog::{
   PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
 };
 use kimquy_content::{CodecChoice, CompressionOptions, ContentId};
-use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_file};
+use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
-use crate::{Catalogs, NodeError, lock};
+use crate::{Blocklist, Catalogs, NodeError, lock};
 
 /// How a published file is encoded and kept, and which earlier version it
 /// replaces.
@@ -155,16 +155,24 @@ pub struct Publisher {
   folder: PathBuf,
   store: Arc<Store>,
   catalogs: Catalogs,
+  blocklist: Arc<Blocklist>,
   changing: Arc<Mutex<()>>,
 }
 
 impl Publisher {
-  /// A publisher for the store folder `folder`, its store and its catalogs.
-  pub fn new(folder: &Path, store: Arc<Store>, catalogs: Catalogs) -> Self {
+  /// A publisher for the store folder `folder`, its store and its catalogs,
+  /// which refuses to publish what `blocklist` holds.
+  pub fn new(
+    folder: &Path,
+    store: Arc<Store>,
+    catalogs: Catalogs,
+    blocklist: Arc<Blocklist>,
+  ) -> Self {
     Self {
       folder: folder.to_path_buf(),
       store,
       catalogs,
+      blocklist,
       changing: Arc::new(Mutex::new(())),
     }
   }
@@ -214,16 +222,33 @@ impl Publisher {
     info: FileInfo,
     placing: &Placing,
   ) -> Result<ContentId, NodeError> {
+    let content = ContentId::of_file(file)?;
+    if self.blocks(&content) {
+      return Err(NodeError::Refused(format!(
+        "{content} is on this node's blocklist"
+      )));
+    }
     let _changing = lock(&self.changing);
-    publish_file(
-      &self.folder,
-      &self.store,
-      &self.catalogs,
-      catalog,
-      file,
-      info,
-      placing,
-    )
+    // A file this node published keeps its layout, whose shards are held.
+    let listed = self
+      .branch(catalog)?
+      .entries()
+      .get(&content.0)
+      .map(|record| record.layout_id);
+    let kept = match listed {
+      Some(id) => self
+        .store
+        .layout(content)
+        .map_err(|e| NodeError::Unavailable(e.to_string()))?
+        .filter(|layout| layout.id().is_ok_and(|kept| kept == id)),
+      None => None,
+    };
+    publish_file(self, catalog, (file, content), kept, info, placing)
+  }
+
+  /// Whether the node's blocklist holds `content`.
+  pub(crate) fn blocks(&self, content: &ContentId) -> bool {
+    self.blocklist.contains(content)
   }
 
   /// The publisher parameters `catalog` sets for its files.
@@ -367,14 +392,19 @@ impl ShardSink for LayoutOnly {
 }
 
 fn publish_file(
-  store_folder: &Path,
-  store: &Store,
-  catalogs: &Catalogs,
+  publisher: &Publisher,
   catalog: CatalogId,
-  file: &Path,
+  (file, content_id): (&Path, ContentId),
+  kept: Option<Arc<LayoutRecord>>,
   info: FileInfo,
   placing: &Placing,
 ) -> Result<ContentId, NodeError> {
+  let Publisher {
+    folder: store_folder,
+    store,
+    catalogs,
+    ..
+  } = publisher;
   let signer = read_key(&owner_key_path(store_folder, &catalog))?;
   let scratch = store_folder.join("tmp");
   fs::create_dir_all(&scratch)?;
@@ -384,12 +414,24 @@ fn publish_file(
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
   let params = placing.encoding.over(&head.verify()?.0.header.defaults);
   let options = encode_options(&params);
-  let replication = replication_of(&placing.encoding, options.coding)?;
-  let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
-  let _ = fs::remove_file(&stored_path);
-  let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
-  let layout = encoded.layout;
-  let content_id = layout.content_id();
+  let coding = kept
+    .as_ref()
+    .map_or(options.coding, |layout| layout.params());
+  let replication = replication_of(&placing.encoding, coding)?;
+  let layout = if let Some(layout) = kept {
+    layout
+  } else {
+    let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
+    let _ = fs::remove_file(&stored_path);
+    let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    Arc::new(encoded.layout)
+  };
+  if layout.content_id() != content_id {
+    return Err(NodeError::Unavailable(format!(
+      "{} changed while it was published",
+      file.display()
+    )));
+  }
   let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
   let layout_id = store.put_layout(&layout).map_err(store_error)?;
   if placing.link {

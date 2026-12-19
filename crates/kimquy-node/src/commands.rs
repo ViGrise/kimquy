@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use kimquy_store::Store;
 
-use crate::{Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request};
+use crate::{
+  Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request,
+};
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
 /// through an [`Importer`], reporting on [`PublishFolders`].
@@ -48,7 +50,8 @@ impl Commands {
         folder.display()
       ))
     })?);
-    let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone());
+    let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
+    let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone(), blocklist);
     let folders = PublishFolders::new(
       config.folders().to_vec(),
       folder,

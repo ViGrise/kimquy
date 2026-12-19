@@ -8,8 +8,8 @@ use std::error::Error;
 use common::{content_id, genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::{self, MemoryNodes};
 use kimquy_catalog::{
-  Branch, BranchRoot, CatalogError, CatalogHead, HeaderChain, MergedView, PublicKey, Reset,
-  Revoked, Successor,
+  Branch, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, MergedView,
+  PublicKey, PublisherParams, Record, Reset, Revoked, Successor,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -361,5 +361,24 @@ fn a_source_entry_takes_no_extension_keys() -> TestResult {
   }
   let extended = kimquy_content::cbor::canonical_bytes(Value::Map(entries))?;
   assert!(Record::decode(&extended).is_err());
+  Ok(())
+}
+
+#[test]
+fn a_record_threshold_may_fit_any_coding_and_a_header_threshold_its_own() -> TestResult {
+  let threshold = |value| PublisherParams {
+    healing_threshold: Some(value),
+    ..PublisherParams::default()
+  };
+  let mut small = record(1, 100);
+  small.replication = threshold(6);
+  assert_eq!(Record::decode(&small.encode()?)?, small);
+  small.replication = threshold(1);
+  assert!(small.encode().is_err());
+
+  // A header without coding parameters means 10 + 30 shards.
+  let mut header = Header::new(CatalogId([1; 32]), 1, 100, "Books", "takedown@example.org");
+  header.defaults = threshold(6);
+  assert!(header.sign(&key("owner")).is_err());
   Ok(())
 }

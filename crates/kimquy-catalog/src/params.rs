@@ -223,15 +223,29 @@ impl PublisherParams {
     ensure(self.compression_min_saving.is_none_or(|p| p <= 100), || {
       "compression.min_saving must be at most 100 percent".into()
     })?;
-    if let Some(threshold) = self.healing_threshold {
-      self
-        .coding
-        .unwrap_or(CodingParams::DEFAULT)
-        .check_heal_threshold(usize::from(threshold))
-        .map_err(|e| CatalogError::Invalid(e.to_string()))?;
+    match (self.coding, self.healing_threshold) {
+      (Some(coding), Some(threshold)) => check_threshold(coding, threshold),
+      // A record's threshold is read against its file's layout record.
+      (None, Some(threshold)) => ensure(threshold >= 2, || {
+        "healing.threshold must be above the data shard count".into()
+      }),
+      _ => Ok(()),
     }
-    Ok(())
   }
+
+  /// Checks parameters that stand on their own, as a header's do: without
+  /// coding parameters, the built-in ones apply.
+  pub(crate) fn check_standalone(&self) -> Result<(), CatalogError> {
+    self.healing_threshold.map_or(Ok(()), |threshold| {
+      check_threshold(self.coding.unwrap_or(CodingParams::DEFAULT), threshold)
+    })
+  }
+}
+
+fn check_threshold(coding: CodingParams, threshold: u16) -> Result<(), CatalogError> {
+  coding
+    .check_heal_threshold(usize::from(threshold))
+    .map_err(|e| CatalogError::Invalid(e.to_string()))
 }
 
 fn narrow<T: TryFrom<u64>>(value: u64, what: &str) -> Result<T, CatalogError> {

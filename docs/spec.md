@@ -82,7 +82,7 @@ The header is an open map signed by the current owner key with the domain `kimqu
 | `successor` | optional closed map `{key, signature}`: the next owner key and its signature, with the domain `kimquy-catalog-successor-v1`, over the closed map `{catalog, seq}` of this header |
 | `signature` | 64 bytes |
 
-**Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect (the built-in 10+30 when the map sets none).
+**Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect: in a header, the coding the map sets or the built-in 10+30; in a record, the coding of the file's layout record. A record is valid with any threshold of at least 2, and a reader that finds a threshold outside the range of the layout's coding uses the header's threshold if it fits, else 90% of the shards.
 
 ### Reset
 

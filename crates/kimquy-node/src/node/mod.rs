@@ -181,7 +181,12 @@ impl Node {
     network.join(&cached, &net_config.seed_records()?).await;
     let search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone());
+    let publisher = Publisher::new(
+      folder,
+      Arc::clone(&store),
+      catalogs.clone(),
+      Arc::clone(&blocklist),
+    );
     let bittorrent = Arc::new(BitTorrentClient::new(
       config.bittorrent(&folder.join(BITTORRENT_FOLDER))?,
       tokio::runtime::Handle::current(),

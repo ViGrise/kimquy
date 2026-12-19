@@ -63,8 +63,9 @@ pub struct FolderReport {
   /// the folder's `on_delete` is `unpublish`.
   pub left: Names,
   /// Files left out, each with the reason: the same content as another
-  /// file, removed with `kimquy unpublish`, still being written, or
-  /// settings that do not parse or fit together.
+  /// file, removed with `kimquy unpublish`, on the
+  /// node's blocklist, still being written, or
+  /// failing to publish.
   pub skipped: Names,
 }
 
@@ -211,6 +212,12 @@ impl PublishFolders {
           .push(format!("{name}: the same content as {other}"));
         continue;
       }
+      if self.publisher.blocks(&content) {
+        report
+          .skipped
+          .push(format!("{name}: on this node's blocklist"));
+        continue;
+      }
       if removed(&branch, content) {
         report.skipped.push(format!(
           "{name}: removed from the catalog with kimquy unpublish"
@@ -229,14 +236,10 @@ impl PublishFolders {
           unpublish_replaced: folder.on_change == Retire::Unpublish,
         },
       );
-      match published {
-        Ok(_) => {}
-        // Settings that do not fit together concern this file alone.
-        Err(NodeError::Config(e)) => {
-          report.skipped.push(format!("{name}: {e}"));
-          continue;
-        }
-        Err(e) => return Err(e),
+      // What keeps one file from being published leaves the others alone.
+      if let Err(e) = published {
+        report.skipped.push(format!("{name}: {e}"));
+        continue;
       }
       if let Some(old) = old {
         self.release(folder.catalog, old)?;

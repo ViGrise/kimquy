@@ -13,7 +13,7 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
-use kimquy_node::{Catalogs, FileInfo, Node, NodeConfig, Upkeep};
+use kimquy_node::{Catalogs, FileInfo, Node, NodeConfig, NodeError, Upkeep};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -120,6 +120,26 @@ async fn a_blocked_file_is_neither_held_nor_read() -> TestResult {
       .await
       .is_err()
   );
+  // It does not publish the file either, which it would refuse to serve.
+  let own = local.publisher().create_catalog(
+    "Của tôi",
+    "takedown@example.org",
+    PublisherParams::default(),
+    &work.path().join("own-recovery.key"),
+  )?;
+  let refused = local.publisher().publish_file(
+    own,
+    &path,
+    FileInfo {
+      path: "ca-dao.txt".into(),
+      title: "Ca dao".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![],
+    },
+  );
+  assert!(matches!(refused, Err(NodeError::Refused(_))), "{refused:?}");
 
   // One that follows a feed listing the file does the same.
   let feed_folder = tempfile::tempdir()?;

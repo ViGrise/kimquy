@@ -131,7 +131,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 ## Publisher parameters
 
-Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). A folder or file `healing.threshold` is carried by the file's record, where it must be 11 to 40, and it must fit the file's coding; a catalog threshold outside the range of a file's own coding gives way to 90% of that file's shards.
+Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold` sets `coding` and `healing.threshold` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). A folder or file `healing.threshold` is carried by the file's record and must fit the file's coding; a catalog threshold outside the range of a file's own coding gives way to 90% of that file's shards.
 
 | Publisher parameter | Scopes | Default |
 | --- | --- | --- |

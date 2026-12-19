@@ -327,6 +327,7 @@ impl Header {
   }
 
   fn check(&self) -> Result<(), CatalogError> {
+    self.defaults.check_standalone()?;
     check_len(&self.name, MAX_NAME, "name")?;
     ensure(!self.name.trim().is_empty(), || {
       "a catalog needs a name".into()

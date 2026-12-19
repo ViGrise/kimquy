@@ -166,7 +166,7 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
   fs::write(data.join("bad.txt.kimquy.toml"), "healing.threshold = 10\n")?;
   fs::write(
     data.join("own.txt.kimquy.toml"),
-    "healing.threshold = 20\nbittorrent.create_torrent = true\n",
+    "coding = { data = 2, parity = 2 }\nhealing.threshold = 3\nbittorrent.create_torrent = true\n",
   )?;
   let config = NodeConfig::parse(&format!(
     "[network]\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\nhealing.threshold = 30\nbittorrent.create_torrent = false\n",
@@ -192,13 +192,14 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
   assert_eq!(folder.published.first, ["folder.txt", "own.txt"]);
   assert_eq!(folder.skipped.total, 1, "{:?}", folder.skipped);
   assert_eq!(listed("folder.txt")?, (Some(30), false));
-  assert_eq!(listed("own.txt")?, (Some(20), true));
+  assert_eq!(listed("own.txt")?, (Some(3), true));
 
-  // Settings that change reach the record, though the content stays the same.
-  fs::write(data.join("own.txt.kimquy.toml"), "healing.threshold = 25\n")?;
+  // Settings that change reach the record, though the content stays the same;
+  // the file keeps the coding it was published with.
+  fs::write(data.join("own.txt.kimquy.toml"), "healing.threshold = 4\n")?;
   let second = publisher.upkeep().await?;
   assert_eq!(report(&second.folders)?.published.first, ["own.txt"]);
-  assert_eq!(listed("own.txt")?, (Some(25), false));
+  assert_eq!(listed("own.txt")?, (Some(4), false));
   let third = publisher.upkeep().await?;
   assert_eq!(report(&third.folders)?.unchanged, 2);
 
