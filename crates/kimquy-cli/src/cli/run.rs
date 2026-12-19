@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use kimquy_node::Node;
 
-use super::{error, hex, load_config};
+use super::{error, hex, load_config, stop_requested};
 
 pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
   let mut config = load_config(config_path)?;
@@ -25,11 +25,8 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
     if let Ok(invite) = node.network().invite() {
       println!("invite {invite}");
     }
-    let stop = async {
-      let _ = tokio::signal::ctrl_c().await;
-    };
     node
-      .run_until(Duration::from_secs(interval.max(1)), stop, |report| {
+      .run_until(Duration::from_secs(interval.max(1)), stop_requested(), |report| {
         for folder in &report.folders {
           if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
             super::folder::print_report(folder);

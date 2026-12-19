@@ -90,6 +90,35 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
   std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Completes when the program is asked to stop: Ctrl-C, or on Unix the
+/// SIGTERM that service managers send. Listening starts with the call, so a
+/// signal that comes before the first wait counts.
+#[cfg(unix)]
+fn stop_requested() -> impl Future<Output = ()> {
+  use tokio::signal::unix::{SignalKind, signal};
+
+  let signals = [SignalKind::interrupt(), SignalKind::terminate()].map(signal);
+  async move {
+    match signals {
+      [Ok(mut interrupted), Ok(mut terminated)] => {
+        tokio::select! {
+          _ = interrupted.recv() => {}
+          _ = terminated.recv() => {}
+        }
+      }
+      _ => {
+        let _ = tokio::signal::ctrl_c().await;
+      }
+    }
+  }
+}
+
+/// Completes when the program is asked to stop with Ctrl-C.
+#[cfg(not(unix))]
+async fn stop_requested() {
+  let _ = tokio::signal::ctrl_c().await;
+}
+
 fn error(e: kimquy_node::NodeError) -> String {
   e.to_string()
 }

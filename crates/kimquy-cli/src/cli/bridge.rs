@@ -7,6 +7,7 @@ use kimquy_wire::bridge::relay_endpoint;
 use kimquy_wire::{Bridge, ServerTransport, WireError};
 
 use super::args::BridgeArgs;
+use super::stop_requested;
 
 /// Folder under the store folder for the keys of bridges.
 const BRIDGE_FOLDER: &str = "bridge";
@@ -40,7 +41,7 @@ pub fn bridge(store: &Path, args: BridgeArgs) -> Result<(), String> {
     };
     println!("{line}");
     tokio::select! {
-      _ = tokio::signal::ctrl_c() => Ok(()),
+      () = stop_requested() => Ok(()),
       status = server.exited() => {
         Err(format!("the transport program stopped: {}", status.map_err(error)?))
       }

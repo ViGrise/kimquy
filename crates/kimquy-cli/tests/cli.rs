@@ -369,3 +369,36 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
   assert!(!files.contains("tuc-ngu.txt"), "{files}");
   Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_node_told_to_terminate_stops_in_order() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let store = home.path().join("store");
+  let config = home.path().join("kimquy.toml");
+  fs::write(&config, "[network]\nbind = \"127.0.0.1:0\"\n")?;
+  let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
+    .arg("--store")
+    .arg(&store)
+    .arg("--config")
+    .arg(&config)
+    .arg("run")
+    .stdout(Stdio::null())
+    .spawn()?;
+  let control = store.join("control");
+  for _ in 0..600 {
+    if control.exists() {
+      break;
+    }
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  Command::new("kill")
+    .args(["-TERM", &node.id().to_string()])
+    .status()?;
+  assert!(node.wait()?.success());
+  assert!(
+    !control.exists(),
+    "a node that stops removes its control file"
+  );
+  Ok(())
+}

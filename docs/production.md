@@ -109,7 +109,7 @@ A file is read from its whole copy when the node keeps one. Otherwise a read tak
 | macOS before 27 | [macFUSE](https://macfuse.github.io) | macFUSE, and a build of `kimquy` with the `macfuse` feature ([development](development.md)) |
 | Windows | Not supported | `kimquy get` reads single files |
 
-On macOS 27 the mount of a node that was killed is removed as its process ends. With macFUSE it stays until `umount <dir>`.
+A node that is told to stop, with Ctrl-C or by a service manager, removes its mounts first. After one that was killed, macOS 27 removes the mount as the process ends, while on Linux the folder fails with "Transport endpoint is not connected" until `fusermount3 -u <dir>`, and with macFUSE the mount stays until `umount <dir>`.
 
 ## Monitoring
 
