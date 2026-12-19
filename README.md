@@ -2,27 +2,42 @@
 
 # Kimquy
 
+**DATA PRESERVATION NETWORK**
+
 [![CI](https://github.com/ViGrise/kimquy/actions/workflows/ci.yml/badge.svg)](https://github.com/ViGrise/kimquy/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 [![Rust: stable](https://img.shields.io/badge/Rust-stable-dea584.svg)](rust-toolchain.toml)
 [![Status: early development](https://img.shields.io/badge/status-early_development-orange.svg)](#project-status)
 
-Kimquy is a decentralized network for preserving openly licensed and public-domain knowledge. Libraries, universities, archives and volunteers choose which catalogs they replicate.
+Keep public knowledge alive on many independent machines, with no central server to lose.
 
 [Documentation](#documentation) · [Specification](docs/spec.md) · [Development](docs/development.md) · [Issues](https://github.com/ViGrise/kimquy/issues) · [Contributing](#contributing)
 
 </div>
 
+## Why Kimquy
+
+Knowledge disappears when the one place that holds it goes away: a server shuts down, a budget ends, a disk fails, a site is blocked. Kimquy spreads public-domain works, openly licensed material, open scientific data, public government documents and web archives over independent nodes that libraries, universities, archives and volunteers can run. No server, domain or company has to survive for the data to survive.
+
+| Threat | What keeps the data |
+| --- | --- |
+| Nodes fail or leave | Files are encoded into groups of 40 pieces for different nodes, and any 10 pieces rebuild a group (the default, which publishers can change) |
+| Losses add up over years | Nodes audit each other and rebuild lost pieces before too few are left |
+| Data is damaged or forged | Every piece and every file is checked against hashes in signed catalogs |
+| A publisher disappears | Catalogs and their files stay with the nodes that follow them |
+| Access is blocked | Relays and pluggable transports can carry traffic where direct connections fail |
+
 ## Features
 
-- **Verifiable content:** every file and every piece of it is checked against signed hashes, so nodes need not be trusted.
-- **Durable storage:** files are compressed when that helps and encoded into redundant pieces spread across independent nodes. Data survives the loss of a large share of nodes at once, while each node holds only a small part of each file.
-- **Signed catalogs with mandatory licenses:** publishers describe their files in signed catalogs, and every entry states its license. Directories of catalogs help people find them.
-- **Private local search:** search runs on your own machine over the catalogs you follow, and following a catalog to read it takes no storage beyond its metadata.
-- **Opt-in replication:** nodes hold only the catalogs they choose, within the space they give. Nodes check each other, and lost pieces are rebuilt elsewhere.
-- **Removal:** publishers can withdraw files from their catalogs, and every operator can block content on their own node.
-- **External sources:** nodes can fill gaps from other networks and archives, and operators can add sources of their own.
-- **Configurable:** every behavior is an option that can be set for the whole node, for one catalog or for one file, including a mode that keeps a node's address private.
+- **Durable storage:** files are compressed when that helps and encoded into redundant pieces. Data survives the loss of a large share of nodes at once, while each node holds only a small part of each file.
+- **Self-healing:** nodes prove to each other that they still hold their pieces, and lost pieces are rebuilt elsewhere.
+- **Verifiable content:** nothing a node sends has to be trusted, because everything is checked against signed hashes.
+- **Signed catalogs with mandatory licenses:** every entry states its license, and directories of catalogs help people find them.
+- **Opt-in replication:** a node holds only the catalogs its operator chose, within the space they gave. Publishers can withdraw files, and every operator can block content on their own node.
+- **Copies spread as people read:** a node shares the files it reads, unless its operator turns that off, and gives back to BitTorrent swarms it reads from.
+- **External sources:** nodes fill gaps from web archives, BitTorrent and iroh-blobs, and operators can add sources of their own.
+- **Private local search:** queries run on your own machine over the catalogs you follow.
+- **Configurable:** options apply to the whole node, one catalog or one file, including a mode that keeps a node's address private.
 
 ## How it works
 
