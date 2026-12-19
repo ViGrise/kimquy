@@ -32,7 +32,7 @@
     "longDescription": "Keeps openly licensed and public-domain data on many independent nodes.",
     "copyright": "ViGrise, Apache-2.0",
     "macOS": { "signingIdentity": "-" },
-    "licenseFile": "../../LICENSE",
+    "resources": { "../../LICENSE": "LICENSE" },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

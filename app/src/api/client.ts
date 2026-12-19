@@ -55,10 +55,17 @@ async function desktopClient(): Promise<Client> {
   };
 }
 
+/** The access token in the page's address, when it has one. */
+const tokenInAddress = () => window.location.hash.match(/^#([0-9a-f]{64})$/)?.[1];
+
 /** Trades the token in the page's address for a session, and hides it. */
 async function signIn() {
-  const token = window.location.hash.slice(1);
-  if (!/^[0-9a-f]{64}$/.test(token)) return;
+  // A browser that already shows this page does not load it again for a token.
+  window.addEventListener('hashchange', () => {
+    if (tokenInAddress()) window.location.reload();
+  });
+  const token = tokenInAddress();
+  if (!token) return;
   window.history.replaceState(null, '', window.location.pathname);
   await post('/api/session', { token });
 }
