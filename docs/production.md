@@ -1,6 +1,6 @@
 # Running a node
 
-This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, IP data files, quotas and subscriptions, browsing the store and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
+This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, IP data files, quotas and subscriptions, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
 
 ## Publishing
 
@@ -114,6 +114,26 @@ A file is read from its whole copy when the node keeps one. Otherwise a read tak
 | Windows | Not supported | `kimquy get` reads single files |
 
 A node that is told to stop, with Ctrl-C or by a service manager, removes its mounts first. After one that was killed, macOS 27 removes the mount as the process ends, while on Linux the folder fails with "Transport endpoint is not connected" until `fusermount3 -u <dir>`, and with macFUSE the mount stays until `umount <dir>`.
+
+## Web interface
+
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: the health of each catalog, search, storage, publishing, the network and every option. `kimquy run` serves the web interface where `web.listen` says:
+
+```toml
+[web]
+listen = "127.0.0.1:8433"
+```
+
+The node prints `web http://127.0.0.1:8433/#<token>` at its start. Open that address once: the page trades the access token for a session cookie, and the browser needs only `http://127.0.0.1:8433/` after that. The token is in the file `web-token` in the store folder, readable by its owner only, and gives full control of the node. Delete the file and restart the node to end every session. A service manager or Docker has the printed address in its log, such as `journalctl -u kimquy` or `docker logs kimquy`.
+
+The node serves plain HTTP, so keep it on the loopback address and reach it from another machine in one of these ways:
+
+- **SSH tunnel:** `ssh -L 8433:127.0.0.1:8433 <machine>`, then open the printed address on your own machine.
+- **Proxy with HTTPS:** a web server on the node's machine that forwards a host name of its own to `web.listen`, all paths included.
+
+In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
+
+A browser names files and folders by their path on the node's machine, and downloads what it reads. An option changed on a page goes to the configuration file, and the node restarts itself to use it. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, and `GET /api/files/<content-id>` downloads a file. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
 
 ## Monitoring
 

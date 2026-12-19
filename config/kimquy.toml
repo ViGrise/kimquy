@@ -66,7 +66,8 @@ seeds = []
 # prints the address with its access token. There is no encryption, so reach it
 # from another machine through an SSH tunnel or a proxy with HTTPS.
 #listen = "127.0.0.1:8433"
-# The folder with the files of the web interface; the API alone without it.
+# The folder with the files of the web interface. Without it, the node uses the
+# ones installed with the program.
 #files = "/usr/share/kimquy/web"
 
 [audits]

@@ -57,6 +57,11 @@ fn send(
 }
 
 fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
+  // A page's address is a path of the interface, so loading it again works.
+  let page = format!("{base}/catalog/{}", "0".repeat(64));
+  let page = ureq::get(&page).call()?.into_body().read_to_string()?;
+  assert_eq!(page, "the interface");
+
   let call = format!("{base}/api/call");
   let overview = json!({ "method": "overview" });
   assert_eq!(send(&call, None, &overview)?.0, 401);
@@ -148,11 +153,17 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
     store: store.path().to_path_buf(),
     config: work.path().join("kimquy.toml"),
   };
+  let interface = tempfile::tempdir()?;
+  fs::write(interface.path().join("index.html"), "the interface")?;
   let token = http::access_token(store.path())?;
   assert_eq!(http::access_token(store.path())?, token, "it is made once");
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
   let base = format!("http://{}", listener.local_addr()?);
-  let router = http::router(Api::new(places.clone(), Arc::new(Elsewhere)), &token, None);
+  let router = http::router(
+    Api::new(places.clone(), Arc::new(Elsewhere)),
+    &token,
+    Some(interface.path().into()),
+  );
   let serving = tokio::spawn(http::serve(listener, router, std::future::pending()));
 
   let folder = work.path().to_path_buf();

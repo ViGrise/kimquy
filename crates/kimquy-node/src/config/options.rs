@@ -492,8 +492,9 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::Number(600),
   },
-  // Where `kimquy run` serves the web interface and its API, and the folder
-  // with the interface's files; nowhere when unset.
+  // Where `kimquy run` serves the web interface and its API, nowhere when
+  // unset, and the folder with the interface's files, the installed ones when
+  // unset.
   OptionSpec {
     name: "web.listen",
     kind: Kind::SocketAddr,

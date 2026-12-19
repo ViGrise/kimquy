@@ -117,7 +117,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `web.listen` (address and port where `kimquy run` serves the [web interface](production.md#web-interface) and its API) | global | none: not served |
-| `web.files` (folder with the files of the web interface) | global | none: the API alone |
+| `web.files` (folder with the files of the web interface) | global | none: the folder `web` beside the program, or else `../share/kimquy/web` from it, where releases install them; without either, the API alone |
 
 ### `audits`
 

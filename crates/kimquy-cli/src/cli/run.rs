@@ -58,6 +58,7 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
           config: config_path.to_path_buf(),
         };
         let api = Api::new(places, Arc::clone(&running) as Arc<dyn Host>);
+        let files = files.or_else(installed_interface);
         Some(serve_web(api, listen, files, stopped).await?)
       }
       None => None,
@@ -84,6 +85,19 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
     }
     ran
   })
+}
+
+/// The files of the web interface that were installed with this program: the
+/// folder `web` beside it, or `share/kimquy/web` under the same prefix.
+fn installed_interface() -> Option<PathBuf> {
+  let program = std::env::current_exe().ok()?;
+  interface_beside(program.parent()?)
+}
+
+fn interface_beside(folder: &Path) -> Option<PathBuf> {
+  [folder.join("web"), folder.join("../share/kimquy/web")]
+    .into_iter()
+    .find(|files| files.join("index.html").is_file())
 }
 
 /// Serves the web interface until `stopped` turns true.
@@ -209,6 +223,22 @@ impl Troubles {
 mod tests {
   use super::*;
   use kimquy_catalog::CatalogId;
+
+  #[test]
+  fn the_interface_is_found_where_archives_and_packages_put_it() -> std::io::Result<()> {
+    let prefix = tempfile::tempdir()?;
+    let programs = prefix.path().join("bin");
+    std::fs::create_dir_all(&programs)?;
+    assert_eq!(interface_beside(&programs), None);
+    for place in ["share/kimquy/web", "bin/web"] {
+      let files = prefix.path().join(place);
+      std::fs::create_dir_all(&files)?;
+      std::fs::write(files.join("index.html"), place)?;
+      let found = interface_beside(&programs).ok_or(std::io::ErrorKind::NotFound)?;
+      assert_eq!(std::fs::read_to_string(found.join("index.html"))?, place);
+    }
+    Ok(())
+  }
 
   #[test]
   fn a_trouble_is_told_when_it_starts_and_when_it_ends() {
