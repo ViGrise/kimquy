@@ -26,8 +26,8 @@ use iroh::{Endpoint, EndpointAddr, SecretKey};
 pub(crate) use handler::DhtHandler;
 pub(crate) use lookup::DhtLookup;
 pub use message::{DHT_ALPN, DhtRequest, DhtResponse, Query};
-pub(crate) use records::leading_zero_bits;
 pub use records::{AddressRecord, HolderRecord, NodeId, POW_BITS, find_pow, pow_valid};
+pub(crate) use records::{check, closed, leading_zero_bits, signature, signed, verify};
 pub use store::ValueKind;
 
 use crate::{NetError, Provider};

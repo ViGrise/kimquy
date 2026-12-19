@@ -3010,6 +3010,7 @@ name = "kimquy-replicate"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "ciborium",
  "getrandom 0.4.4",
  "kimquy-catalog",
  "kimquy-content",

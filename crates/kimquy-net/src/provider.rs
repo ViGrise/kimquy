@@ -26,6 +26,11 @@ pub trait Provider: Send + Sync + 'static {
     let _ = peer;
     false
   }
+  /// The node's signed [`crate::ratings::Ratings`], encoded, when it shares
+  /// them. Answers without blocking.
+  fn ratings(&self) -> Option<Vec<u8>> {
+    None
+  }
   /// Merges a catalog head received from the DHT with the one kept for
   /// `catalog`, after checking it. Returns the head to keep, or `None` to
   /// refuse `incoming` and keep `existing`.

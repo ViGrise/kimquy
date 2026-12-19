@@ -354,6 +354,22 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::None,
   },
+  // Whether peers may read the signed list of holders that pass this node's
+  // audits, and the nodes, by public key, whose lists count with this one.
+  OptionSpec {
+    name: "reputation.share",
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: || Value::Flag(true),
+  },
+  OptionSpec {
+    name: "reputation.trusted",
+    kind: Kind::List,
+    catalog: false,
+    file: false,
+    default: || Value::List(vec![]),
+  },
   // Disk for the groups of files that mounts have read; 0 keeps none.
   OptionSpec {
     name: "cache.mount_size",

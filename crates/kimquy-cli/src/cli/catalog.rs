@@ -191,8 +191,12 @@ fn print_status(status: &CatalogStatus) {
       (HolderStanding::Unproven, _) => "not audited yet".to_string(),
       (HolderStanding::Lost, _) => "lost".to_string(),
     };
+    let trusted = h.trusted_since.map_or(String::new(), |since| {
+      let days = now().saturating_sub(since) / 86_400;
+      format!("  {days} days by a trusted node")
+    });
     println!(
-      "  {}  {} bytes  counted {}  declared {}  {standing}{}",
+      "  {}  {} bytes  counted {}  declared {}  {standing}{trusted}{}",
       hex(&h.public_key),
       h.capacity,
       place(&h.counted),

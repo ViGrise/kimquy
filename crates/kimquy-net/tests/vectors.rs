@@ -12,6 +12,7 @@ use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::dht::{
   AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
 };
+use kimquy_net::ratings::{self, Ratings};
 use kimquy_net::work::{Offer, WorkMessage};
 use serde_json::{Value, json};
 
@@ -165,6 +166,35 @@ fn work_vectors_match() -> Result<(), Box<dyn Error>> {
     "proof": hex(&proof.encode()?),
   });
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/work-v1.json");
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  assert_eq!(
+    actual,
+    expected,
+    "actual vectors:\n{}",
+    serde_json::to_string_pretty(&actual)?
+  );
+  Ok(())
+}
+
+#[test]
+fn ratings_vectors_match() -> Result<(), Box<dyn Error>> {
+  let secret = iroh::SecretKey::from_bytes(&[0x44; 32]);
+  let time = 1_800_000_000;
+  let holders = [([0x99; 32], time - 604_800), ([0x88; 32], time)];
+  let signed = Ratings::sign(&secret, holders.into(), time)?;
+  let bytes = signed.encode()?;
+  assert_eq!(Ratings::decode(&bytes)?, signed);
+  // A changed time, holder or signature is refused.
+  for at in [bytes.len() / 4, bytes.len() / 2, bytes.len() - 1] {
+    let mut changed = bytes.clone();
+    changed[at] ^= 1;
+    assert!(Ratings::decode(&changed).is_err(), "byte {at}");
+  }
+  let actual = json!({
+    "request": hex(&ratings::encode_request()?),
+    "ratings": hex(&bytes),
+  });
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/ratings-v1.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

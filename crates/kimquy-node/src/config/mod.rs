@@ -180,6 +180,7 @@ impl NodeConfig {
     config.check_plugins()?;
     config.blocklist_local()?;
     config.blocklist_feeds()?;
+    config.trusted_nodes()?;
     config.check_sources()?;
     config.check_source_order()?;
     config.transport()?;
@@ -380,6 +381,26 @@ impl NodeConfig {
   /// The publish folders, from the `[[folder]]` tables.
   pub fn folders(&self) -> &[PublishFolder] {
     &self.folders
+  }
+
+  /// `reputation.share`: whether peers may read this node's signed ratings.
+  pub fn shares_ratings(&self) -> Result<bool, NodeError> {
+    self.flag("reputation.share", Scope::Global)
+  }
+
+  /// The public keys in `reputation.trusted`.
+  pub fn trusted_nodes(&self) -> Result<Vec<[u8; 32]>, NodeError> {
+    self
+      .list("reputation.trusted")?
+      .iter()
+      .map(|key| {
+        kimquy_content::read_hex(key).ok_or_else(|| {
+          config_error(format!(
+            "reputation.trusted: {key} is not a node's public key, as kimquy run prints it"
+          ))
+        })
+      })
+      .collect()
   }
 
   /// The ContentIDs in `blocklist.local`.

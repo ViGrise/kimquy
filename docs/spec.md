@@ -164,6 +164,14 @@ A holder may ask readers for work while they queue. A node that does not offer t
 
 Vectors: `tests/vectors/work-v1.json`.
 
+### Ratings, `kimquy/ratings/1`
+
+- **Request:** the closed map `{ratings: true}`. The answer is found with the node's ratings, or not found when it shares none.
+- **Ratings** (closed): `signer` (the node's public key), `time`, `holders` (at most 4096 pairs `[public key, since]` in ascending order of the key, where `since` is when the holder began to pass the signer's audits and is not after `time`), `signature` with the domain `kimquy-ratings-v1`.
+- Ratings expire 7 days after `time`; ratings more than 10 minutes in the future are refused, and a pair that names the signer does not count.
+
+Vectors: `tests/vectors/ratings-v1.json`.
+
 ## 5. Placement
 
 Every node that knows a catalog's holders computes the same placement from the same holders. A holder is its NodeID, its capacity, and the country and network it counts under: those its holder record declares, or those a node saw where it checks declarations with IP data ([replication](replication.md#diversity-limit)).

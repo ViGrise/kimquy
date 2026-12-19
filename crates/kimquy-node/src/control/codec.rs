@@ -496,6 +496,7 @@ fn encode_status(status: &CatalogStatus) -> Value {
         .text("standing", standing_name(h.standing))
         .bool("answered", h.answered)
         .opt("proven_since", h.proven_since.map(Value::from))
+        .opt("trusted_since", h.trusted_since.map(Value::from))
         .build()
     })
     .collect();
@@ -550,6 +551,7 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
       },
       answered: h.bool_opt("answered").map_err(cbor)? == Some(true),
       proven_since: h.uint_opt("proven_since").map_err(cbor)?,
+      trusted_since: h.uint_opt("trusted_since").map_err(cbor)?,
     });
   }
   let mut listed = Vec::new();

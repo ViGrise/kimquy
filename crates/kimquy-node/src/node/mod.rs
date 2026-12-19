@@ -27,12 +27,14 @@ mod index;
 mod locations;
 mod needs;
 mod pace;
+mod ratings;
 mod read;
 mod replicate;
 mod seed;
 mod status;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
+pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
@@ -121,6 +123,10 @@ pub struct Node {
   folders: PublishFolders,
   /// Audit results of other holders, from this node's own audits.
   standing: Arc<Mutex<Standing>>,
+  /// What this node says of them, for peers that ask.
+  shared_ratings: SharedRatings,
+  /// What the nodes its operator trusts say.
+  trusted: ratings::TrustedRatings,
   /// Layout records of files this node holds no shard of.
   layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
   /// When each catalog's holders were last audited.
@@ -190,11 +196,13 @@ impl Node {
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
-    let standing = Arc::new(Mutex::new(Standing::default()));
+    let shared_ratings = SharedRatings::default();
+    let standing = Arc::new(Mutex::new(ratings::load_standing(folder)));
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
         .with_blocklist(Arc::clone(&blocklist))
-        .with_standing(Arc::clone(&standing)),
+        .with_standing(Arc::clone(&standing))
+        .with_ratings(Arc::clone(&shared_ratings)),
     );
     let network = Network::bind(&net_config, provider).await?;
     if !net_config.relays.is_empty() {
@@ -228,6 +236,8 @@ impl Node {
       ),
       publisher,
       standing,
+      shared_ratings,
+      trusted: ratings::TrustedRatings::load(folder, &config.trusted_nodes()?),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
       sources: start_sources(folder, &config, &network, &bittorrent).await?,
@@ -382,6 +392,7 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
+    self.exchange_ratings().await?;
     report.seeding = self.seed().await?;
     report.indexed = self.index().await?;
     self.network.dht().expire();

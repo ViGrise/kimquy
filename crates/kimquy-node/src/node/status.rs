@@ -43,6 +43,8 @@ pub struct HolderStatus {
   /// Since when it has passed this node's audits without losing standing,
   /// in seconds since the Unix epoch.
   pub proven_since: Option<u64>,
+  /// Since when a node in `reputation.trusted` says it has passed its audits.
+  pub trusted_since: Option<u64>,
   /// Whether it answered this status round; this node always does.
   pub answered: bool,
 }
@@ -218,6 +220,7 @@ impl Node {
         proven_since: (index > 0)
           .then(|| crate::lock(&self.standing).proven_since(key))
           .flatten(),
+        trusted_since: self.trusted.since(key),
       });
     }
     for (key, (capacity, location)) in declared {
@@ -230,6 +233,7 @@ impl Node {
           standing: HolderStanding::Lost,
           answered: false,
           proven_since: None,
+          trusted_since: self.trusted.since(&key),
         });
       }
     }

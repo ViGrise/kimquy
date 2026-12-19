@@ -10,6 +10,7 @@ use kimquy_net::Provider;
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
+use crate::node::SharedRatings;
 use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
@@ -18,6 +19,7 @@ pub struct NodeProvider {
   store: Option<Arc<Store>>,
   blocklist: Option<Arc<Blocklist>>,
   standing: Option<Arc<Mutex<Standing>>>,
+  ratings: SharedRatings,
 }
 
 impl NodeProvider {
@@ -28,6 +30,7 @@ impl NodeProvider {
       store,
       blocklist: None,
       standing: None,
+      ratings: SharedRatings::default(),
     }
   }
 
@@ -35,6 +38,12 @@ impl NodeProvider {
   /// readers' limits.
   pub fn with_standing(mut self, standing: Arc<Mutex<Standing>>) -> Self {
     self.standing = Some(standing);
+    self
+  }
+
+  /// Serves the signed ratings in `ratings`, while there are any.
+  pub(crate) fn with_ratings(mut self, ratings: SharedRatings) -> Self {
+    self.ratings = ratings;
     self
   }
 
@@ -58,6 +67,10 @@ impl Provider for NodeProvider {
       .standing
       .as_ref()
       .is_some_and(|standing| crate::lock(standing).proven(peer))
+  }
+
+  fn ratings(&self) -> Option<Vec<u8>> {
+    crate::lock(&self.ratings).clone()
   }
 
   /// Catalog tree nodes, then layout records; both are named by their hash.

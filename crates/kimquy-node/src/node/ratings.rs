@@ -1,0 +1,136 @@
+//! What this node remembers of other holders across restarts, the ratings
+//! it signs for others (`reputation.share`), and those it takes from nodes
+//! its operator trusts (`reputation.trusted`).
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kimquy_net::ratings::Ratings;
+use kimquy_replicate::standing::Standing;
+
+use super::{Node, now};
+use crate::{NodeError, lock};
+
+/// File in the store folder that keeps the standing of other holders.
+const STANDING_FILE: &str = "standing";
+/// Folder in the store folder for the ratings of trusted nodes.
+const RATINGS_FOLDER: &str = "ratings";
+/// Seconds after which a trusted node is asked for newer ratings.
+const REFRESH: u64 = 24 * 60 * 60;
+/// How long a trusted node may take to answer.
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The encoded ratings the node serves; `None` while it shares none.
+pub(crate) type SharedRatings = Arc<Mutex<Option<Vec<u8>>>>;
+
+/// Reads the standing kept in `folder`. A missing or damaged file is an
+/// empty one: standing is earned again through audits.
+pub(super) fn load_standing(folder: &Path) -> Standing {
+  fs::read(folder.join(STANDING_FILE))
+    .ok()
+    .and_then(|bytes| Standing::decode(&bytes, now()))
+    .unwrap_or_default()
+}
+
+/// The ratings of trusted nodes, by signer.
+pub(super) struct TrustedRatings {
+  folder: PathBuf,
+  kept: Mutex<HashMap<[u8; 32], Ratings>>,
+}
+
+impl TrustedRatings {
+  /// The ratings of `trusted` kept in the store folder.
+  pub(super) fn load(store_folder: &Path, trusted: &[[u8; 32]]) -> Self {
+    let folder = store_folder.join(RATINGS_FOLDER);
+    let kept = trusted
+      .iter()
+      .filter_map(|signer| {
+        let bytes = fs::read(folder.join(name(signer))).ok()?;
+        let ratings = Ratings::decode(&bytes).ok()?;
+        (ratings.signer == *signer).then_some((*signer, ratings))
+      })
+      .collect();
+    Self {
+      folder,
+      kept: Mutex::new(kept),
+    }
+  }
+
+  fn keep(&self, ratings: Ratings) -> Result<(), NodeError> {
+    fs::create_dir_all(&self.folder)?;
+    replace(&self.folder.join(name(&ratings.signer)), &ratings.encode()?)?;
+    lock(&self.kept).insert(ratings.signer, ratings);
+    Ok(())
+  }
+
+  /// The earliest time since which a trusted node says `holder` passes.
+  pub(super) fn since(&self, holder: &[u8; 32]) -> Option<u64> {
+    let now = now();
+    lock(&self.kept)
+      .values()
+      .filter(|ratings| ratings.is_current(now))
+      .filter_map(|ratings| ratings.since(holder))
+      .min()
+  }
+}
+
+impl Node {
+  /// Saves the standing of other holders, signs the node's ratings when it
+  /// shares them, and asks trusted nodes for theirs once a day. A trusted
+  /// node that does not answer is asked again in the next round.
+  pub(super) async fn exchange_ratings(&self) -> Result<(), NodeError> {
+    let now = now();
+    let (standing, proven) = {
+      let mut standing = lock(&self.standing);
+      (standing.encode(now), standing.all_proven())
+    };
+    replace(&self.folder.join(STANDING_FILE), &standing)?;
+    if self.config.shares_ratings()? {
+      let signed = self.network.sign_ratings(proven, now)?.encode()?;
+      *lock(&self.shared_ratings) = Some(signed);
+    }
+    let due: Vec<[u8; 32]> = {
+      let kept = lock(&self.trusted.kept);
+      let fresh = |ratings: &Ratings| ratings.time + REFRESH > now;
+      let trusted = self.config.trusted_nodes()?.into_iter();
+      trusted
+        .filter(|signer| !kept.get(signer).is_some_and(fresh))
+        .collect()
+    };
+    let asked = due.into_iter().map(|signer| async move {
+      tokio::time::timeout(TIMEOUT, self.network.ratings_of(&signer))
+        .await
+        .ok()?
+        .ok()?
+    });
+    for ratings in n0_future::join_all(asked).await.into_iter().flatten() {
+      if ratings.is_current(now) {
+        self.trusted.keep(ratings)?;
+      }
+    }
+    Ok(())
+  }
+
+  /// Since when `holder` has passed audits, for how established it is: this
+  /// node's own audits must count it now, and the word of a trusted node
+  /// can only make the span longer.
+  pub(super) fn established_since(&self, holder: &[u8; 32]) -> Option<u64> {
+    let own = lock(&self.standing).proven_since(holder)?;
+    Some(self.trusted.since(holder).map_or(own, |said| said.min(own)))
+  }
+}
+
+fn name(key: &[u8; 32]) -> String {
+  key.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Replaces a file as a whole, so a crash leaves the earlier one.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+  let partial = path.with_extension("partial");
+  fs::write(&partial, bytes)?;
+  fs::rename(partial, path)
+}

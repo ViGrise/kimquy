@@ -344,13 +344,13 @@ impl HolderRecord {
   }
 }
 
-fn signed(domain: &str, unsigned: MapBuilder) -> Result<Vec<u8>, NetError> {
+pub(crate) fn signed(domain: &str, unsigned: MapBuilder) -> Result<Vec<u8>, NetError> {
   let mut message = domain.as_bytes().to_vec();
   message.extend(canonical_bytes(unsigned.build())?);
   Ok(message)
 }
 
-fn verify(
+pub(crate) fn verify(
   public_key: &[u8; 32],
   domain: &str,
   unsigned: MapBuilder,
@@ -366,13 +366,13 @@ fn verify(
     .map_err(|_| bad())
 }
 
-fn signature(bytes: Vec<u8>) -> Result<[u8; 64], NetError> {
+pub(crate) fn signature(bytes: Vec<u8>) -> Result<[u8; 64], NetError> {
   bytes
     .try_into()
     .map_err(|_| NetError::Protocol("signature has the wrong length".into()))
 }
 
-fn closed(fields: Fields) -> Result<(), NetError> {
+pub(crate) fn closed(fields: Fields) -> Result<(), NetError> {
   check(
     fields.finish()?.is_empty(),
     "DHT records take no extension keys",

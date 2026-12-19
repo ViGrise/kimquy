@@ -114,7 +114,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 ## Monitoring
 
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, how long each has passed this node's audits, and the files below their durability target ([durability target](replication.md#durability-target)).
-- `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many holders have passed this node's audits for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
+- `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many established holders: those that pass this node's audits and have passed them, or those of a node in `reputation.trusted`, for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
 - A node checks each catalog it publishes once a day, and `kimquy run` prints an alert when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
 - `kimquy folder status` shows the state of each publish folder ([publish folders](#publish-folders)).
 - `kimquy config show` prints the value in effect for each option and the scope that set it.

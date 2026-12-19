@@ -7,10 +7,10 @@ use kimquy_catalog::{CatalogHead, CatalogId, CatalogKind, DirectoryEntry, Header
 use kimquy_erasure::CodingParams;
 
 use super::{Node, now};
-use crate::{NodeError, lock};
+use crate::NodeError;
 
-/// Seconds a holder must have passed this node's audits without losing
-/// standing to count as established.
+/// Seconds a holder must have passed audits without losing standing to
+/// count as established: this node's, or those of a node it trusts.
 pub const ESTABLISHED_AFTER: u64 = 7 * 24 * 60 * 60;
 
 /// A catalog with fewer holders than shards per group.
@@ -22,8 +22,8 @@ pub struct Need {
   pub name: String,
   /// Holders with a current record that give it space.
   pub holders: u32,
-  /// Of those, the holders that have passed this node's audits for at
-  /// least [`ESTABLISHED_AFTER`].
+  /// Of those, the holders that pass this node's audits and have passed
+  /// them, or those of a trusted node, for [`ESTABLISHED_AFTER`].
   pub established: u32,
   /// Shards per group of its default coding: the holders it needs.
   pub needed: u32,
@@ -77,17 +77,14 @@ impl Node {
       if holders >= needed {
         continue;
       }
-      let established = {
-        let standing = lock(&self.standing);
-        giving
-          .iter()
-          .filter(|r| {
-            standing
-              .proven_since(&r.public_key)
-              .is_some_and(|since| now().saturating_sub(since) >= ESTABLISHED_AFTER)
-          })
-          .count() as u32
-      };
+      let established = giving
+        .iter()
+        .filter(|r| {
+          self
+            .established_since(&r.public_key)
+            .is_some_and(|since| now().saturating_sub(since) >= ESTABLISHED_AFTER)
+        })
+        .count() as u32;
       needs.push(Need {
         catalog,
         name: name.unwrap_or(header.name),

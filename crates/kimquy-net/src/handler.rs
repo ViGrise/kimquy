@@ -124,6 +124,36 @@ impl ProtocolHandler for WorkHandler {
 }
 
 #[derive(Clone)]
+pub(crate) struct RatingsHandler {
+  pub(crate) provider: Arc<dyn Provider>,
+}
+
+impl fmt::Debug for RatingsHandler {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("RatingsHandler")
+  }
+}
+
+impl ProtocolHandler for RatingsHandler {
+  async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+    while let Ok((send, mut recv)) = connection.accept_bi().await {
+      let Ok(request) = recv.read_to_end(MAX_REQUEST).await else {
+        continue;
+      };
+      let (status, payload) = match crate::ratings::decode_request(&request) {
+        Err(e) => (ERROR, e.to_string().into_bytes()),
+        Ok(()) => match self.provider.ratings() {
+          Some(bytes) => (FOUND, bytes),
+          None => (NOT_FOUND, Vec::new()),
+        },
+      };
+      let _ = respond(send, status, &payload).await;
+    }
+    Ok(())
+  }
+}
+
+#[derive(Clone)]
 pub(crate) struct AuditHandler {
   pub(crate) provider: Arc<dyn Provider>,
 }

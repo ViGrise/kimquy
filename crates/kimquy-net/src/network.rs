@@ -9,9 +9,10 @@ use iroh::{Endpoint, EndpointAddr};
 use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
-use crate::handler::{AuditHandler, FetchHandler, WorkHandler};
+use crate::handler::{AuditHandler, FetchHandler, RatingsHandler, WorkHandler};
 use crate::limits::Limiter;
 use crate::peer::Peer;
+use crate::ratings::{MAX_ENCODED, RATINGS_ALPN, Ratings, encode_request};
 use crate::work::{MAX_OFFER, Offer, WORK_ALPN, WorkMessage};
 use crate::{FETCH_ALPN, NetConfig, NetError, Provider, bootstrap};
 
@@ -61,6 +62,12 @@ impl Network {
       .add(DhtLookup::new(&dht));
     let limiter = Arc::new(Limiter::new(config.serve));
     let router = Router::builder(endpoint)
+      .accept(
+        RATINGS_ALPN,
+        RatingsHandler {
+          provider: Arc::clone(&provider),
+        },
+      )
       .accept(
         WORK_ALPN,
         WorkHandler {
@@ -163,6 +170,36 @@ impl Network {
         Ok(answer)
       })
       .transpose()
+  }
+
+  /// Signs `holders`, each with since when it has passed this node's
+  /// audits, with the node's key.
+  pub fn sign_ratings(
+    &self,
+    holders: std::collections::BTreeMap<[u8; 32], u64>,
+    time: u64,
+  ) -> Result<Ratings, NetError> {
+    Ratings::sign(self.endpoint().secret_key(), holders, time)
+  }
+
+  /// The ratings of the node `public_key`, signed by it; `None` when it
+  /// shares none.
+  pub async fn ratings_of(&self, public_key: &[u8; 32]) -> Result<Option<Ratings>, NetError> {
+    let key =
+      iroh::PublicKey::from_bytes(public_key).map_err(|e| NetError::Protocol(e.to_string()))?;
+    let connection = self
+      .endpoint()
+      .connect(key, RATINGS_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    let Some(bytes) = exchange(&connection, &encode_request()?, MAX_ENCODED).await? else {
+      return Ok(None);
+    };
+    let ratings = Ratings::decode(&bytes)?;
+    if ratings.signer != *public_key {
+      return Err(NetError::Protocol("ratings signed by another node".into()));
+    }
+    Ok(Some(ratings))
   }
 
   /// Does the work the holder at `addr` asks of its readers while they

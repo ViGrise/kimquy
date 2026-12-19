@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/Kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `serve`, `audits`, `healing`, `blocklist`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/Kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `serve`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
 
 ```toml
 [network]
@@ -118,6 +118,13 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `blocklist.local` (ContentIDs), `blocklist.feeds` (CatalogIDs of blocklist feeds) | global | none |
+
+### `reputation`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `reputation.share` (give peers this node's signed [ratings](network.md#sybil-and-poisoning-resistance) of the holders it audits) | global | on |
+| `reputation.trusted` (public keys of nodes whose ratings count here, as `kimquy run` prints them) | global | none |
 
 ### `cache`
 
