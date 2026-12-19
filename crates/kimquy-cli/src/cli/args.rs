@@ -11,10 +11,10 @@ use kimquy_catalog::CatalogId;
 #[derive(Parser)]
 #[command(name = "kimquy", version)]
 pub struct Cli {
-  /// Store folder; `$KIMQUY_STORE`, or `~/Kimquy/store`.
+  /// Store folder; `$KIMQUY_STORE`, or `~/kimquy/store`.
   #[arg(long, global = true)]
   pub store: Option<PathBuf>,
-  /// Configuration file; `$KIMQUY_CONFIG`, or `~/Kimquy/kimquy.toml`.
+  /// Configuration file; `$KIMQUY_CONFIG`, or `~/kimquy/kimquy.toml`.
   #[arg(long, global = true)]
   pub config: Option<PathBuf>,
   #[command(subcommand)]

@@ -6,8 +6,8 @@ This page covers what an operator or publisher does on a machine: publishing, re
 
 | Folder | Holds | Who decides content |
 | --- | --- | --- |
-| Publish folder (e.g. `~/Kimquy/data`) | The user's own files to share | The user: files go into a catalog they sign |
-| Store folder (e.g. `~/Kimquy/store`) | Shards and whole files of subscribed catalogs ([store folder](storage.md#store-folder)) | The node, within the quota the user sets |
+| Publish folder (e.g. `~/kimquy/data`) | The user's own files to share | The user: files go into a catalog they sign |
+| Store folder (e.g. `~/kimquy/store`) | Shards and whole files of subscribed catalogs ([store folder](storage.md#store-folder)) | The node, within the quota the user sets |
 
 Files enter a catalog through a publish folder, or one at a time through the publish API (`kimquy publish`), which needs a license, keeps one whole copy in the store and signs a new branch version. They leave it through `kimquy unpublish`, which signs a tombstone. `kimquy import <folder>` takes the files a catalog lists from a folder or drive without the network.
 
@@ -17,7 +17,7 @@ A publish folder is declared in the configuration file and names a catalog the n
 
 ```toml
 [[folder]]
-path = "~/Kimquy/data"
+path = "~/kimquy/data"
 catalog = "<catalog-id>"
 default_license = "CC-BY-4.0"
 on_delete = "keep"

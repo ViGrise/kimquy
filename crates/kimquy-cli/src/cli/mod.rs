@@ -67,7 +67,7 @@ fn home_path(variable: &str, default: &str) -> PathBuf {
   let home = std::env::var_os("HOME")
     .or_else(|| std::env::var_os("USERPROFILE"))
     .unwrap_or_default();
-  PathBuf::from(home).join("Kimquy").join(default)
+  PathBuf::from(home).join("kimquy").join(default)
 }
 
 fn load_config(path: &Path) -> Result<NodeConfig, String> {
