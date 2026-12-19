@@ -1,6 +1,7 @@
 //! Connections to holders and their claims, kept for the length of one round.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use kimquy_content::ContentId;
 use kimquy_erasure::ShardId;
@@ -8,6 +9,9 @@ use kimquy_net::Peer;
 
 use super::PEER_TIMEOUT;
 use crate::node::Node;
+
+/// How long a shard takes from a holder that readers queue for.
+const SLOW: Duration = Duration::from_secs(2);
 
 /// The `(group, index)` of the shards of a file a holder says it holds.
 type Claims = Vec<(u32, u16)>;
@@ -87,11 +91,17 @@ impl<'a> Peers<'a> {
     id: ShardId,
     hash: &[u8; 32],
   ) -> Option<Vec<u8>> {
+    let asked = Instant::now();
     let peer = self.get(key).await?;
-    let bytes = tokio::time::timeout(PEER_TIMEOUT, peer.shard(id))
-      .await
-      .ok()?
-      .ok()??;
+    let answer = tokio::time::timeout(PEER_TIMEOUT, peer.shard(id)).await;
+    if asked.elapsed() >= SLOW
+      && let Ok(public_key) = iroh::PublicKey::from_bytes(&key)
+    {
+      // A busy holder may put readers that prove work ahead of others.
+      let work = self.node.network.work_for(public_key);
+      let _ = tokio::time::timeout(PEER_TIMEOUT, work).await;
+    }
+    let bytes = answer.ok()?.ok()??;
     if blake3::hash(&bytes).as_bytes() != hash {
       self.misbehaved(key);
       return None;

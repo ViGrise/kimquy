@@ -97,6 +97,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `serve.upload_rate` (bytes per second the node serves on the fetch protocol, in total) | global | 0: no limit |
 | `serve.reader_rate` (bytes per second served to every peer that is not an audited holder, together) | global | 0: no limit |
 | `serve.peer_rate` (bytes per second served to each peer that is not an audited holder) | global | 0: no limit |
+| `serve.work_bits` (zero bits of the work readers prove for their full share while they queue, 0 to 20; needs `serve.reader_rate`) | global | 0: no work |
 
 Holders that passed an audit of this node draw on `serve.upload_rate` alone, so readers cannot hold up the shards that healing needs ([serving limits](production.md#serving-limits)).
 

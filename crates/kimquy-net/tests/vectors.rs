@@ -12,6 +12,7 @@ use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::dht::{
   AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
 };
+use kimquy_net::work::{Offer, WorkMessage};
 use serde_json::{Value, json};
 
 fn hex(bytes: &[u8]) -> String {
@@ -134,6 +135,36 @@ fn audit_vectors_match() -> Result<(), Box<dyn Error>> {
     "answer": hex(&answer_bytes),
   });
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/audit-v1.json");
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  assert_eq!(
+    actual,
+    expected,
+    "actual vectors:\n{}",
+    serde_json::to_string_pretty(&actual)?
+  );
+  Ok(())
+}
+
+#[test]
+fn work_vectors_match() -> Result<(), Box<dyn Error>> {
+  let reader = [0x66; 32];
+  let offer = Offer {
+    challenge: [0x77; 32],
+    minute: 30_000_000,
+    bits: 12,
+  };
+  let nonce = offer.solve(&reader).ok_or("no solution")?;
+  let proof = WorkMessage::Proof(offer.clone(), nonce);
+  assert_eq!(Offer::decode(&offer.encode()?)?, offer);
+  assert_eq!(WorkMessage::decode(&proof.encode()?)?, proof);
+  let actual = json!({
+    "reader": hex(&reader),
+    "ask": hex(&WorkMessage::Ask.encode()?),
+    "offer": hex(&offer.encode()?),
+    "nonce": nonce,
+    "proof": hex(&proof.encode()?),
+  });
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/work-v1.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

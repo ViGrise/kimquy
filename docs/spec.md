@@ -153,6 +153,17 @@ Vectors: `tests/vectors/dht-v1.json`.
 
 Vectors: `tests/vectors/audit-v1.json`.
 
+### Work, `kimquy/work/1`
+
+A holder may ask readers for work while they queue. A node that does not offer this protocol asks for none.
+
+- **Ask:** the closed map `{ask: true}`. The answer is found with an offer while the holder wants work from this reader, else not found.
+- **Offer** (closed): `challenge` (32 bytes the holder can recognize as its own, for this reader), `minute` (minutes since the Unix epoch), `bits`.
+- **Proof:** the closed map `{proof: {offer, nonce}}`. A 64-bit nonce solves an offer when `BLAKE3-derive-key("kimquy-reader-work-v1", challenge ‖ reader's public key ‖ nonce as 8 little-endian bytes)` starts with at least `bits` zero bits. The answer is found, with no bytes, when the holder takes the proof; it takes each offer once and for at most 2 minutes.
+- A reader declines an offer of more than 26 bits.
+
+Vectors: `tests/vectors/work-v1.json`.
+
 ## 5. Placement
 
 Every node that knows a catalog's holders computes the same placement from the same holders. A holder is its NodeID, its capacity, and the country and network it counts under: those its holder record declares, or those a node saw where it checks declarations with IP data ([replication](replication.md#diversity-limit)).

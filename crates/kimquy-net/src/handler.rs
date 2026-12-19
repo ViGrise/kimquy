@@ -11,6 +11,7 @@ use crate::audit::{Answer, Challenge};
 use crate::exchange::respond;
 use crate::limits::Limiter;
 use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND};
+use crate::work::WorkMessage;
 use crate::{NetError, Provider, Request, stream_error};
 
 #[derive(Clone)]
@@ -75,6 +76,50 @@ fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8
     Request::Held(content) => protocol::encode_held(provider.held(&content)?)
       .map(Some)
       .map_err(io::Error::other),
+  }
+}
+
+#[derive(Clone)]
+pub(crate) struct WorkHandler {
+  pub(crate) provider: Arc<dyn Provider>,
+  pub(crate) limiter: Arc<Limiter>,
+}
+
+impl fmt::Debug for WorkHandler {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("WorkHandler")
+  }
+}
+
+impl ProtocolHandler for WorkHandler {
+  async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+    let peer = *connection.remote_id().as_bytes();
+    while let Ok((send, mut recv)) = connection.accept_bi().await {
+      let Ok(message) = recv.read_to_end(MAX_REQUEST).await else {
+        continue;
+      };
+      let minute = crate::dht::now() / 60;
+      let holder = self.provider.audited_holder(&peer);
+      let (status, payload) = match WorkMessage::decode(&message) {
+        Err(e) => (ERROR, e.to_string().into_bytes()),
+        Ok(WorkMessage::Ask) => {
+          let offer = self.limiter.offer(&peer, minute).filter(|_| !holder);
+          match offer.map(|offer| offer.encode()) {
+            Some(Ok(bytes)) => (FOUND, bytes),
+            _ => (NOT_FOUND, Vec::new()),
+          }
+        }
+        Ok(WorkMessage::Proof(offer, nonce)) => {
+          if self.limiter.accept(&peer, &offer, nonce, minute) {
+            (FOUND, Vec::new())
+          } else {
+            (NOT_FOUND, Vec::new())
+          }
+        }
+      };
+      let _ = respond(send, status, &payload).await;
+    }
+    Ok(())
   }
 }
 

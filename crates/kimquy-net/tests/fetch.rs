@@ -336,3 +336,40 @@ fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
   };
   assert!(matches!(cfg.validate(), Err(NetError::Config(_))));
 }
+
+#[tokio::test]
+async fn a_reader_works_for_its_place_at_a_busy_holder_only() -> TestResult {
+  let big = vec![7; 2_000_000];
+  let hash = *blake3::hash(&big).as_bytes();
+  let mut serving = config(20, AddressMode::Public, vec![]);
+  serving.serve.reader_rate = 400_000;
+  serving.serve.work_bits = 4;
+  let server = Network::bind(
+    &serving,
+    Arc::new(Fixed {
+      objects: HashMap::from([(hash, big)]),
+      ..Fixed::default()
+    }),
+  )
+  .await?;
+  let reader = Network::bind(
+    &config(21, AddressMode::Public, vec![]),
+    Arc::new(Fixed::default()),
+  )
+  .await?;
+  assert!(!reader.work_for(server.addr()).await?, "no reader queues");
+  // The first object takes five seconds of the readers' rate.
+  let peer = reader.connect(server.addr()).await?;
+  assert!(peer.object(&hash).await?.is_some());
+  assert!(reader.work_for(server.addr()).await?);
+  assert!(
+    !reader.work_for(server.addr()).await?,
+    "its work still pays for its place"
+  );
+
+  serving.serve.reader_rate = 0;
+  assert!(matches!(serving.validate(), Err(NetError::Config(_))));
+  reader.shutdown().await?;
+  server.shutdown().await?;
+  Ok(())
+}

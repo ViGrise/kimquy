@@ -654,6 +654,8 @@ impl NodeConfig {
         upload_rate: self.number("serve.upload_rate", Scope::Global)?,
         reader_rate: self.number("serve.reader_rate", Scope::Global)?,
         peer_rate: self.number("serve.peer_rate", Scope::Global)?,
+        work_bits: u32::try_from(self.number("serve.work_bits", Scope::Global)?)
+          .map_err(|_| config_error("serve.work_bits is too large".into()))?,
       },
     })
   }

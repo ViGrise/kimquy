@@ -417,6 +417,15 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::Number(0),
   },
+  // Zero bits of the work a reader proves for its full share while readers
+  // queue for `serve.reader_rate`; 0 asks for none.
+  OptionSpec {
+    name: "serve.work_bits",
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: || Value::Number(0),
+  },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,

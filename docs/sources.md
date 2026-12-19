@@ -40,7 +40,7 @@ Relay-only mode rejects any source that shows the node's address ([relay-fronted
 
 | Source | Scheme | Ranges | Notes |
 | --- | --- | --- | --- |
-| BitTorrent | `btih` | yes | Seeding is designed; see below |
+| BitTorrent | `btih` | yes | Off until enabled; the same client seeds, see below |
 | HTTP(S) | `http` | yes, with Range requests | Original archives and mirrors such as Internet Archive, Project Gutenberg, Zenodo and Wikimedia Commons; BitTorrent web seeds |
 | iroh-blobs | `iroh-blobs` | yes, with `bao` | The identifier is a blob ticket, which names a provider and the hash; the hash is the ContentID, and every range arrives with its `bao` proof. The node connects through its own Iroh endpoint, which shows its address to the provider |
 | Offline import | none needed | not applicable | `kimquy import <dir>` reads a folder or drive without following links, hashes the files whose size matches a listed file, and keeps as whole files those that a catalog the node holds with a quota lists under a license it accepts. A layout record the node lacks is computed from the catalog's parameters and kept only when it matches the record's LayoutID, so import needs no network |

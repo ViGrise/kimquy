@@ -66,7 +66,7 @@ pub fn pow_valid(public_key: &[u8; 32], nonce: u64) -> bool {
   leading_zero_bits(hasher.finalize().as_bytes()) >= POW_BITS
 }
 
-fn leading_zero_bits(bytes: &[u8]) -> u32 {
+pub(crate) fn leading_zero_bits(bytes: &[u8]) -> u32 {
   let mut zeros = 0;
   for byte in bytes {
     zeros += byte.leading_zeros();

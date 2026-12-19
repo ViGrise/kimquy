@@ -18,6 +18,7 @@ mod network;
 mod peer;
 mod protocol;
 mod provider;
+pub mod work;
 
 use std::fmt;
 

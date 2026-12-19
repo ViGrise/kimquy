@@ -3,6 +3,7 @@
 use iroh::endpoint::{Builder, presets};
 
 use crate::limits::ServeLimits;
+use crate::work::MAX_BASE_BITS;
 use iroh::{RelayMode, RelayUrl, SecretKey};
 
 use crate::NetError;
@@ -42,7 +43,8 @@ pub struct NetConfig {
   /// HTTP CONNECT proxy that relay connections go through, such as the one
   /// a pluggable transport runs (`http://127.0.0.1:41234`).
   pub proxy: Option<String>,
-  /// `serve.upload_rate`, `serve.reader_rate` and `serve.peer_rate`.
+  /// `serve.upload_rate`, `serve.reader_rate`, `serve.peer_rate` and
+  /// `serve.work_bits`.
   pub serve: ServeLimits,
 }
 
@@ -85,6 +87,16 @@ impl NetConfig {
       return Err(NetError::Config(
         "network.dht_per_range must be at least 1".into(),
       ));
+    }
+    if self.serve.work_bits > 0 && self.serve.reader_rate == 0 {
+      return Err(NetError::Config(
+        "serve.work_bits needs serve.reader_rate: without a limit, readers never queue".into(),
+      ));
+    }
+    if self.serve.work_bits > MAX_BASE_BITS {
+      return Err(NetError::Config(format!(
+        "serve.work_bits is at most {MAX_BASE_BITS}"
+      )));
     }
     self.seed_records()?;
     self.relay_urls().map(|_| ())

@@ -9,9 +9,10 @@ use iroh::{Endpoint, EndpointAddr};
 use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
-use crate::handler::{AuditHandler, FetchHandler};
+use crate::handler::{AuditHandler, FetchHandler, WorkHandler};
 use crate::limits::Limiter;
 use crate::peer::Peer;
+use crate::work::{MAX_OFFER, Offer, WORK_ALPN, WorkMessage};
 use crate::{FETCH_ALPN, NetConfig, NetError, Provider, bootstrap};
 
 /// A running node endpoint that serves its [`Provider`] and fetches from peers.
@@ -58,20 +59,22 @@ impl Network {
       .address_lookup()
       .map_err(|e| NetError::Bind(e.to_string()))?
       .add(DhtLookup::new(&dht));
+    let limiter = Arc::new(Limiter::new(config.serve));
     let router = Router::builder(endpoint)
+      .accept(
+        WORK_ALPN,
+        WorkHandler {
+          provider: Arc::clone(&provider),
+          limiter: Arc::clone(&limiter),
+        },
+      )
       .accept(
         AUDIT_ALPN,
         AuditHandler {
           provider: Arc::clone(&provider),
         },
       )
-      .accept(
-        FETCH_ALPN,
-        FetchHandler {
-          provider,
-          limiter: Arc::new(Limiter::new(config.serve)),
-        },
-      )
+      .accept(FETCH_ALPN, FetchHandler { provider, limiter })
       .accept(DHT_ALPN, DhtHandler(dht.clone()))
       .spawn();
     Ok(Self { router, dht })
@@ -160,6 +163,29 @@ impl Network {
         Ok(answer)
       })
       .transpose()
+  }
+
+  /// Does the work the holder at `addr` asks of its readers while they
+  /// queue. Returns whether it asked for some and took the proof; a holder
+  /// that asks for none, or does not speak the protocol, is no error.
+  pub async fn work_for(&self, addr: impl Into<EndpointAddr>) -> Result<bool, NetError> {
+    let Ok(connection) = self.endpoint().connect(addr, WORK_ALPN).await else {
+      return Ok(false);
+    };
+    let ask = WorkMessage::Ask.encode()?;
+    let Some(offer) = exchange(&connection, &ask, MAX_OFFER).await? else {
+      return Ok(false);
+    };
+    let offer = Offer::decode(&offer)?;
+    let me = self.public_key();
+    let solved = tokio::task::spawn_blocking(move || offer.solve(&me).map(|nonce| (offer, nonce)))
+      .await
+      .map_err(|e| NetError::Protocol(e.to_string()))?;
+    let Some((offer, nonce)) = solved else {
+      return Ok(false);
+    };
+    let proof = WorkMessage::Proof(offer, nonce).encode()?;
+    Ok(exchange(&connection, &proof, 0).await?.is_some())
   }
 
   /// Closes every connection and stops serving.
