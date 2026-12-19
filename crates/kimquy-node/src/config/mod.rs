@@ -233,6 +233,11 @@ impl NodeConfig {
     self.number("storage.quota", Scope::Catalog(catalog))
   }
 
+  /// `cache.mount_size`: bytes of disk for the groups mounts have read.
+  pub fn mount_cache(&self) -> Result<u64, NodeError> {
+    self.number("cache.mount_size", Scope::Global)
+  }
+
   /// Whether the on-off option `name` is on for `catalog`.
   pub fn enabled(&self, name: &str, catalog: CatalogId) -> Result<bool, NodeError> {
     self.flag(name, Scope::Catalog(catalog))

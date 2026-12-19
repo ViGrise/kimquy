@@ -14,6 +14,7 @@ mod import;
 mod license;
 mod listing;
 pub mod locate;
+mod mount;
 mod node;
 mod provider;
 mod publish;

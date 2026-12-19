@@ -1,6 +1,6 @@
 # Development
 
-The workspace uses the stable Rust toolchain in `rust-toolchain.toml`, including Clippy and rustfmt. Compression links the bundled libzstd source through the `zstd` crate, so native builds need a C compiler.
+The workspace uses the stable Rust toolchain in `rust-toolchain.toml`, including Clippy and rustfmt. Compression links the bundled libzstd source through the `zstd` crate, so native builds need a C compiler. The `macfuse` feature (`cargo build -p kimquy-cli --features macfuse`) builds a program that mounts on macOS before 27; it needs macFUSE and `pkg-config`, and links the library of macFUSE, so it runs only where macFUSE is installed.
 
 Run commands from the repository root.
 

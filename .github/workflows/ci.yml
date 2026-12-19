@@ -24,6 +24,9 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The mount test mounts through FUSE.
+      - name: Install fuse3
+        run: sudo apt-get update && sudo apt-get install --yes fuse3
       - name: Test workspace
         run: scripts/test.sh
   dependencies:

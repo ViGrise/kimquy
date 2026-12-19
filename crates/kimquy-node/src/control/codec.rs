@@ -93,6 +93,8 @@ pub(super) fn encode_request(
       .text("out", path_text(out)?),
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
     Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
+    Request::Mount { folder } => map.text("op", "mount").text("folder", path_text(folder)?),
+    Request::Unmount { folder } => map.text("op", "unmount").text("folder", path_text(folder)?),
     Request::Needs => map.text("op", "needs"),
     Request::FolderStatus => map.text("op", "folder_status"),
     Request::Reindex => map.text("op", "reindex"),
@@ -186,6 +188,12 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       content: ContentId(fields.hash("content").map_err(cbor)?),
       out: absolute(fields.text("out").map_err(cbor)?)?,
     },
+    "mount" => Request::Mount {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+    },
+    "unmount" => Request::Unmount {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+    },
     "needs" => Request::Needs,
     "folder_status" => Request::FolderStatus,
     "reindex" => Request::Reindex,
@@ -217,6 +225,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
+    Ok(Reply::Mounted) => MapBuilder::new().bool("mounted", true),
     Ok(Reply::Read(read)) => MapBuilder::new().value(
       "read",
       MapBuilder::new()
@@ -374,6 +383,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if fields.bool_opt("removed").map_err(cbor)? == Some(true) {
     return Ok(Reply::Removed);
+  }
+  if fields.bool_opt("mounted").map_err(cbor)? == Some(true) {
+    return Ok(Reply::Mounted);
   }
   if let Some(read) = fields.take_opt("read") {
     let mut counts = Fields::new(read).map_err(cbor)?;

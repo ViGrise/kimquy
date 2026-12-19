@@ -44,6 +44,7 @@ store/
   control                port and cookie of the running node's control channel (readable by its owner only)
   torrents/<ContentID>   torrent files of published files, recreated from the file when missing
   torrents/swarm/        torrent files fetched for seeding shards, by infohash
+  cache/<ContentID>-<n>  groups read through mounts, each after its BLAKE3 hash
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only)
   peers                  peer cache: address records of recent contacts
   search/v<version>/     local search index, rebuilt from the catalogs

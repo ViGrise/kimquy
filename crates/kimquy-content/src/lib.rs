@@ -14,6 +14,7 @@ mod content_id;
 mod frames;
 mod groups;
 pub mod proof;
+mod reader;
 
 use std::io;
 
@@ -24,6 +25,7 @@ pub use compression::{
 pub use content_id::{ContentId, read_hex, write_hex};
 pub use frames::{FrameTable, read_stored_range};
 pub use groups::{group_ranges, group_size};
+pub use reader::OriginalReader;
 
 /// Size of one block, in bytes (1 MiB). A group holds one block per data shard.
 pub const BLOCK_SIZE: usize = 1024 * 1024;

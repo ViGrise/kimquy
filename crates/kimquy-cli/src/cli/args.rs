@@ -70,6 +70,17 @@ pub enum Command {
     #[arg(long)]
     out: PathBuf,
   },
+  /// Mounts the catalogs the running node holds on an empty folder, as
+  /// read-only files fetched when they are read.
+  Mount {
+    /// The folder.
+    folder: PathBuf,
+  },
+  /// Unmounts a folder that `kimquy mount` mounted.
+  Unmount {
+    /// The folder.
+    folder: PathBuf,
+  },
   /// Takes the files under a folder or drive that a catalog this node holds
   /// lists, without the network.
   Import {

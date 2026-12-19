@@ -7,6 +7,7 @@ mod folder;
 mod follow;
 mod get;
 mod import;
+mod mount;
 mod pin;
 mod publish;
 mod run;
@@ -44,6 +45,8 @@ pub fn run(cli: Cli) -> Result<(), String> {
       note,
     } => publish::unpublish(&store, &config_path, content_id, catalog, reason, note),
     Command::Get { content_id, out } => get::get(&store, &config_path, content_id, out),
+    Command::Mount { folder } => mount::mount(&store, &config_path, folder),
+    Command::Unmount { folder } => mount::unmount(&store, &config_path, folder),
     Command::Import { folder } => import::import(&store, &config_path, folder),
   }
 }

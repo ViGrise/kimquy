@@ -345,6 +345,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: || Value::None,
   },
+  // Disk for the groups of files that mounts have read; 0 keeps none.
+  OptionSpec {
+    name: "cache.mount_size",
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: || Value::Number(1 << 30),
+  },
   // Whether the text of files the node keeps whole is indexed for search.
   OptionSpec {
     name: "search.index_content",

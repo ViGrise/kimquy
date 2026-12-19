@@ -69,6 +69,10 @@ sha1 = "0.11.0"
 anyhow = "1.0.105"
 # Matches publish folder files against `.kimquyignore`, in `.gitignore` syntax.
 ignore = "0.4.35"
+# Read-only mounts: the kernel's FUSE on Linux, the NFS client of macOS 27; no libfuse.
+fuser = { version = "0.21.0", default-features = false, features = ["experimental-macos-nfs"] }
+# The last release that mounts through macFUSE before macOS 27; it links macFUSE's libfuse.
+fuser-macfuse = { package = "fuser", version = "0.18.0", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
 # Fetches verified byte ranges from iroh-blobs providers; no file store.

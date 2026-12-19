@@ -157,6 +157,18 @@ impl Store {
     Ok(self.whole_entry(content)?.map(|e| e.path))
   }
 
+  /// Opens a file's whole copy, if the store keeps one that is unchanged
+  /// since it was checked.
+  pub fn open_whole_file(&self, content: ContentId) -> Result<Option<File>, StoreError> {
+    let Some(entry) = self.whole_entry(content)? else {
+      return Ok(None);
+    };
+    if stamp(&entry.path).ok() != Some((entry.size, entry.mtime)) {
+      return Ok(None);
+    }
+    Ok(File::open(&entry.path).ok())
+  }
+
   /// Computes shard `id` from a whole file. A file whose size or modification
   /// time changed, or whose bytes no longer give the layout's shard, is corrupt.
   pub(super) fn shard_from_whole(

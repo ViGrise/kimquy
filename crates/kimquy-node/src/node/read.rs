@@ -32,6 +32,14 @@ pub struct ReadReport {
   pub from_sources: u64,
 }
 
+/// A file a catalog lists, with what reading its groups takes.
+pub(crate) struct FoundFile {
+  catalog: CatalogId,
+  record: Record,
+  pub(crate) layout: Arc<LayoutRecord>,
+  holders: Holders,
+}
+
 /// The group a reader may read from sources when holders are too slow.
 struct Late<'a> {
   catalog: CatalogId,
@@ -71,14 +79,41 @@ impl Node {
     if out.exists() {
       return Err(unavailable(format!("{} already exists", out.display())));
     }
-    if self.blocklist.contains(&content) {
+    self.check_blocklist(&content)?;
+    let (catalog, record) = self
+      .find(content)?
+      .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;
+    let file = self.locate(catalog, record).await?;
+    let partial = PathBuf::from(format!("{}.kimquy-part", out.display()));
+    match self.read_into(&file, &partial).await {
+      Ok(report) => {
+        fs::rename(&partial, out)?;
+        Ok(report)
+      }
+      Err(e) => {
+        let _ = fs::remove_file(&partial);
+        Err(e)
+      }
+    }
+  }
+
+  /// Refuses a file on the node's blocklist.
+  pub(crate) fn check_blocklist(&self, content: &ContentId) -> Result<(), NodeError> {
+    if self.blocklist.contains(content) {
       return Err(NodeError::Refused(format!(
         "{content} is on this node's blocklist"
       )));
     }
-    let (catalog, record) = self
-      .find(content)?
-      .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;
+    Ok(())
+  }
+
+  /// The layout and the holders of a file `catalog` lists with `record`.
+  pub(crate) async fn locate(
+    &self,
+    catalog: CatalogId,
+    record: Record,
+  ) -> Result<FoundFile, NodeError> {
+    let content = record.content_id;
     let defaults = self
       .catalogs
       .head(&catalog)?
@@ -95,74 +130,138 @@ impl Node {
       .layout(&mut peers, &holders, &record)
       .await?
       .ok_or_else(|| unavailable(format!("no holder has the layout record of {content}")))?;
-    let partial = PathBuf::from(format!("{}.kimquy-part", out.display()));
-    let result = self
-      .read_into(catalog, &record, &layout, &holders, &mut peers, &partial)
-      .await;
-    match result {
-      Ok(report) => {
-        fs::rename(&partial, out)?;
-        Ok(report)
-      }
-      Err(e) => {
-        let _ = fs::remove_file(&partial);
-        Err(e)
-      }
-    }
+    Ok(FoundFile {
+      catalog,
+      record,
+      layout,
+      holders,
+    })
   }
 
-  async fn read_into(
-    &self,
-    catalog: CatalogId,
-    record: &Record,
-    layout: &Arc<LayoutRecord>,
-    holders: &Holders,
-    peers: &mut Peers<'_>,
-    partial: &Path,
-  ) -> Result<ReadReport, NodeError> {
+  async fn read_into(&self, found: &FoundFile, partial: &Path) -> Result<ReadReport, NodeError> {
     let mut report = ReadReport::default();
+    let layout = &found.layout;
     let file = fs::OpenOptions::new()
       .write(true)
       .create_new(true)
       .open(partial)?;
     let mut writer =
       OriginalWriter::new(layout.codec(), file).map_err(|e| unavailable(e.to_string()))?;
-    let params = layout.params();
-    let mut decoder = GroupDecoder::new(params);
-    let content = layout.content_id();
+    let mut decoder = GroupDecoder::new(layout.params());
+    let mut peers = Peers::new(self);
     for group in 0..layout.group_count() {
-      let group_len = layout.group_len(group).unwrap_or_default();
-      let mut deadline = self
-        .config
-        .reader_patience(catalog, group_len)?
-        .map(|patience| Instant::now() + patience);
-      let mut sources_tried = false;
-      let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
-      let mut found = 0;
-      let id = |index: usize| ShardId {
-        content_id: content,
-        group: group as u32,
-        index: index as u16,
-      };
-      for (index, slot) in shards.iter_mut().enumerate() {
-        if found == params.data() {
-          break;
-        }
-        if let Ok(Some(bytes)) = self.store.get_shard(id(index)) {
-          *slot = Some(bytes);
-          found += 1;
-          report.from_store += 1;
-        }
+      let shards = self
+        .group_shards(found, group, &mut peers, &mut report)
+        .await?;
+      decoder
+        .decode(
+          &shards,
+          layout.group_len(group).unwrap_or_default(),
+          &mut writer,
+        )
+        .map_err(|e| unavailable(e.to_string()))?;
+    }
+    let decoded = writer.finish().map_err(|e| unavailable(e.to_string()))?;
+    if decoded.content_id != layout.content_id() {
+      return Err(unavailable("the rebuilt file does not match its ContentID"));
+    }
+    Ok(report)
+  }
+
+  /// The bytes of `group` of a file's stored stream, from shards checked
+  /// against the layout record.
+  pub(crate) async fn stored_group(
+    &self,
+    found: &FoundFile,
+    group: usize,
+  ) -> Result<Vec<u8>, NodeError> {
+    let mut peers = Peers::new(self);
+    let mut report = ReadReport::default();
+    let shards = self
+      .group_shards(found, group, &mut peers, &mut report)
+      .await?;
+    let length = found.layout.group_len(group).unwrap_or_default();
+    let mut bytes = Vec::with_capacity(length as usize);
+    GroupDecoder::new(found.layout.params())
+      .decode(&shards, length, &mut bytes)
+      .map_err(|e| unavailable(e.to_string()))?;
+    Ok(bytes)
+  }
+
+  /// At least as many shards of `group` as its data shard count, from the
+  /// store, then from holders, then from the file's sources.
+  async fn group_shards(
+    &self,
+    found_file: &FoundFile,
+    group: usize,
+    peers: &mut Peers<'_>,
+    report: &mut ReadReport,
+  ) -> Result<Vec<Option<Vec<u8>>>, NodeError> {
+    let FoundFile {
+      catalog,
+      record,
+      layout,
+      holders,
+    } = found_file;
+    let catalog = *catalog;
+    let params = layout.params();
+    let content = layout.content_id();
+    let group_len = layout.group_len(group).unwrap_or_default();
+    let mut deadline = self
+      .config
+      .reader_patience(catalog, group_len)?
+      .map(|patience| Instant::now() + patience);
+    let mut sources_tried = false;
+    let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
+    let mut found = 0;
+    let id = |index: usize| ShardId {
+      content_id: content,
+      group: group as u32,
+      index: index as u16,
+    };
+    for (index, slot) in shards.iter_mut().enumerate() {
+      if found == params.data() {
+        break;
       }
-      'holders: for &key in &holders.keys[1..] {
+      if let Ok(Some(bytes)) = self.store.get_shard(id(index)) {
+        *slot = Some(bytes);
+        found += 1;
+        report.from_store += 1;
+      }
+    }
+    'holders: for &key in &holders.keys[1..] {
+      if found == params.data() {
+        break;
+      }
+      let late = Late {
+        catalog,
+        record,
+        layout,
+        group,
+      };
+      if let Some(rebuilt) = self
+        .when_late(&late, &mut deadline, &mut sources_tried)
+        .await
+      {
+        shards = rebuilt;
+        found = params.data();
+        report.from_sources += 1;
+        break 'holders;
+      }
+      let claimed: Vec<usize> = match peers.held(key, content).await {
+        Some(pairs) => pairs
+          .iter()
+          .filter(|&&(g, _)| g as usize == group)
+          .map(|&(_, index)| usize::from(index))
+          .collect(),
+        None => continue,
+      };
+      for index in claimed {
         if found == params.data() {
           break;
         }
-        let late = Late {
-          catalog,
-          record,
-          layout,
-          group,
+        let Some(hash) = layout.shard_hash(group, index) else {
+          continue;
         };
         if let Some(rebuilt) = self
           .when_late(&late, &mut deadline, &mut sources_tried)
@@ -173,60 +272,28 @@ impl Node {
           report.from_sources += 1;
           break 'holders;
         }
-        let claimed: Vec<usize> = match peers.held(key, content).await {
-          Some(pairs) => pairs
-            .iter()
-            .filter(|&&(g, _)| g as usize == group)
-            .map(|&(_, index)| usize::from(index))
-            .collect(),
-          None => continue,
-        };
-        for index in claimed {
-          if found == params.data() {
-            break;
-          }
-          let Some(hash) = layout.shard_hash(group, index) else {
-            continue;
-          };
-          if let Some(rebuilt) = self
-            .when_late(&late, &mut deadline, &mut sources_tried)
-            .await
-          {
-            shards = rebuilt;
-            found = params.data();
-            report.from_sources += 1;
-            break 'holders;
-          }
-          if shards.get(index).is_some_and(Option::is_none)
-            && let Some(bytes) = peers.shard(key, id(index), hash).await
-          {
-            shards[index] = Some(bytes);
-            found += 1;
-            report.from_holders += 1;
-          }
+        if shards.get(index).is_some_and(Option::is_none)
+          && let Some(bytes) = peers.shard(key, id(index), hash).await
+        {
+          shards[index] = Some(bytes);
+          found += 1;
+          report.from_holders += 1;
         }
       }
-      if found < params.data() {
-        if sources_tried {
-          return Err(unavailable(format!(
-            "too few shards of group {group} on holders, and no source of the file answered"
-          )));
-        }
-        let rebuilt = self
-          .group_from_sources(catalog, record, layout, group, SourcePurpose::Reading)
-          .await?;
-        shards = rebuilt.into_iter().map(Some).collect();
-        report.from_sources += 1;
+    }
+    if found < params.data() {
+      if sources_tried {
+        return Err(unavailable(format!(
+          "too few shards of group {group} on holders, and no source of the file answered"
+        )));
       }
-      decoder
-        .decode(&shards, group_len, &mut writer)
-        .map_err(|e| unavailable(e.to_string()))?;
+      let rebuilt = self
+        .group_from_sources(catalog, record, layout, group, SourcePurpose::Reading)
+        .await?;
+      shards = rebuilt.into_iter().map(Some).collect();
+      report.from_sources += 1;
     }
-    let decoded = writer.finish().map_err(|e| unavailable(e.to_string()))?;
-    if decoded.content_id != content {
-      return Err(unavailable("the rebuilt file does not match its ContentID"));
-    }
-    Ok(report)
+    Ok(shards)
   }
 
   /// Every shard of the group in `late`, from its sources, once `deadline`

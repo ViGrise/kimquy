@@ -81,9 +81,24 @@ The store holds shards, not whole files, so it is browsed through catalogs:
 - `kimquy store ls [--catalog <catalog-id>]`: per catalog, each file's path, license and size, and whether the store keeps it whole, as shards (with how many) or not at all. `kimquy catalog status` shows the live shards of each group across holders.
 - `kimquy pin <catalog> [--none]`: sets `storage.pin = "full"`, or `"none"`, in the catalog's table of the configuration file, to keep its complete files as ordinary files under `store/files/`, browsable offline by any program. A pinned file replaces the shards of it that the node held: the node stores the file's bytes once and serves those shards from it ([whole files](storage.md#whole-files-on-a-node)). A running node reads the change at its next start.
 - `kimquy store reindex`: rebuilds the index from the store folder and checks every shard and whole file.
-- `kimquy mount <dir>` (designed and not built yet): read-only virtual filesystem (FUSE via `fuser` on Linux/macOS, WinFsp on Windows). Opening a file fetches shards locally and from the network, verifies and reconstructs them, and decompresses the frames that cover each read. Recently read files stay in a bounded cache.
+- `kimquy mount <dir>`: shows the catalogs of the running node as read-only files in an empty folder ([mounting](#mounting)).
 
 Browsing is always read-only. Adding or changing content goes through the publish folder so every change is signed and licensed.
+
+### Mounting
+
+`kimquy mount <dir>` asks the running node to mount its catalogs on an empty folder, and `kimquy unmount <dir>` removes the mount; a node that stops unmounts too. Each catalog is a folder under its name, holding its files under the paths of their records. When several records share a path, as the kept versions of an edited file do, the newest has the path and the others carry the start of their ContentID in their names. The mount follows catalog changes within seconds, and a tombstoned or blocked file leaves it.
+
+A file is read from its whole copy when the node keeps one. Otherwise a read takes the groups it touches from the store, the catalog's holders or the file's sources, checks every shard against the layout record, and decodes only the blocks it needs, so a program can open a long video at its end without fetching the rest. Groups read stay under `cache/` in the store folder, up to `cache.mount_size`, and the ones used longest ago go first.
+
+| System | Mounts with | What to install |
+| --- | --- | --- |
+| Linux | FUSE | `fusermount3` (package `fuse3`) |
+| macOS 27 and later | The NFS client of macOS, over a socket only the node's user can reach. `fuser`, the library behind it, marks this way of mounting as experimental. | Nothing |
+| macOS before 27 | [macFUSE](https://macfuse.github.io) | macFUSE, and a build of `kimquy` with the `macfuse` feature ([development](development.md)) |
+| Windows | Not supported | `kimquy get` reads single files |
+
+On macOS 27 the mount of a node that was killed is removed as its process ends. With macFUSE it stays until `umount <dir>`.
 
 ## Monitoring
 

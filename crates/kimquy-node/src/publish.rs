@@ -94,6 +94,17 @@ pub enum Request {
     /// A path that does not exist yet.
     out: PathBuf,
   },
+  /// Mounts the node's catalogs on an empty folder, read-only. Only a
+  /// running node answers it.
+  Mount {
+    /// The folder.
+    folder: PathBuf,
+  },
+  /// Unmounts a folder. Only a running node answers it.
+  Unmount {
+    /// The folder.
+    folder: PathBuf,
+  },
   /// Reports a catalog's holders and durability; see [`crate::Node::status`].
   /// Only a running node answers it.
   Status {
@@ -132,6 +143,8 @@ pub enum Reply {
   Content(ContentId),
   /// The file was removed.
   Removed,
+  /// The folder was mounted or unmounted.
+  Mounted,
   /// What an import took.
   Imported(crate::Imported),
   /// Where a read file's shards came from.

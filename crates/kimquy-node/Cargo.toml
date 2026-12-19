@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Mounts through macFUSE on macOS before 27. Building needs macFUSE and
+# pkg-config, and the program starts only where macFUSE is installed.
+macfuse = ["dep:fuser-macfuse"]
+
 [dependencies]
 kimquy-content.workspace = true
 kimquy-erasure.workspace = true
@@ -28,6 +33,12 @@ blake3.workspace = true
 n0-future.workspace = true
 maxminddb.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros", "net", "io-util", "sync"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+fuser.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+fuser-macfuse = { workspace = true, optional = true }
 
 [dev-dependencies]
 iroh-blobs.workspace = true

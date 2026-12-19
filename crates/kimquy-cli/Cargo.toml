@@ -12,6 +12,10 @@ publish.workspace = true
 name = "kimquy"
 path = "src/main.rs"
 
+[features]
+# Mounts through macFUSE on macOS before 27; see kimquy-node.
+macfuse = ["kimquy-node/macfuse"]
+
 [dependencies]
 kimquy-node.workspace = true
 kimquy-catalog.workspace = true

@@ -32,6 +32,7 @@ mod seed;
 mod status;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
+pub(crate) use read::FoundFile;
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
@@ -40,7 +41,7 @@ use crate::control::ControlServer;
 use crate::locate::{IpData, Location};
 use crate::{
   Blocklist, Catalogs, Commands, FolderReport, Importer, NodeConfig, NodeError, NodeProvider,
-  PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
+  PublishFolders, Publisher, lock, mount::Mounts, publish_catalog, sync_catalog,
 };
 
 const KEY_FILE: &str = "node.key";
@@ -50,6 +51,8 @@ const PEERS_FILE: &str = "peers";
 const TRANSPORT_FOLDER: &str = "transport";
 /// Pieces the BitTorrent source downloads, until their range is read.
 const BITTORRENT_FOLDER: &str = "bittorrent";
+/// How long a stopping node waits for reads of its mounts.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
 
@@ -260,6 +263,11 @@ impl Node {
     &self.publisher
   }
 
+  /// The node's store folder.
+  pub(crate) fn folder(&self) -> &Path {
+    &self.folder
+  }
+
   /// The configuration the node runs with.
   pub fn config(&self) -> &NodeConfig {
     &self.config
@@ -359,7 +367,7 @@ impl Node {
   }
 
   /// Catalogs the node subscribes to or publishes.
-  fn held(&self) -> Result<Vec<CatalogId>, NodeError> {
+  pub(crate) fn held(&self) -> Result<Vec<CatalogId>, NodeError> {
     let mut held = self.config.subscriptions();
     held.extend(self.published()?);
     Ok(held)
@@ -395,10 +403,12 @@ impl Node {
     let changed = Arc::new(Notify::new());
     let stopping = Arc::new(Notify::new());
     let node = Arc::new(self);
+    let mounts = Arc::new(Mounts::default());
     let control = tokio::spawn(control.serve(
       Arc::clone(&node),
       Arc::clone(&changed),
       Arc::clone(&stopping),
+      Arc::clone(&mounts),
     ));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
@@ -415,7 +425,15 @@ impl Node {
     };
     stopping.notify_one();
     let _ = control.await;
+    let _ = tokio::task::spawn_blocking(move || mounts.clear()).await;
     ran?;
+    // Reads a mount began hold the node until they are answered.
+    let released = async {
+      while Arc::strong_count(&node) > 1 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+      }
+    };
+    let _ = tokio::time::timeout(RELEASE_TIMEOUT, released).await;
     let node = Arc::try_unwrap(node)
       .map_err(|_| NodeError::Unavailable("a control request still holds the node".into()))?;
     node.shutdown().await

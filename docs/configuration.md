@@ -121,7 +121,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `cache.mount_size` *(not built yet)* | global | 1 GiB |
+| `cache.mount_size` (disk for the groups that [mounts](production.md#mounting) have read; 0 keeps none) | global | 1 GiB |
 
 ### `search`
 

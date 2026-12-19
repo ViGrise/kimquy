@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
+use crate::mount::Mounts;
 use crate::publish::write_secret;
 use crate::{Node, NodeError, Reply, Request};
 
@@ -66,13 +67,19 @@ impl ControlServer {
 
   /// Answers requests for `node` until `stop` is notified, then ends every
   /// open connection before it returns. Each change applied wakes `changed`.
-  pub(crate) async fn serve(self, node: Arc<Node>, changed: Arc<Notify>, stop: Arc<Notify>) {
+  pub(crate) async fn serve(
+    self,
+    node: Arc<Node>,
+    changed: Arc<Notify>,
+    stop: Arc<Notify>,
+    mounts: Arc<Mounts>,
+  ) {
     let mut connections = JoinSet::new();
     loop {
       tokio::select! {
         accepted = self.listener.accept() => {
           if let Ok((stream, _)) = accepted {
-            connections.spawn(answer(stream, self.cookie, Arc::clone(&node), Arc::clone(&changed)));
+            connections.spawn(answer(stream, self.cookie, Arc::clone(&node), Arc::clone(&changed), Arc::clone(&mounts)));
           }
         }
         Some(_) = connections.join_next() => {}
@@ -94,6 +101,7 @@ async fn answer(
   cookie: blake3::Hash,
   node: Arc<Node>,
   changed: Arc<Notify>,
+  mounts: Arc<Mounts>,
 ) {
   let read = async {
     let mut length = [0; 4];
@@ -111,6 +119,19 @@ async fn answer(
       .await
       .map(Reply::Read)
       .map_err(|e| e.to_string()),
+    Ok(Request::Mount { folder }) => {
+      let node = Arc::clone(&node);
+      tokio::task::spawn_blocking(move || mounts.add(&node, &folder))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|mounted| mounted.map_err(|e| e.to_string()))
+        .map(|()| Reply::Mounted)
+    }
+    Ok(Request::Unmount { folder }) => tokio::task::spawn_blocking(move || mounts.remove(&folder))
+      .await
+      .map_err(|e| e.to_string())
+      .and_then(|unmounted| unmounted.map_err(|e| e.to_string()))
+      .map(|()| Reply::Mounted),
     Ok(Request::Needs) => node
       .needs()
       .await

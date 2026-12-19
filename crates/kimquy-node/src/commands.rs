@@ -107,6 +107,9 @@ impl Commands {
       Request::Read { .. } => Err(NodeError::Unavailable(
         "reading a file needs the network, which only a running node has".into(),
       )),
+      Request::Mount { .. } | Request::Unmount { .. } => Err(NodeError::Unavailable(
+        "a mount is served by a running node; start it with kimquy run".into(),
+      )),
       Request::Needs => Err(NodeError::Unavailable(
         "finding catalogs that need holders needs the network, which only a running node has"
           .into(),
