@@ -30,8 +30,11 @@ cd "$root/app"
 # unpack first.
 export APPIMAGE_EXTRACT_AND_RUN=1
 npm ci
-bundle="$(cd src-tauri && cargo metadata --locked --no-deps --format-version 1 \
-  | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory.replaceAll("\\", "/")')/release/bundle"
+target="$(cd src-tauri && cargo metadata --locked --no-deps --format-version 1 \
+  | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory')"
+# Git Bash on Windows reads paths in its own form.
+command -v cygpath >/dev/null && target="$(cygpath -u "$target")"
+bundle="$target/release/bundle"
 rm -rf "$bundle"
 # The workspace version is the one release version, so the app takes it here.
 npx tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
