@@ -1,10 +1,10 @@
 # Runtime base images. Each runtime stage builds from these values and records them as OCI labels.
 ARG DEBIAN_RUNTIME_IMAGE=docker.io/library/debian:trixie-slim
-ARG DEBIAN_RUNTIME_DIGEST=sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
-ARG ALPINE_RUNTIME_IMAGE=docker.io/library/alpine:3.22
-ARG ALPINE_RUNTIME_DIGEST=sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f
+ARG DEBIAN_RUNTIME_DIGEST=sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+ARG ALPINE_RUNTIME_IMAGE=docker.io/library/alpine:3.25
+ARG ALPINE_RUNTIME_DIGEST=sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
-FROM rust:1-bookworm@sha256:e12566d5abc17a0da741628782cdb504b68b8961f5bfcf677936bf3e8b32de29 AS chef
+FROM rust:1-bookworm@sha256:06c6f058ead65e977c85a8efe6896e543d0785db44c185831733b58ec74084cd AS chef
 
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS
@@ -35,7 +35,7 @@ RUN cargo build --release --locked -p kimquy-cli \
   && cp target/release/kimquy /app/kimquy-release
 
 # A musl target links statically, so this binary runs on any Linux distribution of its architecture.
-FROM rust:1-alpine@sha256:b1d5dd5a22a09404d3e798c0cf051b689077360374eb505fa5bb93c479693d87 AS musl-chef
+FROM rust:1-alpine@sha256:68c96a48cf7f805dc474b7f73379b03b79753d9894bf35d2fbdfa5c59b06e8b0 AS musl-chef
 
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS
