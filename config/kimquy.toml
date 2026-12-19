@@ -1,15 +1,168 @@
-# Kimquy node configuration. Every option is optional; the values in effect are
-# printed by `kimquy config show`, and docs/configuration.md describes each one.
+# Kimquy node configuration.
+#
+# Every option is here. A line that starts with "#" and no space is an option
+# that is left out, shown with its default, or with an example where it has
+# none: remove the "#" to set it. What is left out follows the defaults of the
+# installed version. `kimquy config show` prints the values in effect, and
+# https://github.com/ViGrise/kimquy/blob/main/docs/configuration.md describes
+# the options in full. Restart the node after a change.
+#
+# Sizes and rates are in bytes, or text such as "500 GiB". A rate of 0 is no limit.
 
 [network]
 # The UDP port peers reach this node on. Open it in the firewall and, behind a
-# router, forward it.
+# router, forward it. Leave it out with address = "relay-only".
 bind = "0.0.0.0:4433"
 # Relays for peers that cannot connect directly, such as "https://relay.example.org".
 relays = []
 # Invite strings of nodes to join through, as `kimquy run` prints them.
 seeds = []
+# "relay-only" hides this node's IP address behind the relays above.
+#address = "public"
+# How relays are reached where they are blocked: "direct", "obfs4" or
+# "snowflake", the last two with bridge lines and the transport's program.
+#transport = "direct"
+#bridges = []
+#transport_command = "/usr/bin/lyrebird"
+# DHT contacts per bucket from one IP range or relay. Raise it only on a private network.
+#dht_per_range = 2
 
-# Each followed catalog has a table. `kimquy catalog follow <catalog-id>` adds one.
-# [catalog."<catalog-id>"]
-# storage.quota = "100 GiB"
+[storage]
+# Space for each followed catalog; 0 holds nothing and keeps it searchable and
+# readable. Usually set per catalog, as at the end of this file.
+#quota = 0
+# "full" keeps every file whole, as ordinary files, within the quota.
+#pin = "none"
+# Whether the files this node publishes count against the quota.
+#count_published = false
+
+[licenses]
+# Licenses the node holds content under: license ids, and "open" for every open
+# license and public domain. "unknown" and "LicenseRef-own-work" must be named.
+#allow = ["open"]
+
+[sharing]
+# Whether other nodes may fetch the files this node read. They can then see which.
+#reads = true
+# Disk for those files; 0 keeps none.
+#cache = "10 GiB"
+
+[serve]
+# What the node serves: in total, to all readers together, and to each reader.
+# Holders that passed an audit of this node draw on the total alone.
+#upload_rate = 0
+#reader_rate = 0
+#peer_rate = 0
+# Work readers prove for their full share while they queue, 0 to 20, such as 18.
+# Needs reader_rate.
+#work_bits = 0
+# Requests a reader may make in a minute before it is banned; 0 is no limit.
+#peer_requests = 0
+# Seconds a peer is banned for malformed messages or too many requests; 0 bans nobody.
+#ban_time = 600
+
+[audits]
+# Whether the node checks that other holders still have their shards.
+#enabled = true
+
+[healing]
+# Whether the node rebuilds lost shards, and how fast it fetches for that.
+#enabled = true
+#bandwidth = 0
+
+[blocklist]
+# ContentIDs the node refuses to hold, serve or read, and the CatalogIDs of
+# blocklist feeds to follow.
+#local = []
+#feeds = []
+
+[reputation]
+# Whether peers may read this node's signed list of holders that pass its audits.
+#share = true
+# Public keys of nodes whose lists count here, as `kimquy run` prints them.
+#trusted = []
+
+[search]
+# Whether the text of files kept whole is indexed too.
+#index_content = false
+
+[cache]
+# Disk for what `kimquy mount` has read; 0 keeps none.
+#mount_size = "1 GiB"
+
+[ip_data]
+# IP to country and IP to network files in the MaxMind DB format, such as DB-IP
+# Lite, to check where holders say they are.
+#country_file = "/var/lib/kimquy/dbip-country-lite.mmdb"
+#network_file = "/var/lib/kimquy/dbip-asn-lite.mmdb"
+
+[bittorrent]
+# Whether the node seeds the torrents of what it keeps. A swarm shows this
+# node's IP address to everyone in it.
+#seed = false
+# What the node gives back to a swarm it read from: percent of what it took,
+# and the seconds after which it stops anyway.
+#seed_ratio = 100
+#seed_time = 86400
+# The TCP port BitTorrent peers reach this node on; any port when left out.
+#bind = "0.0.0.0:6881"
+# Peers asked first for every torrent, as IP addresses with ports.
+#peers = []
+#upload_rate = 0
+#download_rate = 0
+
+# External sources, for files that holders do not deliver. Each has `enabled`,
+# whether readers and healing use it, and a rate limit.
+[sources]
+# Sources are tried in this order after the catalog's holders.
+#order = ["iroh-blobs", "bittorrent", "http"]
+# A reader turns to sources when holders take longer than this many seconds
+# plus the time the bytes take at this rate. A rate of 0 always waits for holders.
+#reader_wait = 5
+#reader_min_rate = "256 KiB"
+
+# On by default with a public address, off with "relay-only".
+[sources.http]
+#enabled = true
+#fetch_for_readers = true
+#fetch_for_healing = true
+#rate = 0
+# A proxy that looks up host names itself. "relay-only" needs one to use HTTP.
+#proxy = "socks5h://127.0.0.1:9050"
+
+# On by default with a public address, off with "relay-only".
+[sources.iroh-blobs]
+#enabled = true
+#fetch_for_readers = true
+#fetch_for_healing = true
+#rate = 0
+
+# Off by default, because a swarm shows this node's IP address.
+[sources.bittorrent]
+#enabled = false
+#fetch_for_readers = true
+#fetch_for_healing = true
+#rate = 0
+
+# A source plugin: a program of yours, under a name that starts with "x-".
+#[sources.x-example]
+#command = "/usr/local/bin/kimquy-source-example"
+#enabled = false
+# Whether the sources it asks see this node's IP address.
+#exposes_address = true
+#fetch_for_readers = true
+#fetch_for_healing = true
+#rate = 0
+
+# A folder whose files are published in a catalog of yours. Repeat for several.
+#[[folder]]
+#path = "/srv/kimquy/publish"
+#catalog = "<catalog-id>"
+#default_license = "CC-BY-4.0"
+#on_change = "keep"
+#on_delete = "keep"
+
+# Each followed catalog has a table, which may set most options above for that
+# catalog alone. `kimquy catalog follow <catalog-id>` adds one.
+#[catalog."<catalog-id>"]
+#storage.quota = "100 GiB"

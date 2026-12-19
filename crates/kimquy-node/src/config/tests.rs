@@ -170,3 +170,29 @@ fn a_file_table_wins_over_its_catalog_and_the_node() -> Result<(), NodeError> {
   );
   Ok(())
 }
+
+#[test]
+fn the_example_configuration_shows_every_option_with_its_default() -> Result<(), NodeError> {
+  let example = include_str!("../../../../config/kimquy.toml");
+  NodeConfig::parse(example)?;
+  // Lines that start with "#" and no space are options left out.
+  let every_option: String = example
+    .lines()
+    .map(|line| match line.strip_prefix('#') {
+      Some(option) if !option.is_empty() && !option.starts_with(' ') => option,
+      _ => line,
+    })
+    .flat_map(|line| [line, "\n"])
+    .collect();
+  let config = NodeConfig::parse(&every_option.replace("<catalog-id>", CATALOG))?;
+  for option in OPTIONS {
+    let name = option.name.replace(PLUGIN, "x-example");
+    let shown = config.global.get(&name);
+    assert!(shown.is_some(), "{name} is missing");
+    let default = (option.default)();
+    if default != Value::None {
+      assert_eq!(shown, Some(&default), "{name}");
+    }
+  }
+  Ok(())
+}

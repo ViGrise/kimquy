@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `serve`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
 
 ```toml
 [network]
@@ -44,9 +44,9 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `network.address` (`public`, `relay-only`) | global | `public` |
-| `network.relays` (the node's home relay is the one it reaches fastest) | global | Kimquy seed list |
+| `network.relays` (the node's home relay is the one it reaches fastest) | global | none |
 | `network.transport` (`direct`, `obfs4`, `snowflake`), `network.bridges`, `network.transport_command` (the transport program) | global | `direct` |
-| `network.seeds` (invite strings) | global | Kimquy seed list |
+| `network.seeds` (invite strings) | global | none |
 | `network.bind` (local address and port for direct connections) | global | any |
 | `network.dht_per_range` (DHT contacts per bucket from one IP range or relay; raise only on a private network) | global | 2 |
 
