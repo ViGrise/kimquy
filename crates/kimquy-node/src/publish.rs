@@ -259,6 +259,28 @@ impl Publisher {
     publish_file(self, catalog, (file, content), kept, info, placing)
   }
 
+  /// Releases from the store the files it keeps for `catalog` that the
+  /// catalog does not list, and returns how many. A file enters the store
+  /// before its record is signed, so this waits for changes under way and
+  /// compares with the catalog as it is then. Blocks, so it is called from a
+  /// blocking thread.
+  pub(crate) fn release_unlisted(&self, catalog: CatalogId) -> Result<usize, NodeError> {
+    let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+    let _changing = lock(&self.changing);
+    let Some((_, view)) = self.catalogs.view::<Record>(&catalog)? else {
+      return Ok(0);
+    };
+    let owner = Owner(catalog.0);
+    let mut released = 0;
+    for content in self.store.owned_by(owner).map_err(store_error)? {
+      if view.get(&content.0).is_none() {
+        self.store.release(owner, content).map_err(store_error)?;
+        released += 1;
+      }
+    }
+    Ok(released)
+  }
+
   /// Whether the node's blocklist holds `content`.
   pub(crate) fn blocks(&self, content: &ContentId) -> bool {
     self.blocklist.contains(content)

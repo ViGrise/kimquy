@@ -176,11 +176,21 @@ impl Node {
   ) -> Result<Replication, NodeError> {
     let mut report = Replication::default();
     let owner = Owner(catalog.0);
+    let mut unlisted = false;
     for content in self.store.owned_by(owner).map_err(store_error)? {
-      if view.get(&content.0).is_none() || self.blocklist.contains(&content) {
+      if self.blocklist.contains(&content) {
         self.store.release(owner, content).map_err(store_error)?;
         report.released += 1;
+      } else if view.get(&content.0).is_none() {
+        unlisted = true;
       }
+    }
+    if unlisted {
+      // `view` may be older than a file published since.
+      let publisher = self.publisher.clone();
+      report.released += tokio::task::spawn_blocking(move || publisher.release_unlisted(catalog))
+        .await
+        .map_err(|e| NodeError::Unavailable(e.to_string()))??;
     }
     let mut peers = Peers::new(self);
     let counts_whole = !self.published()?.contains(&catalog)

@@ -4,9 +4,10 @@ mod common;
 
 use std::error::Error;
 use std::fs;
+use std::sync::Arc;
 
 use common::view;
-use kimquy_catalog::{Jurisdictions, License, RemovalReason};
+use kimquy_catalog::{Jurisdictions, License, PublisherParams, RemovalReason};
 use kimquy_erasure::{LayoutRecord, ShardId};
 use kimquy_node::{FileInfo, Node, NodeConfig, SEARCH_FOLDER};
 use kimquy_search::{Search, SearchIndex};
@@ -156,5 +157,54 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
 
   subscriber.shutdown().await?;
   publisher.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_published_during_upkeep_rounds_stay_in_the_store() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let store = tempfile::tempdir()?;
+  let node = Arc::new(
+    Node::start(
+      store.path(),
+      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    )
+    .await?,
+  );
+  let catalog = node.publisher().create_catalog(
+    "Ca dao",
+    "takedown@example.org",
+    PublisherParams::default(),
+    &work.path().join("recovery.key"),
+  )?;
+  let publishing = tokio::task::spawn_blocking({
+    let (node, folder) = (Arc::clone(&node), work.path().to_path_buf());
+    move || {
+      (0..40)
+        .map(|n| {
+          let file = folder.join(format!("{n}.txt"));
+          fs::write(&file, format!("Câu {n}\n"))?;
+          let info = FileInfo {
+            path: format!("{n}.txt"),
+            title: format!("Câu {n}"),
+            media_type: None,
+            license: License::Spdx("CC0-1.0".into()),
+            attribution: None,
+            sources: vec![],
+          };
+          node.publisher().publish_file(catalog, &file, info)
+        })
+        .collect::<Result<Vec<_>, _>>()
+    }
+  });
+  while !publishing.is_finished() {
+    node.upkeep().await?;
+  }
+  for content in publishing.await?? {
+    assert!(
+      node.store().whole_file_path(content)?.is_some(),
+      "the publisher lost its copy of {content}"
+    );
+  }
   Ok(())
 }
