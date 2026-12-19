@@ -55,22 +55,26 @@ async fn rounds(nodes: &[Node], count: usize) -> Result<Vec<Upkeep>, Box<dyn Err
 const MOST_ROUNDS: usize = 10;
 
 /// Runs upkeep rounds on every node at once until one ends without a failed
-/// catalog and with `settled` holding, for at most [`MOST_ROUNDS`]; returns
-/// every report.
+/// catalog and with `settled` holding; returns every report, or fails after
+/// [`MOST_ROUNDS`].
 async fn settle(
   nodes: &[Node],
   settled: impl Fn(&[Node]) -> Result<bool, Box<dyn Error>>,
 ) -> Result<Vec<Upkeep>, Box<dyn Error>> {
   let mut reports = Vec::new();
-  for _ in 0..MOST_ROUNDS {
+  for n in 1..=MOST_ROUNDS {
+    let began = std::time::Instant::now();
     let round = rounds(nodes, 1).await?;
-    let clean = round.iter().all(|upkeep| upkeep.failed.is_empty());
+    let failed: Vec<_> = round.iter().flat_map(|upkeep| &upkeep.failed).collect();
+    // A slow machine shows here what holds the network up.
+    eprintln!("round {n}: {:.1?}, failed: {failed:?}", began.elapsed());
+    let clean = failed.is_empty();
     reports.extend(round);
     if clean && settled(nodes)? {
-      break;
+      return Ok(reports);
     }
   }
-  Ok(reports)
+  Err(format!("the network did not settle in {MOST_ROUNDS} rounds").into())
 }
 
 fn held_count(node: &Node, files: &BTreeMap<ContentId, Vec<u8>>) -> usize {
