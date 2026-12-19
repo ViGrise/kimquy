@@ -6,7 +6,7 @@ The workspace is split into crates that each own one layer or one part of a laye
 
 | Layer | Contents |
 | --- | --- |
-| Application | CLI, reader client, optional web search gateway |
+| Application | CLI, desktop app, web interface, optional web search gateway |
 | Catalog and search | Signed records, mandatory license, tombstones, local Tantivy index |
 | Replication | Catalog subscriptions, rendezvous placement, sampled audits, self-healing, diversity limits |
 | Storage | BLAKE3 ContentID, optional zstd compression, layout records, Reed-Solomon 10+30, a store folder of plain files with a rebuildable index |
@@ -30,13 +30,17 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-wire` | Pluggable transport processes; custom Wire if needed | custom Wire: `snow`, `quinn`, `rustls` |
 | `kimquy-replicate` | Placement, diversity limits, audits, self-healing | |
 | `kimquy-node` / `kimquy-cli` | Daemon and command line | `tokio`, `clap`, `maxminddb` |
+| `kimquy-api` | What the interfaces ask of a node, in process and over HTTP | `serde_json`, `axum` |
+| `kimquy-app` (in `app/`, outside the workspace) | Desktop app | `tauri` |
 
 [Development](development.md#code-organization) holds the code organization rules.
 
 ## Dependency direction
 
 ```text
-kimquy-cli -> kimquy-node, kimquy-catalog, kimquy-content, kimquy-erasure, kimquy-store, kimquy-search
+kimquy-app -> kimquy-api, kimquy-node, kimquy-search
+kimquy-cli -> kimquy-api, kimquy-node, kimquy-catalog, kimquy-content, kimquy-erasure, kimquy-store, kimquy-search
+kimquy-api -> kimquy-node, kimquy-catalog, kimquy-content, kimquy-search
 kimquy-node -> kimquy-net, kimquy-replicate, kimquy-sources, kimquy-bittorrent, kimquy-wire, kimquy-search, kimquy-catalog, kimquy-store, kimquy-erasure, kimquy-content
 kimquy-bittorrent -> kimquy-sources, kimquy-content
 kimquy-sources -> kimquy-erasure, kimquy-content
@@ -73,8 +77,11 @@ crates/kimquy-node/src/
   control/                      Control channel server and client, message codec
   node/                         Node: upkeep, reads, status, IP locations, pacing
     replicate/                  Holders, peers, group rounds, audits
+crates/kimquy-api/src/          Calls of the interfaces, their answers, HTTP server
 crates/kimquy-cli/src/
   cli/                          Arguments and one file per command
+app/src/                        Interface: pages, shared parts, API client
+app/src-tauri/src/              Desktop app: embedded node, window, tray, commands
 ```
 
 ## Runtime invariants

@@ -11,10 +11,17 @@ allow = [
   "Unlicense", "CDLA-Permissive-2.0", "BSL-1.0",
 ]
 # MPL-2.0 binds only its own files; option-ext reaches the build through
-# librqbit -> directories -> dirs-sys, and is used unmodified.
+# librqbit -> directories -> dirs-sys, and the others reach the desktop app
+# through tauri. All are used unmodified.
 exceptions = [
   { crate = "option-ext", allow = ["MPL-2.0"] },
+  { crate = "cssparser", allow = ["MPL-2.0"] },
+  { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+  { crate = "dtoa-short", allow = ["MPL-2.0"] },
+  { crate = "selectors", allow = ["MPL-2.0"] },
 ]
+# The workspace and the app share this policy, and each uses a part of it.
+unused-license-exception = "allow"
 
 [bans]
 multiple-versions = "warn"

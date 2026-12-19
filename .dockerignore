@@ -13,3 +13,13 @@
 !scripts/
 !scripts/testnet/
 !scripts/testnet/machine.sh
+!app/
+!app/index.html
+!app/package.json
+!app/package-lock.json
+!app/tsconfig.json
+!app/vite.config.ts
+!app/public/
+!app/public/**
+!app/src/
+!app/src/**

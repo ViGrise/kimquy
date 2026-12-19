@@ -13,6 +13,14 @@ WORKDIR /app
 COPY rust-toolchain.toml ./
 RUN cargo install cargo-chef --version 0.1.78 --locked
 
+# The web interface is the same on every architecture.
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
+WORKDIR /app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci
+COPY app ./
+RUN npm run build
+
 FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
@@ -21,7 +29,8 @@ RUN cargo chef prepare --recipe-path recipe.json
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --package kimquy-cli --recipe-path recipe.json
-COPY . .
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
 RUN cargo build --release --locked -p kimquy-cli \
   && cp target/release/kimquy /app/kimquy-release
 
@@ -40,7 +49,8 @@ RUN cargo install cargo-chef --version 0.1.78 --locked
 FROM musl-chef AS musl-builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --package kimquy-cli --recipe-path recipe.json
-COPY . .
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
 RUN cargo build --release --locked -p kimquy-cli \
   && cp target/release/kimquy /app/kimquy-release
 
@@ -68,6 +78,7 @@ RUN apt-get update \
 COPY --from=builder /app/kimquy-release /usr/local/bin/kimquy
 COPY deploy/docker/entrypoint.sh /usr/local/bin/kimquy-entrypoint
 COPY config/kimquy.toml /usr/share/kimquy/kimquy.toml
+COPY --from=web /app/dist /usr/local/share/kimquy/web
 COPY LICENSE /usr/share/doc/kimquy/LICENSE
 # The store, the node's key and the configuration. Docker gives a new named
 # volume the owner of this folder.
@@ -93,6 +104,7 @@ RUN apk upgrade --no-cache \
 COPY --from=musl-builder /app/kimquy-release /usr/local/bin/kimquy
 COPY deploy/docker/entrypoint.sh /usr/local/bin/kimquy-entrypoint
 COPY config/kimquy.toml /usr/share/kimquy/kimquy.toml
+COPY --from=web /app/dist /usr/local/share/kimquy/web
 COPY LICENSE /usr/share/doc/kimquy/LICENSE
 # The store, the node's key and the configuration. Docker gives a new named
 # volume the owner of this folder.

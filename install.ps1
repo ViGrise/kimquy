@@ -1,10 +1,11 @@
-# Installs a Kimquy release binary for Windows from GitHub Releases.
+# Installs a Kimquy release binary and its web interface for Windows from GitHub
+# Releases.
 #
 #   irm https://github.com/ViGrise/kimquy/releases/latest/download/install.ps1 | iex
 #
 # -Version selects a release tag (default: latest) and -InstallDir the target
 # directory (default: %LOCALAPPDATA%\kimquy\bin). The VERSION and INSTALL_DIR
-# environment variables supply the same values. The binary is verified against
+# environment variables supply the same values. The archive is verified against
 # SHA256SUMS, and the install directory is added to the user PATH.
 [CmdletBinding()]
 param (
@@ -27,7 +28,8 @@ $Arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitect
   default { throw "Unsupported architecture: $_" }
 }
 
-$Asset = "kimquy-windows-$Arch.exe"
+$Folder = "kimquy-windows-$Arch"
+$Asset = "$Folder.zip"
 $Base = if ($Version -eq "latest") {
   "https://github.com/$Repo/releases/latest/download"
 } else {
@@ -53,7 +55,13 @@ try {
 
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
   $Dest = Join-Path $InstallDir $BinName
-  Move-Item -Path $Download -Destination $Dest -Force
+  Expand-Archive -Path $Download -DestinationPath $WorkDir
+  $Source = Join-Path $WorkDir $Folder
+  Move-Item -Path (Join-Path $Source $BinName) -Destination $Dest -Force
+  # The program looks for its web interface beside itself.
+  $Web = Join-Path $InstallDir "web"
+  if (Test-Path $Web) { Remove-Item -Path $Web -Recurse -Force }
+  Copy-Item -Path (Join-Path $Source "web") -Destination $Web -Recurse
 } finally {
   Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
 }

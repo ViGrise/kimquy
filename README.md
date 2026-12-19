@@ -37,6 +37,7 @@ Knowledge disappears when the one place that holds it goes away: a server shuts 
 - **Copies spread as people read:** a node shares the files it reads, unless its operator turns that off, and gives back to BitTorrent swarms it reads from.
 - **External sources:** nodes fill gaps from web archives, BitTorrent and iroh-blobs, and operators can add sources of their own.
 - **Private local search:** queries run on your own machine over the catalogs you follow.
+- **Desktop app and web interface:** the same pages show the health of your catalogs, search and publishing in a window, or in a browser on a machine without a screen.
 - **Configurable:** options apply to the whole node, one catalog or one file, including a mode that keeps a node's address private.
 
 ## How it works
@@ -96,8 +97,8 @@ storage.quota = 0   # searchable and readable, nothing held
 
 | Guide | What it covers |
 | --- | --- |
-| [Installation](docs/installation.md) | Install scripts, packages, images, building from source, store folder and configuration file locations, first run |
-| [Running a node](docs/production.md) | Publishing, relay-only operation, transports and bridges, IP data files, quotas, browsing and monitoring |
+| [Installation](docs/installation.md) | Desktop app, install scripts, packages, images, building from source, store folder and configuration file locations, first run |
+| [Running a node](docs/production.md) | Publishing, relay-only operation, transports and bridges, IP data files, quotas, browsing, web interface and monitoring |
 | [Configuration](docs/configuration.md) | Scopes, validation, operator options and publisher parameters |
 | [Architecture](docs/architecture.md) | Layers, crates, dependency direction and runtime invariants |
 | [Network](docs/network.md) | Identity, node roles, discovery, fetch protocol, bootstrap, wire layer, Sybil resistance |
@@ -117,7 +118,7 @@ Kimquy is in early development. Content addressing, compression, erasure coding,
 
 [Bug reports](https://github.com/ViGrise/kimquy/issues), design feedback and [pull requests](https://github.com/ViGrise/kimquy/pulls) are welcome. Before you share configuration and logs, remove keys and secrets from them.
 
-For code changes, read the [architecture](docs/architecture.md) first. Keep changes within the owning crate. Before you submit changes, run the default checks:
+For code changes, read the [architecture](docs/architecture.md) first. Keep changes within the owning crate. Before you submit changes, run the default checks, and `scripts/test-app.sh` when you change `app/` or `crates/kimquy-api`:
 
 ```bash
 scripts/test.sh

@@ -58,6 +58,28 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes fuse3
       - name: Test workspace
         run: scripts/test.sh
+  app:
+    name: app - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: app-${{ matrix.os }}
+          workspaces: app/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install the webview and tray libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Test the app
+        run: scripts/test-app.sh
   dependencies:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -78,7 +100,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
           install -m 0755 "$RUNNER_TEMP/$archive/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
       - name: Check licenses, bans and dependency sources
-        run: cargo deny --locked --config .config/deny.toml check licenses sources bans
+        run: |
+          for manifest in Cargo.toml app/src-tauri/Cargo.toml; do
+            cargo deny --locked --manifest-path "$manifest" --config .config/deny.toml check licenses sources bans
+          done
       - name: Check that each advisory has a tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,7 +181,7 @@ jobs:
 
   binaries:
     name: Build - ${{ matrix.platform }}
-    needs: [version, test, dependencies, container]
+    needs: [version, test, app, dependencies, container]
     # The version job runs only for tags, so a skipped dependency does not skip this job.
     if: ${{ !cancelled() && !failure() && (startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'release-build')) }}
     runs-on: ${{ matrix.os }}
@@ -188,6 +213,8 @@ jobs:
         run: cargo build --release --locked -p kimquy-cli
       - name: Smoke test the binary
         run: scripts/test/smoke.sh "target/release/${{ matrix.binary }}"
+      - name: Build the web interface
+        run: npm --prefix app ci && npm --prefix app run build
       - name: Package
         run: scripts/release/package.sh "target/release/${{ matrix.binary }}" "${{ matrix.platform }}" dist
       - name: Install WiX
@@ -204,9 +231,48 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  desktop:
+    name: Desktop app - ${{ matrix.platform }}
+    needs: [version, test, app, dependencies, container]
+    if: ${{ !cancelled() && !failure() && (startsWith(github.ref, 'refs/tags/v') || contains(github.event.pull_request.labels.*.name, 'release-build')) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26-intel
+            platform: darwin-amd64
+          - os: macos-26
+            platform: darwin-arm64
+          - os: windows-2025
+            platform: windows-amd64
+          - os: windows-11-arm
+            platform: windows-arm64
+          # The app links the C library of its build system, so the older release reaches more systems.
+          - os: ubuntu-24.04
+            platform: linux-amd64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the webview and tray libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build the installers
+        run: scripts/release/desktop.sh "${{ matrix.platform }}" "$(scripts/release/version.sh)" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kimquy-desktop-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
   image:
     name: Image - ${{ matrix.variant }} ${{ matrix.arch }}
-    needs: [test, dependencies, container]
+    needs: [test, app, dependencies, container]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -300,6 +366,9 @@ jobs:
       - name: Test the static binary without a C library
         if: startsWith(github.ref, 'refs/tags/v') && matrix.variant == 'alpine'
         run: scripts/test/static-binary.sh "$RUNNER_TEMP/binary/kimquy"
+      - name: Build the web interface
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm --prefix app ci && npm --prefix app run build
       - name: Package the binary
         if: startsWith(github.ref, 'refs/tags/v')
         run: scripts/release/package.sh "$RUNNER_TEMP/binary/kimquy" "linux-${{ matrix.arch }}${{ matrix.build }}" dist
@@ -414,7 +483,7 @@ jobs:
 
   release:
     name: Release
-    needs: [version, binaries, manifest, source]
+    needs: [version, binaries, desktop, manifest, source]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     timeout-minutes: 10

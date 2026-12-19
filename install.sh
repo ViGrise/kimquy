@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Installs a Kimquy release binary for Linux or macOS from GitHub Releases.
+# Installs a Kimquy release binary and its web interface for Linux or macOS from
+# GitHub Releases.
 #
 #   curl -fsSL https://github.com/ViGrise/kimquy/releases/latest/download/install.sh | bash
 #
 # VERSION selects a release tag (default: latest) and INSTALL_DIR the target
-# directory (default: /usr/local/bin). On Linux, LIBC selects the dynamic glibc
+# directory (default: /usr/local/bin); the web interface goes to
+# ../share/kimquy/web beside it. On Linux, LIBC selects the dynamic glibc
 # build (gnu) or the static build (musl); by default the glibc build is used when
 # the system has glibc 2.36 or newer. Archives are verified against SHA256SUMS.
 set -euo pipefail
@@ -84,15 +86,23 @@ fi
 [ "$expected" = "$actual" ] || fail "Checksum mismatch for ${archive}"
 
 tar -xzf "${workdir}/${archive}" -C "$workdir"
-source="${workdir}/${BIN_NAME}-${os}-${arch}${variant}/${BIN_NAME}"
+source="${workdir}/${BIN_NAME}-${os}-${arch}${variant}"
 
 mkdir -p "$INSTALL_DIR" 2>/dev/null || true
 if [ -w "$INSTALL_DIR" ]; then
-  install -m 0755 "$source" "${INSTALL_DIR}/${BIN_NAME}"
+  sudo=""
 elif command -v sudo >/dev/null 2>&1; then
-  sudo install -m 0755 "$source" "${INSTALL_DIR}/${BIN_NAME}"
+  sudo="sudo"
 else
   fail "${INSTALL_DIR} is not writable; set INSTALL_DIR to a writable directory"
+fi
+$sudo install -m 0755 "${source}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
+# The program looks for its web interface here, so nothing needs configuring.
+share="$(dirname "$INSTALL_DIR")/share/kimquy"
+if $sudo mkdir -p "$share" 2>/dev/null && $sudo rm -rf "${share}/web" && $sudo cp -R "${source}/web" "${share}/web"; then
+  echo "Installed ${share}/web"
+else
+  echo "The web interface is not installed: ${share} is not writable" >&2
 fi
 
 echo "Installed ${INSTALL_DIR}/${BIN_NAME}"

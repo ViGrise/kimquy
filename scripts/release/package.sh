@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Packages a release binary with its license and example configuration as
+# Packages a release binary with its web interface, license and example
+# configuration as
 # kimquy-<platform>.tar.gz, or kimquy-<platform>.zip for Windows binaries, and
 # copies the bare binary as kimquy-<platform> (.exe on Windows) beside it.
+# `npm run build` in app/ builds the web interface first.
 #
 # Usage: scripts/release/package.sh <binary> <platform> <output-dir>
 set -euo pipefail
@@ -21,6 +23,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
 cp "$binary" "$stage/$name/"
 cp "$root/LICENSE" "$root/config/kimquy.toml" "$stage/$name/"
+cp -R "$root/app/dist" "$stage/$name/web"
 chmod +x "$stage/$name/$(basename "$binary")"
 
 case "$binary" in

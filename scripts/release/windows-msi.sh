@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds kimquy-windows-<arch>.msi from a Windows release binary with WiX. Runs
-# in Git Bash on Windows with the wix .NET tool on PATH.
+# in Git Bash on Windows with the wix .NET tool on PATH, after `npm run build`
+# in app/ built the web interface.
 #
 # Usage: scripts/release/windows-msi.sh <binary> <arch> <version> <output-dir>
 #   arch: amd64 or arm64
@@ -30,6 +31,7 @@ wix build -arch "$wix_arch" \
   -d "BinaryPath=$(windows_path "$1")" \
   -d "LicensePath=$(windows_path "$root/LICENSE")" \
   -d "ConfigPath=$(windows_path "$root/config/kimquy.toml")" \
+  -d "WebPath=$(windows_path "$root/app/dist")" \
   -o "$(cygpath -w "$msi")" \
   "$(windows_path "$root/deploy/packages/kimquy.wxs")"
 # WiX also writes debug symbols beside the installer, which are not a release file.

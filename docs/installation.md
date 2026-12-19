@@ -2,17 +2,31 @@
 
 Kimquy has no release yet, so [build from source](#build-from-source) until the first one. The sections below describe what each release on [GitHub Releases](https://github.com/ViGrise/kimquy/releases) holds.
 
+## Desktop app
+
+The desktop app runs a node of its own and shows it in a window, or shows the node that already runs on the same store folder. Closing the window keeps the node running, with an icon in the menu bar or tray; quitting from there stops it. The app uses the same [store folder and configuration file](#store-folder-and-configuration-file) as the command line.
+
+| System | Release file |
+| --- | --- |
+| macOS | `kimquy-desktop-darwin-arm64.dmg` (Apple silicon), `kimquy-desktop-darwin-amd64.dmg` (Intel) |
+| Windows | `kimquy-desktop-windows-amd64.exe`, `kimquy-desktop-windows-arm64.exe` |
+| Linux | `kimquy-desktop-linux-<arch>.deb`, `kimquy-desktop-linux-<arch>.rpm` |
+
+The app is not signed with a certificate of Apple or Microsoft. On macOS, open it once, then allow it under System Settings, Privacy & Security; on Windows, choose "More info" and "Run anyway".
+
+A machine without a screen runs `kimquy` from the sections below, and shows the same pages in a browser through the [web interface](production.md#web-interface).
+
 ## Linux and macOS
 
 ```bash
 curl -fsSL https://github.com/ViGrise/kimquy/releases/latest/download/install.sh | bash
 ```
 
-The script downloads the release archive, checks it against `SHA256SUMS` and installs `kimquy` to `/usr/local/bin`, with `sudo` when that folder is not writable. Run it again to upgrade. These variables change the defaults:
+The script downloads the release archive, checks it against `SHA256SUMS` and installs `kimquy` to `/usr/local/bin` and its web interface to `/usr/local/share/kimquy/web`, with `sudo` when the first folder is not writable. Run it again to upgrade. These variables change the defaults:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `INSTALL_DIR` | `/usr/local/bin` | Destination folder |
+| `INSTALL_DIR` | `/usr/local/bin` | Destination folder; the web interface goes to `../share/kimquy/web` from it |
 | `VERSION` | `latest` | Release tag, for example `v0.1.0` |
 | `LIBC` | detected | Linux only: `gnu` for the glibc build (glibc 2.36 or newer), `musl` for the static build |
 
@@ -82,7 +96,7 @@ scripts/build.sh
 cargo run -p kimquy-cli -- --help
 ```
 
-`scripts/build.sh --release` builds the optimized binary. The command is `kimquy`, built from the `kimquy-cli` crate into the target folder of cargo, for example `target/release/kimquy`. `kimquy-src-vendor-<version>.tar.gz` of a release holds the source with every dependency and builds without a network: `scripts/build.sh --release --offline`. See [development](development.md) for the checks to run before you change code.
+`scripts/build.sh --release` builds the optimized binary. The command is `kimquy`, built from the `kimquy-cli` crate into the target folder of cargo, for example `target/release/kimquy`. `kimquy-src-vendor-<version>.tar.gz` of a release holds the source with every dependency and builds without a network: `scripts/build.sh --release --offline`. `npm ci` and `npm run build` in `app/` build the web interface into `app/dist`, the folder to name in `web.files`; this needs Node.js 22.12 or later. [Development](development.md) describes building the desktop app and the checks to run before you change code.
 
 ## Store folder and configuration file
 
@@ -105,4 +119,4 @@ kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attributio
 kimquy run
 ```
 
-`kimquy run` prints the node's invite string. Another node joins through it with `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). [Running a node](production.md) describes publishing, quotas and subscriptions, and monitoring.
+`kimquy run` prints the node's invite string. Another node joins through it with `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). [Running a node](production.md) describes publishing, quotas and subscriptions, the web interface and monitoring.

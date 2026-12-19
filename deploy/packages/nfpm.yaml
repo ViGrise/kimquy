@@ -40,6 +40,9 @@ contents:
     dst: /usr/share/kimquy/kimquy.toml
     file_info:
       mode: 0644
+  - src: web
+    dst: /usr/share/kimquy/web
+    type: tree
   - src: README.md
     dst: /usr/share/doc/kimquy/README.md
     file_info:

@@ -1,6 +1,6 @@
 <!--
   Windows Installer package. scripts/release/windows-msi.sh builds it with WiX and
-  sets Version, BinaryPath, LicensePath and ConfigPath.
+  sets Version, BinaryPath, LicensePath, ConfigPath and WebPath.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Kimquy" Manufacturer="ViGrise" Version="$(Version)"
@@ -20,12 +20,17 @@
         <Component Id="Config">
           <File Id="Config" Source="$(ConfigPath)" Name="kimquy.toml" KeyPath="yes" />
         </Component>
+        <Directory Id="WebFolder" Name="web" />
       </Directory>
     </StandardDirectory>
+    <ComponentGroup Id="Web" Directory="WebFolder">
+      <Files Include="$(WebPath)\**" />
+    </ComponentGroup>
     <Feature Id="Main">
       <ComponentRef Id="Executable" />
       <ComponentRef Id="License" />
       <ComponentRef Id="Config" />
+      <ComponentGroupRef Id="Web" />
     </Feature>
   </Package>
 </Wix>

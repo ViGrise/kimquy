@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Debian package, the RPM package and the systemd-sysext image for one
-# Linux release binary. Needs nfpm and mksquashfs on PATH.
+# Linux release binary. Needs nfpm and mksquashfs on PATH, and the web interface
+# that `npm run build` in app/ builds.
 #
 # Usage: scripts/release/linux-packages.sh <binary> <arch> <version> <output-dir>
 #   arch: amd64 or arm64
@@ -33,6 +34,7 @@ mkdir "$stage/package"
 cp "$binary" "$stage/package/kimquy"
 cp deploy/packages/{nfpm.yaml,kimquy.service,sysusers.conf,tmpfiles.conf,postinstall.sh,preremove.sh,postremove.sh} \
   config/kimquy.toml README.md LICENSE "$stage/package/"
+cp -R app/dist "$stage/package/web"
 export PACKAGE_ARCH="$arch" PACKAGE_VERSION="$version"
 (
   cd "$stage/package"
@@ -48,6 +50,8 @@ install -D -m 0644 deploy/packages/kimquy.service "$sysext/usr/lib/systemd/syste
 install -D -m 0644 deploy/packages/sysusers.conf "$sysext/usr/lib/sysusers.d/kimquy.conf"
 install -D -m 0644 deploy/packages/tmpfiles.conf "$sysext/usr/lib/tmpfiles.d/kimquy.conf"
 install -D -m 0644 config/kimquy.toml "$sysext/usr/share/kimquy/kimquy.toml"
+mkdir -p "$sysext/usr/share/kimquy"
+cp -R app/dist "$sysext/usr/share/kimquy/web"
 install -D -m 0644 LICENSE "$sysext/usr/share/doc/kimquy/LICENSE"
 mkdir -p "$sysext/usr/lib/extension-release.d"
 printf 'ID=_any\nARCHITECTURE=%s\n' "$sysext_arch" \

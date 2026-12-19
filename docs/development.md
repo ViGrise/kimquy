@@ -5,8 +5,20 @@ The workspace uses the stable Rust toolchain in `rust-toolchain.toml`, including
 Run commands from the repository root.
 
 1. Build with `scripts/build.sh` or `scripts/build.sh --release`.
-2. Run `scripts/test.sh` for the complete default checks: formatting, Rust tests and Clippy with warnings denied.
+2. Run `scripts/test.sh` for the complete default checks of the workspace: formatting, Rust tests and Clippy with warnings denied. `scripts/test-app.sh` checks the [app](#app).
 3. Check dependency licenses, bans and sources with `cargo deny --locked --config .config/deny.toml check licenses sources bans`. `scripts/advisories.sh` checks that each RustSec advisory has a tracking issue.
+
+## App
+
+`app/` holds the desktop app: the interface in `app/src` (Vite, React and Tailwind CSS) and the Tauri program around it in `app/src-tauri`, a Cargo workspace of its own, so that the node builds without webview libraries. `kimquy run` serves the same interface to browsers. Building it needs Node.js 22.12 or later, and on Linux the packages `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev` and `librsvg2-dev`. Run these commands in `app/`, after `npm ci`:
+
+- `npm run dev` shows the interface in a browser with sample data. With `KIMQUY_WEB=http://127.0.0.1:8433` it talks to a node that has `web.listen`; sign in with `/#<token>` after the address of the development server.
+- `npx tauri dev` runs the desktop app and follows changes. `KIMQUY_STORE` and `KIMQUY_CONFIG` keep it away from your own node.
+- `npx tauri build` builds the installers.
+
+`scripts/test-app.sh` runs every check of both parts, as CI does.
+
+The pages call `kimquy-api` through one client, `app/src/api/client.ts`, in process in the desktop app and over HTTP in a browser. An operation the interface needs is a variant of `Call` in `crates/kimquy-api`, so both have it. Addresses are paths, such as `/catalog/<id>`, and `app/src/route.ts` reads them. Colors, type sizes and the height of controls are theme variables in `app/src/index.css`; corners are square.
 
 ## Test network
 
@@ -14,9 +26,9 @@ Run commands from the repository root.
 
 ## Releases
 
-The workflow `.github/workflows/ci.yml` tests every change on Linux and macOS and builds both container images. A push to `main` also publishes the images under the tag `main`. A tag `v<version>` that equals `version` in `Cargo.toml` builds and publishes a release: images, binaries for Linux, macOS and Windows, Linux packages, Windows installers, a source archive with vendored dependencies, checksums and release notes. The label `release-build` on a pull request builds the macOS and Windows files and the source archive without publishing.
+The workflow `.github/workflows/ci.yml` tests every change to the workspace and the app on Linux and macOS and builds both container images. A push to `main` also publishes the images under the tag `main`. A tag `v<version>` that equals `version` in `Cargo.toml` builds and publishes a release: images, binaries for Linux, macOS and Windows, Linux packages, Windows installers, the desktop app, a source archive with vendored dependencies, checksums and release notes. The label `release-build` on a pull request builds the macOS and Windows files, the desktop app and the source archive without publishing.
 
-1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge.
+1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge. The desktop app takes the same version when it is built.
 2. Tag the merge commit `v<version>` and push the tag.
 
 `scripts/release/create-signing-key.sh` creates the key that signs release files and stores it as a secret of the repository; without it, releases carry checksums and no signatures. `scripts/test/smoke.sh`, `static-binary.sh` and `container.sh` check a built binary, a static binary and an image.
@@ -27,7 +39,7 @@ Each crate owns one layer of the [architecture](architecture.md#layers) and talk
 
 Behavior that an operator or publisher may change is a scoped option with a default. See [configuration](configuration.md).
 
-Dependency audit policy lives in `.config/deny.toml`. Dependabot updates the pinned workflow actions weekly.
+Dependency audit policy lives in `.config/deny.toml`, for the workspace and for `app/src-tauri`. Dependabot updates the pinned workflow actions weekly.
 
 ## Commits
 
