@@ -169,15 +169,31 @@ impl Api {
           Some(catalog) => Scope::Catalog(catalog_id(&catalog)?),
           None => Scope::Global,
         };
-        let shown = self.config()?.show(scope)?;
+        let config = self.config()?;
+        let shown = config.show(scope)?;
         Ok(
           shown
             .iter()
-            .map(|(name, value, origin)| view::option(name, value, *origin))
+            .map(|(name, value, origin)| {
+              view::option(name, value, *origin, config.default_of(name).as_ref())
+            })
             .collect(),
         )
       }
       Call::SetOptions { catalog, options } => self.set_options(catalog, &options),
+      Call::ConfigText => Ok(json!({
+        "path": self.places.config.to_string_lossy(),
+        "text": NodeConfig::text(&self.places.config)?,
+      })),
+      Call::CheckConfig { text } => Ok(match NodeConfig::parse(&text) {
+        Ok(_) => json!({ "ok": true, "error": null }),
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+      }),
+      Call::WriteConfig { text } => {
+        NodeConfig::replace(&self.places.config, &text)?;
+        let needed = self.host.restart() == Restart::Needed;
+        Ok(json!({ "restartNeeded": needed }))
+      }
       Call::Follow { catalog, space } => {
         self.change(&[ConfigEdit::Follow(catalog_id(&catalog)?, space)])
       }
