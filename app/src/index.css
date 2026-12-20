@@ -48,14 +48,15 @@
   body {
     @apply bg-paper font-sans text-base leading-[1.45] text-ink antialiased;
   }
+  /* Every control that acts on a click shows the hand cursor. */
   button:not(:disabled),
-  select,
-  [role="switch"] {
+  select:not(:disabled),
+  input:is([type="range"], [type="checkbox"], [type="radio"], [type="file"]):not(:disabled),
+  summary,
+  :is([role="button"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"]):not(
+    [aria-disabled="true"]
+  ) {
     cursor: pointer;
-  }
-  :focus-visible {
-    outline: 2px solid #6bc58a;
-    outline-offset: 1px;
   }
   /* A finger needs a larger target than a pointer. */
   @media (pointer: coarse) {
@@ -63,6 +64,34 @@
       --spacing-control: 44px;
     }
   }
+}
+
+/* One focus treatment, in the forest accent: an outline for links, buttons and
+   toggles, and an accent border with a soft ring for text controls. A field
+   whose border is on a wrapper (`.field`) shows it there, around its input
+   (`.in-field`). These rules sit outside the layers so they win over the
+   border utilities of each control. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-forest-500);
+  outline-offset: 2px;
+}
+:where(
+  input:not([type="checkbox"], [type="radio"], [type="range"], .in-field),
+  select,
+  textarea
+):focus,
+.field:focus-within {
+  outline: none;
+  border-color: var(--color-forest-500);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-forest-500) 15%, transparent);
+}
+:where(input, select, textarea)[aria-invalid="true"]:focus {
+  border-color: var(--color-bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-bad) 15%, transparent);
+}
+.in-field:focus-visible,
+dialog:focus-visible {
+  outline: none;
 }
 
 @layer components {
@@ -102,4 +131,17 @@
     border-radius: 0;
     background: var(--color-forest-800);
   }
+}
+
+/* A window that draws its own title bar keeps the top of the sidebar for the
+   window buttons, and on Windows keeps the page header clear of them. */
+[data-frame="overlay"],
+[data-frame="custom"] {
+  --titlebar: 40px;
+}
+[data-frame="overlay"] > aside {
+  padding-top: calc(var(--titlebar) + 0.5rem);
+}
+[data-frame="custom"] > main > header {
+  padding-right: calc(3 * 2.875rem);
 }

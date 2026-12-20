@@ -131,7 +131,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 
 ## Web interface
 
-The [desktop app](installation.md#desktop-app) and the web interface show the same pages: the health of each catalog, search, storage, publishing, the network and every option. `kimquy run` serves the web interface where `web.listen` says:
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: the health of each catalog, search, storage, publishing, the network and every option. The settings page shows the options by group, each with what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and edits the whole configuration file as text: the node checks the text as the configuration loader does and saves it only when it accepts it. `kimquy run` serves the web interface where `web.listen` says:
 
 ```toml
 [web]
@@ -144,6 +144,8 @@ The node serves plain HTTP, so keep it on the loopback address and reach it from
 
 - **SSH tunnel:** `ssh -L 8433:127.0.0.1:8433 <machine>`, then open the printed address on your own machine.
 - **Proxy with HTTPS:** a web server on the node's machine that forwards a host name of its own to `web.listen`, all paths included.
+
+The node menu at the top of the sidebar switches to another node by the address the node printed, token included. The desktop app keeps each address and token in `nodes.json` in its configuration folder, readable by its owner only, and makes the calls itself, so the page never holds a token. A browser keeps the addresses for the page's own address and opens the other node's own web interface.
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 

@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::host::NodeHost;
+use crate::remote::{RemoteNode, Remotes};
 
 /// File types that only show something when they open. Files come from
 /// anyone, so others, programs and pages among them, are saved and never
@@ -82,6 +83,60 @@ pub async fn save_file(api: State<'_, Api>, content: String, out: PathBuf) -> Re
     Ok(())
   })
   .await
+}
+
+/// Runs work with the remote nodes, which waits for the network.
+async fn remote<T: Send + 'static>(
+  remotes: State<'_, Arc<Remotes>>,
+  work: impl FnOnce(&Remotes) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+  let remotes = Arc::clone(remotes.inner());
+  tauri::async_runtime::spawn_blocking(move || work(&remotes))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The remote nodes this user added.
+#[tauri::command]
+pub fn nodes(remotes: State<'_, Arc<Remotes>>) -> Vec<RemoteNode> {
+  remotes.list()
+}
+
+/// Adds a remote node by the address of its web interface with its token.
+#[tauri::command]
+pub async fn add_node(
+  remotes: State<'_, Arc<Remotes>>,
+  name: String,
+  address: String,
+) -> Result<RemoteNode, String> {
+  remote(remotes, move |r| r.add(&name, &address)).await
+}
+
+/// Forgets a remote node.
+#[tauri::command]
+pub fn remove_node(remotes: State<'_, Arc<Remotes>>, url: String) -> Result<(), String> {
+  remotes.remove(&url)
+}
+
+/// Makes one call of `kimquy-api` on a remote node.
+#[tauri::command]
+pub async fn remote_call(
+  remotes: State<'_, Arc<Remotes>>,
+  url: String,
+  request: Value,
+) -> Result<Value, String> {
+  remote(remotes, move |r| r.call(&url, &request)).await
+}
+
+/// Writes a file of a remote node where the person chose to save it.
+#[tauri::command]
+pub async fn remote_save_file(
+  remotes: State<'_, Arc<Remotes>>,
+  url: String,
+  content: String,
+  out: PathBuf,
+) -> Result<(), String> {
+  remote(remotes, move |r| r.save_file(&url, &content, &out)).await
 }
 
 /// The name to open a file under, when its type is one that is only viewed.

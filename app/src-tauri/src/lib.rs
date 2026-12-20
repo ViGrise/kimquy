@@ -6,6 +6,7 @@
 
 mod commands;
 mod host;
+mod remote;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -37,6 +38,8 @@ pub fn run() -> Result<(), String> {
       host.start();
       app.manage(Api::new(places, host.clone()));
       app.manage(host);
+      let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+      app.manage(Arc::new(remote::Remotes::open(config.join("nodes.json"))?));
       tray(app.handle())?;
       Ok(())
     })
@@ -53,6 +56,11 @@ pub fn run() -> Result<(), String> {
       commands::start_node,
       commands::open_file,
       commands::save_file,
+      commands::nodes,
+      commands::add_node,
+      commands::remove_node,
+      commands::remote_call,
+      commands::remote_save_file,
     ])
     .build(tauri::generate_context!())
     .map_err(|e| e.to_string())?;

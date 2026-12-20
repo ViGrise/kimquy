@@ -60,11 +60,21 @@ function status(n: number): Status {
   };
 }
 
-const option = (name: string, value: Option['value'], origin: Option['origin'] = 'default') => ({
-  name,
-  value,
-  origin,
-});
+const option = (
+  name: string,
+  kind: Option['kind'],
+  value: Option['value'],
+  about: string,
+  {
+    origin = 'default',
+    choices = [],
+    fallback = value,
+  }: {
+    origin?: Option['origin'];
+    choices?: string[];
+    fallback?: Option['value'];
+  } = {},
+): Option => ({ name, kind, value, about, origin, choices, default: fallback });
 
 const answers: { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } = {
   state: () => ({
@@ -136,20 +146,87 @@ const answers: { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } = {
       size: 1.4e9,
     })),
   options: () => [
-    option('network.address', 'public'),
-    option('network.public_network', true),
-    option('network.relays', ['https://relay.example.org'], 'node'),
-    option('network.seeds', [], 'default'),
-    option('storage.quota', 0),
-    option('storage.pin', 'none'),
-    option('sharing.reads', true),
-    option('sharing.cache', 10_737_418_240),
-    option('healing.enabled', true),
-    option('bittorrent.seed', false),
-    option('sources.bittorrent.enabled', false),
-    option('serve.upload_rate', 0),
+    option(
+      'network.address',
+      'word',
+      'public',
+      '"relay-only" hides this node\'s IP address behind the relays above.',
+      { choices: ['public', 'relay-only'] },
+    ),
+    option(
+      'network.public_network',
+      'flag',
+      true,
+      'Whether the node joins the public Kimquy network through the seeds and relays built into the program. Turn it off for a private network.',
+    ),
+    option(
+      'network.relays',
+      'list',
+      ['https://relay.example.org'],
+      'Relays for peers that cannot connect directly.',
+      { origin: 'node', fallback: ['https://relay.kimquy.org/'] },
+    ),
+    option(
+      'network.seeds',
+      'list',
+      [],
+      'Seeds to join through, in addition to the seeds of the public network.',
+    ),
+    option('network.bind', 'address', '0.0.0.0:4433', 'The UDP port peers reach this node on.', {
+      origin: 'node',
+      fallback: null,
+    }),
+    option(
+      'storage.quota',
+      'size',
+      0,
+      'Space for each followed catalog; 0 holds nothing and keeps it searchable and readable.',
+    ),
+    option(
+      'storage.pin',
+      'word',
+      'none',
+      '"full" keeps every file whole, as ordinary files, within the quota.',
+      { choices: ['none', 'full'] },
+    ),
+    option(
+      'sharing.reads',
+      'flag',
+      true,
+      'Whether other nodes may fetch the files this node read. They can then see which.',
+    ),
+    option('sharing.cache', 'size', 10_737_418_240, 'Disk for those files; 0 keeps none.'),
+    option('serve.upload_rate', 'size', 0, 'What the node serves in total.'),
+    option(
+      'serve.ban_time',
+      'seconds',
+      600,
+      'Seconds a peer is banned for malformed messages or too many requests; 0 bans nobody.',
+    ),
+    option('healing.enabled', 'flag', true, 'Whether the node rebuilds lost shards.'),
+    option(
+      'bittorrent.seed',
+      'flag',
+      false,
+      'Whether the node seeds the torrents of what it keeps.',
+    ),
+    option(
+      'sources.bittorrent.enabled',
+      'flag',
+      false,
+      "Off by default, because a swarm shows this node's IP address.",
+    ),
   ],
   setOptions: () => ({ restartNeeded: false }),
+  configText: () => ({
+    path: '/home/library/kimquy/kimquy.toml',
+    text: '[network]\nbind = "0.0.0.0:4433"\nrelays = ["https://relay.example.org"]\n\n[storage]\nquota = "500 GiB"\n',
+  }),
+  checkConfig: ({ text }) =>
+    /^\s*\[[^\]\n]*$/m.test(text)
+      ? { ok: false, error: 'invalid configuration: TOML parse error: unclosed table header' }
+      : { ok: true, error: null },
+  writeConfig: () => ({ restartNeeded: true }),
   follow: () => ({ restartNeeded: false }),
   unfollow: () => ({ restartNeeded: false }),
   createCatalog: () => ({ id: id(8) }),
@@ -173,6 +250,7 @@ const answers: { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } = {
 export function sampleClient(): Client {
   return {
     desktop: new URLSearchParams(window.location.search).get('as') !== 'web',
+    remote: null,
     call: async (method, params) => answers[method](params as never) as never,
     startNode: async () => {},
     openFile: async () => {},

@@ -27,7 +27,7 @@ export function ExplorePage() {
     >
       <Panel>
         <form onSubmit={submit} className="mb-2.5 flex flex-wrap items-center gap-1.5">
-          <label className="flex min-h-control flex-[1_1_300px] items-center gap-2 border border-line-strong px-2.5 text-muted focus-within:outline-2 focus-within:outline-[#6bc58a]">
+          <label className="flex min-h-control flex-[1_1_300px] items-center gap-2 field border border-line-strong px-2.5 text-muted">
             <Icon name="search" />
             <span className="sr-only">Search</span>
             <input
@@ -38,7 +38,7 @@ export function ExplorePage() {
                 if (!e.target.value) setWords('');
               }}
               placeholder="Titles, authors, text of files you keep whole"
-              className="min-w-0 flex-1 appearance-none bg-transparent text-base text-ink outline-none placeholder:text-muted"
+              className="in-field min-w-0 flex-1 appearance-none bg-transparent text-base text-ink placeholder:text-muted"
             />
           </label>
           <Button type="submit" look="main">

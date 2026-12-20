@@ -1,6 +1,7 @@
-// Where calls go: to the app's own process in the desktop app, or over HTTP
-// to the node that served this page.
+// Where calls go: to the app's own process in the desktop app, through it to
+// a node on another machine, or over HTTP to the node that served this page.
 
+import { chosenNode } from './nodes';
 import type { Calls } from './types';
 
 type Method = keyof Calls;
@@ -8,8 +9,10 @@ type Params<M extends Method> = Calls[M][0];
 type Answer<M extends Method> = Calls[M][1];
 
 export interface Client {
-  /** Whether this is the desktop app, which can show file dialogs. */
+  /** Whether paths are on this computer, so file dialogs can pick them. */
   desktop: boolean;
+  /** The address of the remote node the desktop app shows; null for its own. */
+  remote: string | null;
   call<M extends Method>(method: M, params: Params<M>): Promise<Answer<M>>;
   startNode(): Promise<void>;
   openFile(content: string): Promise<void>;
@@ -37,8 +40,34 @@ async function desktopClient(): Promise<Client> {
   };
   const run = <T>(name: string, args?: Record<string, unknown>) =>
     invoke<T>(name, args).catch(fail) as Promise<T>;
+  const remote = chosenNode();
+  if (remote) {
+    return {
+      desktop: false,
+      remote,
+      call: (method, params) => run('remote_call', { url: remote, request: { method, params } }),
+      startNode: async () => {},
+      openFile: async (content) => {
+        const out = await dialog.save({ defaultPath: content });
+        if (out) await run('remote_save_file', { url: remote, content, out });
+      },
+      saveFile: async (content, name) => {
+        const out = await dialog.save({ defaultPath: name });
+        if (out) await run('remote_save_file', { url: remote, content, out });
+      },
+      pick: async () => null,
+      pickNew: async () => null,
+      watch: (changed) => {
+        const timer = window.setInterval(() => {
+          if (!document.hidden) changed();
+        }, LOOK_AGAIN);
+        return () => window.clearInterval(timer);
+      },
+    };
+  }
   return {
     desktop: true,
+    remote: null,
     call: (method, params) => run('call', { request: { method, params } }),
     startNode: () => run('start_node'),
     openFile: (content) => run('open_file', { content }),
@@ -92,6 +121,7 @@ async function webClient(): Promise<Client> {
   };
   return {
     desktop: false,
+    remote: null,
     call: (method, params) => post('/api/call', { method, params }) as Promise<never>,
     startNode: async () => {},
     openFile: download,

@@ -154,21 +154,39 @@ export function Toggle({
         </strong>
         {note && <span className="text-sm text-muted">{note}</span>}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-labelledby={id}
-        onClick={() => change(!on)}
-        className="grid h-control w-9 shrink-0 place-items-center"
-      >
-        <span
-          className={`flex h-[18px] w-8 p-0.5 transition-colors ${on ? 'justify-end bg-forest-500' : 'justify-start bg-[#93a398]'}`}
-        >
-          <span className="size-3.5 bg-white" />
-        </span>
-      </button>
+      <Switch labelledBy={id} on={on} change={change} />
     </div>
+  );
+}
+
+/** An on and off switch, named by the element with the id `labelledBy`. */
+export function Switch({
+  id,
+  labelledBy,
+  on,
+  change,
+}: {
+  id?: string;
+  labelledBy: string;
+  on: boolean;
+  change: (on: boolean) => void;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-labelledby={labelledBy}
+      onClick={() => change(!on)}
+      className="grid h-control w-9 shrink-0 place-items-center"
+    >
+      <span
+        className={`flex h-[18px] w-8 p-0.5 transition-colors ${on ? 'justify-end bg-forest-500' : 'justify-start bg-[#93a398]'}`}
+      >
+        <span className="size-3.5 bg-white" />
+      </span>
+    </button>
   );
 }
 
@@ -239,11 +257,18 @@ export function Dialog({
   useEffect(() => {
     const shown = dialog.current;
     shown?.showModal?.();
+    // showModal focuses the first control, the close button; start at the
+    // first field instead, or at the dialog itself when it has none.
+    const field = shown?.querySelector<HTMLElement>(
+      'input:not([type="hidden"], [disabled], [readonly]), select:not([disabled]), textarea:not([disabled])',
+    );
+    (field ?? shown)?.focus();
     return () => shown?.close?.();
   }, []);
   return (
     <dialog
       ref={dialog}
+      tabIndex={-1}
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
@@ -284,8 +309,8 @@ export function Page({
 }) {
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 pt-4 pb-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+      <header data-tauri-drag-region className="flex flex-wrap items-end justify-between gap-3">
+        <div data-tauri-drag-region className="min-w-0">
           {back && (
             <a
               href={back.href}
@@ -295,10 +320,17 @@ export function Page({
               {back.text}
             </a>
           )}
-          <h1 className="font-display text-2xl leading-tight font-bold tracking-[-0.4px] wrap-anywhere">
+          <h1
+            data-tauri-drag-region
+            className="font-display text-2xl leading-tight font-bold tracking-[-0.4px] wrap-anywhere"
+          >
             {title}
           </h1>
-          {note && <p className="text-sm text-muted">{note}</p>}
+          {note && (
+            <p data-tauri-drag-region className="text-sm text-muted">
+              {note}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-1.5">{actions}</div>
       </header>
