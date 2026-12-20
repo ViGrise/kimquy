@@ -21,6 +21,8 @@ import { StoragePage } from './pages/storage';
 import { useRoute } from './route';
 import { Icon, type IconName, Mark } from './ui/icons';
 import { ActionButton, Note, Page } from './ui/kit';
+import { NodeSwitcher } from './ui/nodes';
+import { inDesktopWindow, WindowButtons, type WindowFrame, windowFrame } from './ui/titlebar';
 
 const PAGES: [path: string, name: string, icon: IconName][] = [
   ['overview', 'Overview', 'grid'],
@@ -114,6 +116,18 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [message]);
 
+  // The desktop app shows no browser menu on a right click, except where text
+  // is edited, which keeps cut, copy and paste.
+  useEffect(() => {
+    if (!inDesktopWindow()) return;
+    const block = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('input, textarea, [contenteditable="true"]')) event.preventDefault();
+    };
+    document.addEventListener('contextmenu', block);
+    return () => document.removeEventListener('contextmenu', block);
+  }, []);
+
   // A node that starts in a browser's view sends no event when it is ready.
   useEffect(() => {
     if (running || client.desktop) return;
@@ -201,9 +215,17 @@ export function App() {
     );
   }
 
+  const frame = windowFrame();
   return (
-    <div className="flex h-screen max-md:flex-col">
-      <Sidebar page={page} state={state.data} overview={overview.data} say={setMessage} />
+    <div className="flex h-screen max-md:flex-col" data-frame={frame}>
+      <WindowButtons frame={frame} />
+      <Sidebar
+        frame={frame}
+        page={page}
+        state={state.data}
+        overview={overview.data}
+        say={setMessage}
+      />
       {content}
       <div
         role="status"
@@ -217,11 +239,13 @@ export function App() {
 }
 
 function Sidebar({
+  frame,
   page,
   state,
   overview,
   say,
 }: {
+  frame: WindowFrame;
   page: string;
   state: AppState | undefined;
   overview: Overview | undefined;
@@ -239,13 +263,17 @@ function Sidebar({
         : 'Stopped';
   const shown = page === 'catalog' ? 'explore' : page;
   return (
-    <aside className="flex w-46 shrink-0 flex-col gap-4 overflow-y-auto bg-forest-950 pt-4 text-[#d7e4d9] max-md:w-full max-md:flex-row max-md:items-center max-md:gap-3 max-md:px-3 max-md:py-1.5">
+    <aside
+      data-tauri-drag-region={frame === 'native' ? undefined : true}
+      className="flex w-46 shrink-0 flex-col gap-4 overflow-y-auto bg-forest-950 pt-4 text-[#d7e4d9] max-md:w-full max-md:flex-row max-md:items-center max-md:gap-3 max-md:px-3 max-md:py-1.5"
+    >
       <div className="flex items-center gap-2.5 px-3 max-md:px-0">
         <Mark />
         <strong className="font-display text-xl font-bold tracking-[-0.4px] text-[#f2f7f2] max-md:hidden">
           kimquy
         </strong>
       </div>
+      <NodeSwitcher />
       <nav aria-label="Main" className="flex flex-col max-md:flex-row">
         {PAGES.map(([path, name, icon]) => (
           <a

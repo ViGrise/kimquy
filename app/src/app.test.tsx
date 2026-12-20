@@ -136,12 +136,13 @@ test('health puts lost files before missing holders, and those before rebuilding
 });
 
 test('a setting keeps the kind of its value', () => {
-  expect(readValue('20', 0)).toBe(20);
-  expect(readValue('5 GiB', 0)).toBe('5 GiB');
-  expect(readValue('a, b ,', ['x'])).toEqual(['a', 'b']);
-  expect(readValue('', ['x'])).toEqual([]);
-  expect(readValue('false', true)).toBe(false);
-  expect(readValue(' ', 'full')).toBeNull();
+  expect(readValue('20', 'count')).toBe(20);
+  expect(readValue('5 GiB', 'size')).toBe('5 GiB');
+  expect(readValue('a, b ,', 'list')).toEqual(['a', 'b']);
+  expect(readValue('a\nb\n', 'list')).toEqual(['a', 'b']);
+  expect(readValue('', 'list')).toEqual([]);
+  expect(readValue('false', 'flag')).toBe(false);
+  expect(readValue(' ', 'word')).toBeNull();
 });
 
 test('sizes move to the next unit instead of showing 1,000', () => {

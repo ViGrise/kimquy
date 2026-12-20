@@ -108,10 +108,21 @@ export type Hit =
 
 export type OptionValue = string | number | boolean | string[] | null;
 
+/** The kind of value an option takes, which decides how it is edited. */
+export type OptionKind =
+  'word' | 'address' | 'list' | 'count' | 'size' | 'seconds' | 'flag' | 'path' | 'proxy';
+
 export interface Option {
   name: string;
   value: OptionValue;
   origin: 'default' | 'node' | 'catalog' | 'file';
+  kind: OptionKind;
+  /** The values a `word` option takes. */
+  choices: string[];
+  /** What the option is for. */
+  about: string | null;
+  /** Its value when nothing sets it. */
+  default: OptionValue;
 }
 
 export interface Names {
@@ -148,6 +159,9 @@ export interface Calls {
   ];
   options: [{ catalog?: string }, Option[]];
   setOptions: [{ catalog?: string; options: Record<string, OptionValue> }, Changed];
+  configText: [undefined, { path: string; text: string }];
+  checkConfig: [{ text: string }, { ok: boolean; error: string | null }];
+  writeConfig: [{ text: string }, Changed];
   follow: [{ catalog: string; space: number }, Changed];
   unfollow: [{ catalog: string }, Changed];
   createCatalog: [{ name: string; contact: string; recoveryOut: string }, { id: string }];
