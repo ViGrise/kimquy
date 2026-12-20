@@ -90,7 +90,9 @@ async fn catalogs_with_too_few_holders_are_listed() -> TestResult {
   let publisher_folder = tempfile::tempdir()?;
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let followed = catalog(&publisher, work.path(), "followed")?;
@@ -102,7 +104,7 @@ async fn catalogs_with_too_few_holders_are_listed() -> TestResult {
   let node = Node::start(
     folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{followed}\"]\nstorage.quota = 0\n\n[catalog.\"{directory_id}\"]\nstorage.quota = 0\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{followed}\"]\nstorage.quota = 0\n\n[catalog.\"{directory_id}\"]\nstorage.quota = 0\n",
       publisher.network().invite()?
     ))?,
   )

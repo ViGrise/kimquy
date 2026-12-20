@@ -69,7 +69,9 @@ async fn a_blocked_file_is_neither_held_nor_read() -> TestResult {
   let publisher_folder = tempfile::tempdir()?;
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(
@@ -97,7 +99,7 @@ async fn a_blocked_file_is_neither_held_nor_read() -> TestResult {
   let invite = publisher.network().invite()?;
   let holder_config = |extra: &str| {
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[blocklist]\n{extra}\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[blocklist]\n{extra}\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
     ))
   };
 

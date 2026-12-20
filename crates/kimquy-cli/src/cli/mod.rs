@@ -11,6 +11,7 @@ mod import;
 mod mount;
 mod pin;
 mod publish;
+mod relay;
 mod run;
 mod search;
 mod store;
@@ -54,6 +55,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
       kimquy_search::write_pdf_text(&file, &out).map_err(|e| e.to_string())
     }
     Command::Bridge(args) => bridge::bridge(&store, args),
+    Command::Relay(args) => relay::relay(args),
     Command::Mount { folder } => mount::mount(&store, &config_path, folder),
     Command::Unmount { folder } => mount::unmount(&store, &config_path, folder),
     Command::Import { folder } => import::import(&store, &config_path, folder),

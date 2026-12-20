@@ -6,7 +6,10 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use kimquy_erasure::ShardId;
-use kimquy_net::bootstrap::{load_peers, parse_invite, save_peers};
+use kimquy_net::bootstrap::{
+  PUBLIC_RELAYS, PUBLIC_SEEDS, Seed, invites_in_txt, load_peers, parse_invite, parse_seed,
+  save_peers,
+};
 use kimquy_net::{AddressMode, NetConfig, Network, Provider};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -117,4 +120,57 @@ async fn peers_that_are_gone_do_not_hold_up_a_start() -> TestResult {
   starting.shutdown().await?;
   alive.shutdown().await?;
   Ok(())
+}
+
+#[test]
+fn the_seeds_and_relays_of_the_public_network_load() -> TestResult {
+  let cfg = NetConfig {
+    secret_key: [1; 32],
+    address: AddressMode::Public,
+    relays: PUBLIC_RELAYS.iter().map(|url| url.to_string()).collect(),
+    bind: None,
+    pow_nonce: None,
+    dht_per_range: kimquy_net::DEFAULT_DHT_PER_RANGE,
+    seeds: PUBLIC_SEEDS.iter().map(|seed| seed.to_string()).collect(),
+    proxy: None,
+    serve: Default::default(),
+  };
+  cfg.validate()?;
+  assert_eq!(cfg.seeds()?.len(), PUBLIC_SEEDS.len());
+  Ok(())
+}
+
+#[tokio::test]
+async fn a_seed_name_lists_only_the_invites_that_verify() -> TestResult {
+  let n = node(11).await?;
+  let invite = n.invite()?;
+  let mut forged: Vec<char> = invite.chars().collect();
+  let at = forged.len() - 10;
+  forged[at] = if forged[at] == 'A' { 'B' } else { 'A' };
+  // A name may carry other TXT records, such as a site verification.
+  let records = [
+    "v=spf1 -all".to_string(),
+    forged.into_iter().collect(),
+    invite.clone(),
+  ];
+  let listed = invites_in_txt(records);
+  assert_eq!(listed.len(), 1);
+  assert_eq!(listed[0].public_key, n.public_key());
+  n.shutdown().await?;
+  Ok(())
+}
+
+#[test]
+fn a_seed_is_an_invite_or_a_dns_name() {
+  assert!(
+    matches!(parse_seed("Seeds.Example.org."), Ok(Seed::Name(name)) if name == "seeds.example.org")
+  );
+  for refused in [
+    "seeds",
+    "seeds example.org",
+    "-seeds.example.org",
+    "kimquy1:broken",
+  ] {
+    assert!(parse_seed(refused).is_err(), "accepted {refused}");
+  }
 }

@@ -20,6 +20,8 @@ mod peer;
 mod protocol;
 mod provider;
 pub mod ratings;
+#[cfg(feature = "relay")]
+pub mod relay;
 pub mod work;
 
 use std::fmt;
@@ -58,6 +60,9 @@ pub enum NetError {
   /// A peer sent an object whose hash differs from the one asked for.
   #[error("the peer sent an object that does not match its hash")]
   HashMismatch,
+  /// The relay server could not start, or stopped.
+  #[error("relay server: {0}")]
+  Relay(String),
 }
 
 impl From<CborError> for NetError {

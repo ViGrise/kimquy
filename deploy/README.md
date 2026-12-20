@@ -10,7 +10,7 @@ docker compose -f deploy/docker/compose.yml exec kimquy kimquy catalog follow <c
 docker compose -f deploy/docker/compose.yml restart kimquy
 ```
 
-`--build` builds the image from the source tree. The container runs as user 10001 with a read-only filesystem and no capabilities; everything it writes is in the volume `/data`. To change options, edit `/data/kimquy.toml` in the volume and restart the container. Publish UDP port 4433 under the same number, since the node announces the port it listens on.
+`--build` builds the image from the source tree. The same image runs a [relay](../docs/production.md#running-a-relay) with the command `relay --listen <address> --url <URL>` in place of `run`, behind a reverse proxy with HTTPS. The container runs as user 10001 with a read-only filesystem and no capabilities; everything it writes is in the volume `/data`. To change options, edit `/data/kimquy.toml` in the volume and restart the container. Publish UDP port 4433 under the same number, since the node announces the port it listens on.
 
 Docker's port forwarding may show the node its peers under an address of the Docker network. The node then bans misbehaving peers by key alone ([serving limits](../docs/production.md#serving-limits)); `network_mode: host` gives it their real addresses. `kimquy mount` needs `/dev/fuse` and the `SYS_ADMIN` capability, which the example does not give.
 

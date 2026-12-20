@@ -224,7 +224,9 @@ impl Node {
       let _ = tokio::time::timeout(RELAY_TIMEOUT, network.online()).await;
     }
     let cached = load_peers(&folder.join(PEERS_FILE))?;
-    network.join(&cached, &net_config.seed_records()?).await;
+    network
+      .join(&cached, &net_config.seed_records().await?)
+      .await;
     let mut search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     if let Some(reader) = config.pdf_reader(folder.join("tmp")) {
@@ -340,7 +342,7 @@ impl Node {
       // Nobody this node knows answers: it started before its seeds, or the
       // network was away.
       let cached = load_peers(&self.folder.join(PEERS_FILE))?;
-      let seeds = self.config.net_config([0; 32])?.seed_records()?;
+      let seeds = self.config.net_config([0; 32])?.seed_records().await?;
       self.network.join(&cached, &seeds).await;
     }
     let _ = self.network.dht().publish_address().await;

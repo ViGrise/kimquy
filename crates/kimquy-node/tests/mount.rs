@@ -81,7 +81,9 @@ async fn a_mounted_catalog_reads_like_a_folder_of_files() -> Result<(), Failure>
   let publisher_folder = tempfile::tempdir()?;
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(
@@ -120,7 +122,7 @@ async fn a_mounted_catalog_reads_like_a_folder_of_files() -> Result<(), Failure>
   let reader = Node::start(
     store.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
       publisher.network().invite()?
     ))?,
   )

@@ -38,7 +38,7 @@ async fn a_holder_that_declares_nothing_is_counted_where_it_is_seen() -> TestRes
   let publisher = Node::start(
     publisher_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[ip_data]\ncountry_file = {countries:?}\nnetwork_file = {networks:?}\n"
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[ip_data]\ncountry_file = {countries:?}\nnetwork_file = {networks:?}\n"
     ))?,
   )
   .await?;
@@ -72,7 +72,7 @@ async fn a_holder_that_declares_nothing_is_counted_where_it_is_seen() -> TestRes
   let holder = Node::start(
     holder_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
       publisher.network().invite()?
     ))?,
   )
@@ -100,7 +100,7 @@ async fn a_holder_that_declares_nothing_is_counted_where_it_is_seen() -> TestRes
   let follower = Node::start(
     follower_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\naudits.enabled = false\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\naudits.enabled = false\n",
       publisher.network().invite()?
     ))?,
   )
@@ -124,7 +124,9 @@ async fn a_publisher_without_enough_holders_is_alerted_once_a_day() -> TestResul
   let folder = tempfile::tempdir()?;
   let publisher = Node::start(
     folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(

@@ -23,7 +23,9 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
 
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let recovery = offline.path().join("recovery.key");
@@ -83,7 +85,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
   let subscriber = Node::start(
     subscriber_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\n",
       publisher.network().invite()?
     ))?,
   )
@@ -167,7 +169,7 @@ async fn files_published_during_upkeep_rounds_stay_in_the_store() -> TestResult 
   let node = Arc::new(
     Node::start(
       store.path(),
-      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+      NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
     )
     .await?,
   );

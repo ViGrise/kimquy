@@ -24,7 +24,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-store` | Store folder: shards, packs, whole files, owners, rebuildable index | `redb` |
 | `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `ed25519-dalek`, `ciborium` |
 | `kimquy-search` | Local full-text index, metadata and content text | `tantivy` |
-| `kimquy-net` | Iroh endpoints and relays, Kademlia DHT, shard transfer | `iroh` |
+| `kimquy-net` | Iroh endpoints and relays, Kademlia DHT, shard transfer, the relay server (feature `relay`) | `iroh`, `iroh-relay` |
 | `kimquy-sources` | Source contract, shared verification, HTTP, iroh-blobs, offline import, plugin host | `ureq`, `rustls`, `serde_json`, `iroh-blobs` |
 | `kimquy-bittorrent` | BitTorrent source: fetching, then torrent creation and seeding | `librqbit` |
 | `kimquy-wire` | Pluggable transport processes; custom Wire if needed | custom Wire: `snow`, `quinn`, `rustls` |
@@ -66,7 +66,7 @@ crates/kimquy-catalog/src/
   header/                       Signed header; genesis, owner handoffs and resets
   tree/                         Merkle search tree: nodes, node stores, build, queries and proofs, sync
 crates/kimquy-search/src/       Index schema, index updates, queries
-crates/kimquy-net/src/          Network, peers, fetch and audit handlers, provider, stream framing
+crates/kimquy-net/src/          Network, peers, fetch and audit handlers, provider, stream framing, relay server
   dht/                          Kademlia: records, routing table, lookups, RPC, request handler
 crates/kimquy-sources/src/      Source contract, shared verification, HTTP, iroh-blobs, plugins
 crates/kimquy-bittorrent/src/   BitTorrent source and btih identifiers

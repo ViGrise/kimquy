@@ -17,7 +17,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 fn config(folder: &Path, catalog: CatalogId, seeds: &str) -> Result<NodeConfig, Box<dyn Error>> {
   Ok(NodeConfig::parse(&format!(
-    "[network]\nbind = \"127.0.0.1:0\"\nseeds = [{seeds}]\n\n[storage]\nquota = \"1 GiB\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [{seeds}]\n\n[storage]\nquota = \"1 GiB\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\n",
     folder.display()
   ))?)
 }
@@ -47,7 +47,7 @@ async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> Test
   let catalog = {
     let node = Node::start(
       store.path(),
-      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+      NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
     )
     .await?;
     let catalog = node.publisher().create_catalog(
@@ -96,7 +96,7 @@ async fn a_publish_folder_publishes_licensed_files_from_where_they_are() -> Test
   let reader = Node::start(
     reader_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
       publisher.network().invite()?
     ))?,
   )
@@ -148,7 +148,7 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
   let catalog = {
     let node = Node::start(
       store.path(),
-      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+      NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
     )
     .await?;
     let catalog = node.publisher().create_catalog(
@@ -170,7 +170,7 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
     "coding = { data = 2, parity = 2 }\nhealing.threshold = 3\nbittorrent.create_torrent = true\n",
   )?;
   let config = NodeConfig::parse(&format!(
-    "[network]\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\nhealing.threshold = 30\nbittorrent.create_torrent = false\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\nhealing.threshold = 30\nbittorrent.create_torrent = false\n",
     data.display()
   ))?;
   let publisher = Node::start(store.path(), config).await?;
@@ -217,7 +217,7 @@ async fn a_running_node_publishes_a_new_file_without_waiting_for_its_next_round(
   let catalog = {
     let node = Node::start(
       store.path(),
-      NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+      NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
     )
     .await?;
     let catalog = node.publisher().create_catalog(

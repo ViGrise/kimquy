@@ -83,6 +83,10 @@ pub enum Command {
   /// readers on networks that block the relay. Prints the line readers put
   /// in network.bridges, and runs until it is stopped.
   Bridge(BridgeArgs),
+  /// Runs a relay of the Iroh release this program uses, for nodes that
+  /// cannot reach each other directly. It serves plain HTTP, so a reverse
+  /// proxy with HTTPS forwards its URL here. Runs until it is stopped.
+  Relay(RelayArgs),
   /// Mounts the catalogs the running node holds on an empty folder, as
   /// read-only files fetched when they are read.
   Mount {
@@ -275,6 +279,18 @@ pub struct PublishArgs {
   /// http=https://example.org/book.epub; repeat for several.
   #[arg(long = "source")]
   pub sources: Vec<String>,
+}
+
+/// Arguments of `kimquy relay`.
+#[derive(Args)]
+pub struct RelayArgs {
+  /// The address and port it listens on.
+  #[arg(long, default_value = "127.0.0.1:3340")]
+  pub listen: SocketAddr,
+  /// The HTTPS URL nodes reach it at and name in network.relays; repeat it
+  /// for each name of the relay.
+  #[arg(long = "url", required = true)]
+  pub urls: Vec<String>,
 }
 
 /// Arguments of `kimquy bridge`.

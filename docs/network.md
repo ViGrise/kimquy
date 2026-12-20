@@ -13,7 +13,7 @@ A node is a key pair. A new node joins through several independent paths, none m
 | Role | Address published | Purpose |
 | --- | --- | --- |
 | Storage node | In the DHT | Holds shards of subscribed catalogs; usually run by libraries, universities, volunteers. Public by default, or relay-fronted |
-| Public relay | In the seed list and by peer exchange | An `iroh-relay` server. Forwards end-to-end encrypted traffic for nodes that cannot or choose not to connect directly. Sees the IP addresses of both ends and traffic volume, never the content |
+| Public relay | In the seed list and by peer exchange | An Iroh relay server, which `kimquy relay` runs ([running a relay](production.md#running-a-relay)). Forwards end-to-end encrypted traffic for nodes that cannot or choose not to connect directly. Sees the IP addresses of both ends and traffic volume, never the content |
 | Bridge | Only by invitation | A relay reachable only through a [pluggable transport](#pluggable-transports), for readers on blocked networks, like Tor bridges. Holds no data |
 
 ## Relay-fronted storage nodes
@@ -53,7 +53,7 @@ Nodes move data with one Iroh protocol, `kimquy/fetch/1`. Each request opens its
 
 ## Bootstrap without a server
 
-1. Built-in seed list of nodes and relays run by many independent operators, extended by `network.seeds`.
+1. Seed list built into the program (`PUBLIC_SEEDS` and `PUBLIC_RELAYS` in `kimquy_net::bootstrap`), of nodes and relays run by independent operators. A seed is an invite string or a DNS name whose TXT records hold invite strings, one per record; a name lets its operator change the seeds without a release, and the built-in invites still work when the name does not resolve. Each invite is verified as any other, so a name's owner can list seeds but cannot forge them, and records that are not valid invites are skipped. A relay-only node looks up no name, since the DNS query shows its network that it runs Kimquy. `network.seeds` adds seeds, `network.relays` replaces the relays, and `network.public_network = false` leaves the built-in list out for a private network.
 2. Peer exchange: every DHT message carries the sender's address record, which names its home relay, so nodes learn relays and peers from each other as they talk.
 3. Invite strings: `kimquy1:` followed by the node's signed address record in unpadded base64url. The record carries the public key, proof of work, relay and direct addresses, so the receiver verifies it before use; transport parameters join it with [pluggable transports](#pluggable-transports). Similar to a WireGuard config or a Tor bridge line; shared by QR, message or file.
 4. Peer cache from previous runs: up to 200 address records, newest first, tried before the seeds.

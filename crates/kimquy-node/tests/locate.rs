@@ -100,7 +100,7 @@ async fn a_holder_declares_the_location_of_its_address() -> TestResult {
   let (countries, networks) = ip_files(folder.path())?;
   let located_folder = tempfile::tempdir()?;
   let config = NodeConfig::parse(&format!(
-    "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[ip_data]\ncountry_file = {countries:?}\nnetwork_file = {networks:?}\n"
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[ip_data]\ncountry_file = {countries:?}\nnetwork_file = {networks:?}\n"
   ))?;
   let located = Node::start(located_folder.path(), config).await?;
   let mut catalog = Publisher::new()?;
@@ -112,7 +112,7 @@ async fn a_holder_declares_the_location_of_its_address() -> TestResult {
   let plain = Node::start(
     plain_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{}\"]\nstorage.quota = \"1 GiB\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{}\"]\nstorage.quota = \"1 GiB\"\n",
       located.network().invite()?,
       catalog.id
     ))?,

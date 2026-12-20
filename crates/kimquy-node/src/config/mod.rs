@@ -208,7 +208,7 @@ impl NodeConfig {
     }
     match self.global.get(name) {
       Some(value) => Ok((value.clone(), Origin::Global)),
-      None => Ok(((spec.default)(), Origin::Default)),
+      None => Ok(((spec.default)(self), Origin::Default)),
     }
   }
 
@@ -419,7 +419,27 @@ impl NodeConfig {
     &self.folders
   }
 
-  /// The host and port of each relay in `network.relays`.
+  /// The seeds the node joins through: `network.seeds`, and the seeds of the
+  /// public network while `network.public_network` is on.
+  fn seed_invites(&self) -> Result<Vec<String>, NodeError> {
+    let mut seeds = self.list("network.seeds")?;
+    if self.public_network()? {
+      seeds.extend(
+        kimquy_net::bootstrap::PUBLIC_SEEDS
+          .iter()
+          .map(|s| s.to_string()),
+      );
+    }
+    Ok(seeds)
+  }
+
+  /// `network.public_network`: whether the node joins the public Kimquy
+  /// network through the seeds and relays built into the program.
+  fn public_network(&self) -> Result<bool, NodeError> {
+    self.flag("network.public_network", Scope::Global)
+  }
+
+  /// The host and port of each relay the node uses.
   pub(crate) fn relay_endpoints(&self) -> Vec<(String, u16)> {
     let relays = self.list("network.relays").unwrap_or_default();
     relays
@@ -714,7 +734,7 @@ impl NodeConfig {
       pow_nonce: None,
       dht_per_range: usize::try_from(self.number("network.dht_per_range", Scope::Global)?)
         .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
-      seeds: self.list("network.seeds")?,
+      seeds: self.seed_invites()?,
       proxy: None,
       serve: ServeLimits {
         upload_rate: self.number("serve.upload_rate", Scope::Global)?,

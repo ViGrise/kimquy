@@ -3,6 +3,33 @@ use super::*;
 const CATALOG: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
 #[test]
+fn a_node_joins_the_public_network_unless_its_operator_runs_a_private_one() -> Result<(), NodeError>
+{
+  let public_relays: Vec<String> = kimquy_net::bootstrap::PUBLIC_RELAYS
+    .iter()
+    .map(|r| r.to_string())
+    .collect();
+  let public_seeds: Vec<String> = kimquy_net::bootstrap::PUBLIC_SEEDS
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+  let seed = "seeds.example.org";
+  let joined = NodeConfig::parse("")?.net_config([1; 32])?;
+  assert_eq!(joined.relays, public_relays);
+  assert_eq!(joined.seeds, public_seeds);
+  // Seeds the operator names join the public ones; relays it names replace them.
+  let own = NodeConfig::parse(&format!(
+    "[network]\nseeds = [\"{seed}\"]\nrelays = [\"https://relay.example.org\"]\n"
+  ))?
+  .net_config([1; 32])?;
+  assert_eq!(own.relays, vec!["https://relay.example.org".to_string()]);
+  assert_eq!(own.seeds.len(), public_seeds.len() + 1);
+  let private = NodeConfig::parse("[network]\npublic_network = false\n")?.net_config([1; 32])?;
+  assert!(private.relays.is_empty() && private.seeds.is_empty());
+  Ok(())
+}
+
+#[test]
 fn relay_only_nodes_use_no_source_that_shows_their_address() -> Result<(), NodeError> {
   let catalog: CatalogId = CATALOG.parse()?;
   let relay_only =
@@ -123,7 +150,7 @@ fn mistakes_are_refused_when_the_file_loads() {
     "[storage]\nquota = \"lots\"\n".to_string(),
     format!("[catalog.\"{CATALOG}\"]\nnetwork.address = \"relay-only\"\n"),
     "[catalog.\"not-an-id\"]\nstorage.quota = 0\n".to_string(),
-    "[network]\naddress = \"relay-only\"\n".to_string(),
+    "[network]\npublic_network = false\naddress = \"relay-only\"\n".to_string(),
     "[network]\nseeds = [\"kimquy1:broken\"]\n".to_string(),
   ];
   for text in refused {
@@ -189,7 +216,7 @@ fn the_example_configuration_shows_every_option_with_its_default() -> Result<(),
     let name = option.name.replace(PLUGIN, "x-example");
     let shown = config.global.get(&name);
     assert!(shown.is_some(), "{name} is missing");
-    let default = (option.default)();
+    let default = (option.default)(&config);
     if default != Value::None {
       assert_eq!(shown, Some(&default), "{name}");
     }

@@ -137,6 +137,7 @@ const answers: { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } = {
     })),
   options: () => [
     option('network.address', 'public'),
+    option('network.public_network', true),
     option('network.relays', ['https://relay.example.org'], 'node'),
     option('network.seeds', [], 'default'),
     option('storage.quota', 0),

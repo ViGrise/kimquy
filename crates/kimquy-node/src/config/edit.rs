@@ -272,11 +272,14 @@ mod tests {
     let catalog = CatalogId([1; 32]);
     NodeConfig::edit(&path, &[ConfigEdit::Follow(catalog, 5)])?;
     let before = fs::read_to_string(&path)?;
-    let seeds_hidden = [ConfigEdit::Set(
-      None,
-      "network.address".into(),
-      Value::Text("relay-only".into()),
-    )];
+    let seeds_hidden = [
+      ConfigEdit::Set(None, "network.public_network".into(), Value::Flag(false)),
+      ConfigEdit::Set(
+        None,
+        "network.address".into(),
+        Value::Text("relay-only".into()),
+      ),
+    ];
     assert!(
       NodeConfig::edit(&path, &seeds_hidden).is_err(),
       "no relay is named"

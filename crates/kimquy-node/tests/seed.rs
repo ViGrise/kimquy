@@ -24,7 +24,7 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
   let node = Node::start(
     folder.path(),
     NodeConfig::parse(
-      "[network]\nbind = \"127.0.0.1:0\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
     )?,
   )
   .await?;
@@ -103,7 +103,7 @@ async fn a_shard_holder_seeds_the_pieces_it_holds() -> TestResult {
   let publisher = Node::start(
     folder.path(),
     NodeConfig::parse(
-      "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
     )?,
   )
   .await?;
@@ -143,7 +143,7 @@ async fn a_shard_holder_seeds_the_pieces_it_holds() -> TestResult {
   let holder = Node::start(
     held.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
       publisher.network().invite()?
     ))?,
   )
@@ -218,7 +218,7 @@ async fn gives_back(file: &[u8]) -> TestResult {
   let publisher = Node::start(
     folder.path(),
     NodeConfig::parse(
-      "[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n\n[bittorrent]\nseed = true\nbind = \"127.0.0.1:0\"\n",
     )?,
   )
   .await?;
@@ -256,7 +256,7 @@ async fn gives_back(file: &[u8]) -> TestResult {
   let node = Node::start(
     folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources]\nbittorrent.enabled = true\nreader_wait = 0\nreader_min_rate = \"1 TiB\"\n\n[bittorrent]\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources]\nbittorrent.enabled = true\nreader_wait = 0\nreader_min_rate = \"1 TiB\"\n\n[bittorrent]\nbind = \"127.0.0.1:0\"\npeers = [\"{swarm}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
       publisher.network().invite()?
     ))?,
   )

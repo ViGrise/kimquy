@@ -138,7 +138,7 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
   let work = tempfile::tempdir()?;
   let node = Node::start(
     store.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
   )
   .await?;
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

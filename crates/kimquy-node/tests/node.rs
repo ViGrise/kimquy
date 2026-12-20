@@ -17,8 +17,9 @@ async fn a_subscriber_started_from_its_configuration_follows_a_published_catalog
   let publisher_folder = tempfile::tempdir()?;
   let subscriber_folder = tempfile::tempdir()?;
 
-  let publisher_config =
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?;
+  let publisher_config = NodeConfig::parse(
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+  )?;
   let publisher = Node::start(publisher_folder.path(), publisher_config).await?;
   let mut catalog = Publisher::new()?;
   for n in 0..50 {
@@ -30,7 +31,7 @@ async fn a_subscriber_started_from_its_configuration_follows_a_published_catalog
 
   let invite = publisher.network().invite()?;
   let subscriber_config = NodeConfig::parse(&format!(
-    "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{}\"]\nstorage.quota = 0\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{}\"]\nstorage.quota = 0\n",
     catalog.id
   ))?;
   let subscriber = Node::start(subscriber_folder.path(), subscriber_config.clone()).await?;
@@ -70,7 +71,7 @@ async fn a_node_that_starts_before_its_seed_joins_once_the_seed_is_back() -> Tes
   let folder = tempfile::tempdir()?;
   let seed = Node::start(
     folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
   )
   .await?;
   let invite = seed.network().invite()?;
@@ -86,14 +87,16 @@ async fn a_node_that_starts_before_its_seed_joins_once_the_seed_is_back() -> Tes
   let early = Node::start(
     early_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n"
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n"
     ))?,
   )
   .await?;
   assert!(early.network().dht().snapshot().is_empty());
   let seed = Node::start(
     folder.path(),
-    NodeConfig::parse(&format!("[network]\nbind = \"{addr}\"\n"))?,
+    NodeConfig::parse(&format!(
+      "[network]\npublic_network = false\nbind = \"{addr}\"\n"
+    ))?,
   )
   .await?;
   early.upkeep().await?;
