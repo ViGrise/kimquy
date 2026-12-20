@@ -69,7 +69,7 @@ impl Provider for Liar {
 
 fn node_config(seed: &str, catalog: Option<CatalogId>) -> Result<NodeConfig, Box<dyn Error>> {
   let mut text = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = [\"{seed}\"]\n\n[storage]\nquota = \"1 GiB\"\n"
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = [\"{seed}\"]\n\n[storage]\nquota = \"1 GiB\"\n"
   );
   if let Some(catalog) = catalog {
     text.push_str(&format!("\n[catalog.\"{catalog}\"]\n"));
@@ -93,7 +93,7 @@ async fn publisher(
   let node = Node::start(
     folder,
     NodeConfig::parse(
-      "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n\n[storage]\nquota = \"1 GiB\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n\n[storage]\nquota = \"1 GiB\"\n",
     )?,
   )
   .await?;
@@ -154,7 +154,7 @@ async fn liar(
   };
   let provider = Liar(NodeProvider::new(catalogs.clone(), Some(store)), fault);
   let liar = Network::bind(&config, Arc::new(provider)).await?;
-  liar.join(&[], &config.seed_records()?).await;
+  liar.join(&[], &config.seed_records().await?).await;
   sync_catalog(&liar, &catalogs, catalog).await?;
   publish_catalog(&liar, &catalogs, catalog, 1 << 30, &Location::default()).await?;
   Ok(liar)
@@ -301,7 +301,7 @@ async fn a_source_that_sends_wrong_bytes_is_not_asked_again() -> TestResult {
   // A reader that keeps nothing syncs the catalog, then loses the only holder.
   let folder = tempfile::tempdir()?;
   let mut config = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
     publisher.network().invite()?
   );
   config.push_str("[sources]\nreader_wait = 0\n");

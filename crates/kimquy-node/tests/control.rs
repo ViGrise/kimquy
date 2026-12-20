@@ -28,7 +28,7 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   let offline = tempfile::tempdir()?;
   let node = Node::start(
     folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n")?,
+    NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
   )
   .await?;
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

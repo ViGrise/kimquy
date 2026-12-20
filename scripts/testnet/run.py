@@ -119,7 +119,7 @@ def write(name, path, data):
 
 def config(n, seeds, catalog, quota, through=tuple(RELAYS.values())):
     relays = ", ".join(f'"http://{ip}:{RELAY_PORT}"' for ip in through)
-    lines = ["[network]", f"relays = [{relays}]"]
+    lines = ["[network]", "public_network = false", f"relays = [{relays}]"]
     if n in HIDDEN:
         lines.append('address = "relay-only"')
     else:

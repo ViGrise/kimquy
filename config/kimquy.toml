@@ -13,10 +13,15 @@
 # The UDP port peers reach this node on. Open it in the firewall and, behind a
 # router, forward it. Leave it out with address = "relay-only".
 bind = "0.0.0.0:4433"
+# Whether the node joins the public Kimquy network through the seeds and
+# relays built into the program. Turn it off for a private network.
+#public_network = true
 # Relays for peers that cannot connect directly, such as "https://relay.example.org".
-relays = []
-# Invite strings of nodes to join through, as `kimquy run` prints them.
-seeds = []
+# Left out, the relays of the public network while public_network is on.
+#relays = ["https://relay.kimquy.org/"]
+# Seeds to join through, in addition to the seeds of the public network: invite
+# strings, as `kimquy run` prints them, or DNS names whose TXT records hold them.
+#seeds = []
 # "relay-only" hides this node's IP address behind the relays above.
 #address = "public"
 # How relays are reached where they are blocked: "direct", "obfs4" or

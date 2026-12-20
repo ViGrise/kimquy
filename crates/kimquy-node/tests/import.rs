@@ -26,7 +26,9 @@ async fn an_offline_import_takes_only_listed_files_the_node_may_hold() -> TestRe
 
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(
@@ -61,7 +63,7 @@ async fn an_offline_import_takes_only_listed_files_the_node_may_hold() -> TestRe
 
   // The reader follows the catalog without holding content, then stops.
   let metadata_only = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
     publisher.network().invite()?
   );
   let reader = Node::start(reader_folder.path(), NodeConfig::parse(&metadata_only)?).await?;

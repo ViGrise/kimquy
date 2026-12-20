@@ -27,7 +27,7 @@ fn coding() -> Result<CodingParams, Box<dyn Error>> {
 fn config(seeds: &[String], catalog: Option<CatalogId>) -> Result<NodeConfig, Box<dyn Error>> {
   // Every node is on 127.0.0.1, one /24 range.
   let mut text = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = {seeds:?}\n\n[storage]\nquota = \"1 GiB\"\n"
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = {seeds:?}\n\n[storage]\nquota = \"1 GiB\"\n"
   );
   if let Some(catalog) = catalog {
     text.push_str(&format!("\n[catalog.\"{catalog}\"]\n"));

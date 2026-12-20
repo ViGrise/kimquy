@@ -50,7 +50,7 @@ async fn start_reader(
   let node = Node::start(
     folder,
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[sources.x-file]\ncommand = {plugin:?}\nenabled = true\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{options}"
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[sources.x-file]\ncommand = {plugin:?}\nenabled = true\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{options}"
     ))?,
   )
   .await?;
@@ -70,7 +70,9 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
 
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(

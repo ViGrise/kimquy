@@ -55,7 +55,7 @@ fn serve(body: Vec<u8>) -> Result<String, Box<dyn Error>> {
 
 fn config(seeds: &[String], subscribe: Option<String>) -> Result<NodeConfig, Box<dyn Error>> {
   let mut text = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = {seeds:?}\n\n[storage]\nquota = \"1 GiB\"\n"
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = {seeds:?}\n\n[storage]\nquota = \"1 GiB\"\n"
   );
   if let Some(catalog) = subscribe {
     text.push_str(&format!("\n[catalog.\"{catalog}\"]\n"));
@@ -195,7 +195,7 @@ async fn a_source_is_read_at_its_rate() -> TestResult {
     let reader = Node::start(
       folder.path(),
       NodeConfig::parse(&format!(
-        "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{extra}"
+        "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{extra}"
       ))?,
     )
     .await?;

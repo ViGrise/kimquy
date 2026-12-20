@@ -1,6 +1,6 @@
 # Running a node
 
-This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, IP data files, quotas and subscriptions, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
+This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, running a relay, publishing a seed name, IP data files, quotas and subscriptions, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
 
 ## Publishing
 
@@ -42,7 +42,7 @@ Commands that change catalogs reach a running node through its control channel: 
 
 ## Relay-only operation
 
-To keep a node's address private, set `network.address = "relay-only"` and choose the relays with `network.relays`; the node uses the one it reaches fastest as its home relay. [Relay-fronted storage nodes](network.md#relay-fronted-storage-nodes) describes what the node does and what the relay sees, and [validation](configuration.md#validation) describes how the configuration is checked.
+To keep a node's address private, set `network.address = "relay-only"`. The node goes through the relays of the public network, or through the relays that `network.relays` names; it uses the one it reaches fastest as its home relay. [Relay-fronted storage nodes](network.md#relay-fronted-storage-nodes) describes what the node does and what the relay sees, and [validation](configuration.md#validation) describes how the configuration is checked.
 
 ## Pluggable transports and bridges
 
@@ -59,6 +59,20 @@ kimquy bridge --command /usr/bin/lyrebird --listen 0.0.0.0:443 \
 ```
 
 It prints the bridge line. Give the line to readers directly, never in a public list: a censor who finds it blocks the address. A bridge holds no data and needs no node beside it.
+
+## Running a relay
+
+`kimquy relay` runs a relay of the Iroh release the program uses, so it always speaks the protocol of the nodes of the same version. It serves plain HTTP; a reverse proxy with HTTPS on the same machine forwards the relay's host name, all paths included, to it:
+
+```sh
+kimquy relay --listen 127.0.0.1:3340 --url https://relay.example.org/
+```
+
+Nodes name the URL in `network.relays`. The relay binds each node's handshake to its URLs, so another relay cannot replay a handshake there; give `--url` once for each name of the relay. A relay sees the IP addresses of both ends and how much they send, never the content, and holds no data. A relay of the public network is listed in `PUBLIC_RELAYS` ([bootstrap](network.md#bootstrap-without-a-server)).
+
+## Publishing a seed name
+
+A node with a stable public address can help others join: its invite, which `kimquy run` prints, goes in a TXT record of a DNS name the operator controls, one invite per record, and nodes name that DNS name in `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). An invite longer than 255 bytes is split into several strings of the same record. Update the record when the node's address or relay changes; the invite stays valid as long as the node keeps its key, `node.key` in the store folder, so keep a copy of that file.
 
 ## IP data files
 

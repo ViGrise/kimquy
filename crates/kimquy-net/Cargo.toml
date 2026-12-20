@@ -15,15 +15,25 @@ blake3.workspace = true
 ciborium.workspace = true
 data-encoding.workspace = true
 iroh.workspace = true
+iroh-relay = { workspace = true, optional = true }
 n0-future.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
+
+[features]
+# The relay server that `kimquy relay` runs; nodes need only the client.
+relay = ["dep:iroh-relay"]
 
 [dev-dependencies]
 tempfile.workspace = true
 iroh = { workspace = true, features = ["test-utils"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+# Runs only with the relay server built in, as `cargo test --workspace` builds it.
+[[test]]
+name = "relay"
+required-features = ["relay"]
 
 [lints]
 workspace = true

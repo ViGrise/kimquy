@@ -1,6 +1,6 @@
 //! The table of declared options and the matching of option names.
 
-use super::{OPEN_LICENSES, Value};
+use super::{NodeConfig, OPEN_LICENSES, Scope, Value};
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -24,7 +24,8 @@ pub struct OptionSpec {
   pub(super) catalog: bool,
   /// Whether a `[file."<ContentID>"]` table may set it.
   pub(super) file: bool,
-  pub(super) default: fn() -> Value,
+  /// Its default, which may follow from other options of the same file.
+  pub(super) default: fn(&NodeConfig) -> Value,
 }
 
 /// Every operator option this node understands.
@@ -34,35 +35,50 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Word(&["public", "relay-only"]),
     catalog: false,
     file: false,
-    default: || Value::Text("public".into()),
+    default: |_| Value::Text("public".into()),
+  },
+  OptionSpec {
+    name: "network.public_network",
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "network.relays",
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |config| {
+      let public = config.get("network.public_network", Scope::Global);
+      if matches!(public, Ok((Value::Flag(false), _))) {
+        Value::List(vec![])
+      } else {
+        let relays = kimquy_net::bootstrap::PUBLIC_RELAYS.iter();
+        Value::List(relays.map(|url| url.to_string()).collect())
+      }
+    },
   },
   OptionSpec {
     name: "network.seeds",
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   OptionSpec {
     name: "network.bind",
     kind: Kind::SocketAddr,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "network.transport",
     kind: Kind::Word(&["direct", "obfs4", "snowflake"]),
     catalog: false,
     file: false,
-    default: || Value::Text("direct".into()),
+    default: |_| Value::Text("direct".into()),
   },
   // Bridge lines: `<transport> <ip:port> <relay URL> [key=value ...]`.
   OptionSpec {
@@ -70,7 +86,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   // The pluggable transport program, such as lyrebird for obfs4.
   OptionSpec {
@@ -78,7 +94,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Path,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   // IP data files in the MaxMind DB format, such as DB-IP's IP to Country
   // Lite and IP to ASN Lite, to check where holders are.
@@ -87,14 +103,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Path,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "ip_data.network_file",
     kind: Kind::Path,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   // ContentIDs the node refuses to store or serve, and the blocklist feeds,
   // by CatalogID, whose entries it refuses too.
@@ -103,21 +119,21 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   OptionSpec {
     name: "blocklist.feeds",
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   OptionSpec {
     name: "network.dht_per_range",
     kind: Kind::Count,
     catalog: false,
     file: false,
-    default: || Value::Number(kimquy_net::DEFAULT_DHT_PER_RANGE as u64),
+    default: |_| Value::Number(kimquy_net::DEFAULT_DHT_PER_RANGE as u64),
   },
   // Nothing is stored for others unless the operator gives space.
   OptionSpec {
@@ -125,7 +141,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // `open` stands for every SPDX license and public domain; `unknown` and
   // `LicenseRef-own-work` replicate only when listed (runtime invariant 3).
@@ -137,7 +153,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: false,
-    default: || Value::Flag(false),
+    default: |_| Value::Flag(false),
   },
   // `full` keeps every file of a catalog whole, as ordinary files under
   // `store/files/`, within the catalog's quota.
@@ -146,21 +162,21 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Word(&["none", "full"]),
     catalog: true,
     file: true,
-    default: || Value::Text("none".into()),
+    default: |_| Value::Text("none".into()),
   },
   OptionSpec {
     name: "licenses.allow",
     kind: Kind::List,
     catalog: true,
     file: false,
-    default: || Value::List(vec![OPEN_LICENSES.into()]),
+    default: |_| Value::List(vec![OPEN_LICENSES.into()]),
   },
   OptionSpec {
     name: "audits.enabled",
     kind: Kind::Flag,
     catalog: true,
     file: false,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   // Built-in sources are on with a public address and off in relay-only
   // mode, where they would show the node's address to third parties.
@@ -169,7 +185,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   // The proxy the HTTP source reaches servers through, such as Tor's SOCKS port.
   OptionSpec {
@@ -177,21 +193,21 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Proxy,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "sources.http.fetch_for_readers",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.http.fetch_for_healing",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   // BitTorrent stays off until enabled: a swarm shows every peer's address
   // to every other peer, which a public operator may not want either.
@@ -200,42 +216,42 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(false),
+    default: |_| Value::Flag(false),
   },
   OptionSpec {
     name: "sources.bittorrent.fetch_for_readers",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.bittorrent.fetch_for_healing",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.iroh-blobs.enabled",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "sources.iroh-blobs.fetch_for_readers",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.iroh-blobs.fetch_for_healing",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   // A reader waits `reader_wait` seconds for a group from holders, plus the
   // time the group takes at `reader_min_rate` bytes per second, then reads
@@ -246,28 +262,28 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "sources.bittorrent.rate",
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "sources.iroh-blobs.rate",
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "sources.<plugin>.rate",
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // The order sources are tried in after the catalog's holders; sources it
   // leaves out come after, in the order the record lists them.
@@ -276,7 +292,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::List,
     catalog: true,
     file: false,
-    default: || {
+    default: |_| {
       Value::List(vec![
         "iroh-blobs".into(),
         "bittorrent".into(),
@@ -289,14 +305,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Seconds,
     catalog: true,
     file: false,
-    default: || Value::Number(5),
+    default: |_| Value::Number(5),
   },
   OptionSpec {
     name: "sources.reader_min_rate",
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(256 << 10),
+    default: |_| Value::Number(256 << 10),
   },
   // Source plugins are programs the operator names; each is off until
   // enabled, and is assumed to show the node's address until the operator
@@ -306,35 +322,35 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Path,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "sources.<plugin>.exposes_address",
     kind: Kind::Flag,
     catalog: false,
     file: false,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.<plugin>.enabled",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(false),
+    default: |_| Value::Flag(false),
   },
   OptionSpec {
     name: "sources.<plugin>.fetch_for_readers",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sources.<plugin>.fetch_for_healing",
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   // Seeding the torrents of the whole files a catalog's node keeps. A swarm
   // shows every peer's address, so it waits for the operator, as the
@@ -344,7 +360,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: || Value::Flag(false),
+    default: |_| Value::Flag(false),
   },
   // What a node gives back to the swarm of a file it read through BitTorrent:
   // percent of the bytes it took, and the seconds after which it stops anyway.
@@ -353,14 +369,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(100),
+    default: |_| Value::Number(100),
   },
   OptionSpec {
     name: "bittorrent.seed_time",
     kind: Kind::Seconds,
     catalog: true,
     file: false,
-    default: || Value::Number(24 * 60 * 60),
+    default: |_| Value::Number(24 * 60 * 60),
   },
   // The address and port the BitTorrent client accepts peers on; any when unset.
   OptionSpec {
@@ -368,7 +384,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::SocketAddr,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   // Whether peers may read the signed list of holders that pass this node's
   // audits, and the nodes, by public key, whose lists count with this one.
@@ -377,14 +393,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: false,
     file: false,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "reputation.trusted",
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   // Whether other nodes may fetch the shards of files this node read, and the
   // disk those shards may take; 0 keeps none.
@@ -393,14 +409,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: false,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   OptionSpec {
     name: "sharing.cache",
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(10 << 30),
+    default: |_| Value::Number(10 << 30),
   },
   // Disk for the groups of files that mounts have read; 0 keeps none.
   OptionSpec {
@@ -408,7 +424,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(1 << 30),
+    default: |_| Value::Number(1 << 30),
   },
   // Whether the text of files the node keeps whole is indexed for search.
   OptionSpec {
@@ -416,7 +432,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: false,
-    default: || Value::Flag(false),
+    default: |_| Value::Flag(false),
   },
   // BitTorrent peers asked first for every torrent, as IP addresses with ports.
   OptionSpec {
@@ -424,7 +440,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::List,
     catalog: false,
     file: false,
-    default: || Value::List(vec![]),
+    default: |_| Value::List(vec![]),
   },
   // Bytes per second the BitTorrent client uploads and downloads; 0 for no limit.
   OptionSpec {
@@ -432,14 +448,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "bittorrent.download_rate",
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // Bytes per second the node serves on the fetch protocol: in total, to
   // every peer that is not an audited holder together, and to each such
@@ -449,21 +465,21 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "serve.reader_rate",
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   OptionSpec {
     name: "serve.peer_rate",
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // Zero bits of the work a reader proves for its full share while readers
   // queue for `serve.reader_rate`; 0 asks for none.
@@ -472,7 +488,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // Requests a peer that is not an audited holder may make in a minute, on
   // all protocols together, before it is banned; 0 for no limit.
@@ -481,7 +497,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: false,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
   // How long a peer is turned away after repeated malformed messages or too
   // many requests; 0 bans nobody.
@@ -490,7 +506,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Seconds,
     catalog: false,
     file: false,
-    default: || Value::Number(600),
+    default: |_| Value::Number(600),
   },
   // Where `kimquy run` serves the web interface and its API, nowhere when
   // unset, and the folder with the interface's files, the installed ones when
@@ -500,21 +516,21 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::SocketAddr,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "web.files",
     kind: Kind::Path,
     catalog: false,
     file: false,
-    default: || Value::None,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "healing.enabled",
     kind: Kind::Flag,
     catalog: true,
     file: false,
-    default: || Value::Flag(true),
+    default: |_| Value::Flag(true),
   },
   // Bytes per second each catalog's replication may fetch; 0 for no limit.
   OptionSpec {
@@ -522,7 +538,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Size,
     catalog: true,
     file: false,
-    default: || Value::Number(0),
+    default: |_| Value::Number(0),
   },
 ];
 

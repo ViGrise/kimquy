@@ -41,7 +41,9 @@ async fn a_reader_gets_a_file_from_an_iroh_blobs_provider() -> TestResult {
   let publisher_folder = tempfile::tempdir()?;
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(
@@ -74,7 +76,7 @@ async fn a_reader_gets_a_file_from_an_iroh_blobs_provider() -> TestResult {
   let reader = Node::start(
     reader_folder.path(),
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\nsources.reader_wait = 0\nsources.reader_min_rate = \"1 TiB\"\n",
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\nsources.reader_wait = 0\nsources.reader_min_rate = \"1 TiB\"\n",
       publisher.network().invite()?
     ))?,
   )

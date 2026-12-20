@@ -30,7 +30,9 @@ async fn a_pinned_catalog_is_kept_as_whole_files() -> TestResult {
   let publisher_folder = tempfile::tempdir()?;
   let publisher = Node::start(
     publisher_folder.path(),
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[storage]\nquota = \"1 GiB\"\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(
@@ -58,7 +60,7 @@ async fn a_pinned_catalog_is_kept_as_whole_files() -> TestResult {
   let invite = publisher.network().invite()?;
   let pinning = |quota: &str| {
     NodeConfig::parse(&format!(
-      "[network]\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"{quota}\"\nstorage.pin = \"full\"\nsearch.index_content = true\n"
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{invite}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"{quota}\"\nstorage.pin = \"full\"\nsearch.index_content = true\n"
     ))
   };
 

@@ -19,7 +19,7 @@ async fn reader(
   options: &str,
 ) -> Result<Node, Box<dyn Error>> {
   let config = format!(
-    "[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{options}",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\nseeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{options}",
     seed.network().invite()?
   );
   let node = Node::start(folder, NodeConfig::parse(&config)?).await?;
@@ -62,7 +62,9 @@ async fn a_reader_shares_what_it_read_until_the_catalog_removes_it() -> TestResu
   let publisher = Node::start(
     folders[0].path(),
     // A publisher is found and read from without giving any quota.
-    NodeConfig::parse("[network]\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n")?,
+    NodeConfig::parse(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\ndht_per_range = 20\n",
+    )?,
   )
   .await?;
   let catalog = publisher.publisher().create_catalog(

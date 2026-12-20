@@ -102,20 +102,29 @@ impl NetConfig {
         "serve.peer_requests needs serve.ban_time: a peer over it is banned for that long".into(),
       ));
     }
-    self.seed_records()?;
+    self.seeds()?;
     self.relay_urls().map(|_| ())
   }
 
-  /// The verified address records of the seeds.
-  pub fn seed_records(&self) -> Result<Vec<crate::dht::AddressRecord>, NetError> {
+  /// The seeds, read and verified.
+  pub fn seeds(&self) -> Result<Vec<crate::bootstrap::Seed>, NetError> {
     self
       .seeds
       .iter()
       .map(|seed| {
-        crate::bootstrap::parse_invite(seed)
+        crate::bootstrap::parse_seed(seed)
           .map_err(|e| NetError::Config(format!("network.seeds: {e}")))
       })
       .collect()
+  }
+
+  /// The verified address records of the seeds, with the invites that seed
+  /// names list. A relay-only node looks up no name: a DNS query for a seed
+  /// name tells whoever watches its network that it runs Kimquy.
+  pub async fn seed_records(&self) -> Result<Vec<crate::dht::AddressRecord>, NetError> {
+    let seeds = self.seeds()?;
+    let lookup = self.address == AddressMode::Public;
+    Ok(crate::bootstrap::resolve_seeds(&seeds, lookup).await)
   }
 
   fn relay_urls(&self) -> Result<Vec<RelayUrl>, NetError> {

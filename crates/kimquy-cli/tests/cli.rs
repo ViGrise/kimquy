@@ -162,7 +162,10 @@ fn pinning_a_followed_catalog_sets_its_option() -> TestResult {
 fn following_a_catalog_adds_it_with_its_quota() -> TestResult {
   let home = tempfile::tempdir()?;
   let config = home.path().join("kimquy.toml");
-  fs::write(&config, "[network]\naddress = \"public\"\n")?;
+  fs::write(
+    &config,
+    "[network]\npublic_network = false\naddress = \"public\"\n",
+  )?;
   let catalog = "33".repeat(32);
   let follow = |quota: Option<&str>| {
     let mut args = vec!["catalog", "follow", catalog.as_str()];
@@ -182,7 +185,8 @@ fn following_a_catalog_adds_it_with_its_quota() -> TestResult {
     "{scoped}"
   );
   assert!(
-    fs::read_to_string(&config)?.starts_with("[network]\naddress = \"public\"\n"),
+    fs::read_to_string(&config)?
+      .starts_with("[network]\npublic_network = false\naddress = \"public\"\n"),
     "the rest of the file stays as it was"
   );
   // Following twice, or without a quota outside a terminal, is refused.
@@ -219,7 +223,10 @@ fn config_show_names_the_scope_of_each_value() -> TestResult {
   )?)?;
   assert!(scoped.contains("storage.quota = 0  (catalog)"), "{scoped}");
 
-  fs::write(&config, "[network]\naddress = \"relay-only\"\n")?;
+  fs::write(
+    &config,
+    "[network]\npublic_network = false\naddress = \"relay-only\"\n",
+  )?;
   let refused = kimquy(home.path(), &config, &["config", "show"])?;
   assert!(!refused.status.success());
   assert!(String::from_utf8_lossy(&refused.stderr).contains("network.relays"));
@@ -277,7 +284,7 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
   let config = home.path().join("kimquy.toml");
   fs::write(
     &config,
-    "[network]\nbind = \"127.0.0.1:0\"\n\n[search]\nindex_content = true\n",
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[search]\nindex_content = true\n",
   )?;
   let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
     .arg("--store")
@@ -377,7 +384,10 @@ fn a_node_told_to_terminate_stops_in_order() -> TestResult {
   let home = tempfile::tempdir()?;
   let store = home.path().join("store");
   let config = home.path().join("kimquy.toml");
-  fs::write(&config, "[network]\nbind = \"127.0.0.1:0\"\n")?;
+  fs::write(
+    &config,
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n",
+  )?;
   let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
     .arg("--store")
     .arg(&store)

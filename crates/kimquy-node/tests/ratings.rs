@@ -31,7 +31,7 @@ async fn the_word_of_a_trusted_node_counts_for_a_holder_that_passes_here_too() -
     tempfile::tempdir()?,
     tempfile::tempdir()?,
   );
-  let bare = "[network]\nbind = \"127.0.0.1:0\"\n";
+  let bare = "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n";
 
   // The library has audited the holder for ten days.
   let holder = Node::start(holder_store.path(), NodeConfig::parse(bare)?).await?;

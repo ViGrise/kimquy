@@ -25,6 +25,7 @@ kimquy-erasure.workspace = true
 kimquy-store.workspace = true
 kimquy-search.workspace = true
 kimquy-wire.workspace = true
+kimquy-net = { workspace = true, features = ["relay"] }
 clap.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }
 
