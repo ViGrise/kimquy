@@ -48,8 +48,19 @@ impl NodeConfig {
     for edit in edits {
       apply(&mut document, edit)?;
     }
-    let text = document.to_string();
-    let config = Self::parse(&text)?;
+    Self::replace(path, &document.to_string())
+  }
+
+  /// The text of the configuration file at `path`; empty when there is none.
+  pub fn text(path: &Path) -> Result<String, NodeError> {
+    read(path)
+  }
+
+  /// Replaces the file at `path` with `text` when the node would accept it,
+  /// and returns the configuration it holds then. The file changes whole or
+  /// not at all.
+  pub fn replace(path: &Path, text: &str) -> Result<Self, NodeError> {
+    let config = Self::parse(text)?;
     if let Some(folder) = path.parent() {
       fs::create_dir_all(folder)?;
     }
@@ -288,6 +299,25 @@ mod tests {
     let unknown = ConfigEdit::Set(None, "serve.speed".into(), Value::Number(1));
     assert!(NodeConfig::edit(&path, &[unknown]).is_err());
     assert_eq!(fs::read_to_string(&path)?, before);
+    Ok(())
+  }
+
+  #[test]
+  fn a_file_the_node_would_refuse_is_not_written() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("kimquy.toml");
+    let first = "# kept\n[storage]\nquota = \"1 GiB\"\n";
+    NodeConfig::replace(&path, first)?;
+    for refused in [
+      "[storage\nquota = 1",
+      "[network]\npublic_network = false\naddress = \"relay-only\"\n",
+    ] {
+      assert!(
+        NodeConfig::replace(&path, refused).is_err(),
+        "accepted {refused}"
+      );
+      assert_eq!(fs::read_to_string(&path)?, first);
+    }
     Ok(())
   }
 }

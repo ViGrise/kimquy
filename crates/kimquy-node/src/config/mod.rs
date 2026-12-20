@@ -21,12 +21,14 @@ use toml::{Table, Value as Toml};
 use crate::NodeError;
 use crate::folder::{PublishFolder, read_folders};
 
+mod about;
 mod edit;
 mod options;
 mod parse;
 #[cfg(test)]
 mod tests;
 
+pub use about::{OptionInfo, option_info};
 pub use edit::ConfigEdit;
 pub use options::{OPTIONS, OptionSpec};
 pub use parse::parse_size;
@@ -210,6 +212,11 @@ impl NodeConfig {
       Some(value) => Ok((value.clone(), Origin::Global)),
       None => Ok(((spec.default)(self), Origin::Default)),
     }
+  }
+
+  /// The value `name` takes when no table of this file sets it.
+  pub fn default_of(&self, name: &str) -> Option<Value> {
+    spec(name).map(|spec| (spec.default)(self))
   }
 
   fn number(&self, name: &str, scope: Scope) -> Result<u64, NodeError> {

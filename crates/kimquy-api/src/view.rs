@@ -3,7 +3,7 @@
 use kimquy_catalog::CatalogKind;
 use kimquy_node::{
   CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names, Need, Origin, Overview,
-  StoredFile, Value,
+  StoredFile, Value, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -148,21 +148,35 @@ pub(crate) fn hit(hit: &Hit) -> Json {
   }
 }
 
-pub(crate) fn option(name: &str, value: &Value, origin: Origin) -> Json {
-  let value = match value {
+fn value(value: &Value) -> Json {
+  match value {
     Value::Text(text) => json!(text),
     Value::List(items) => json!(items),
     Value::Number(number) => json!(number),
     Value::Flag(on) => json!(on),
     Value::None => Json::Null,
-  };
+  }
+}
+
+/// An option with its value, where the value comes from, and what the
+/// interface needs to edit it: its kind, choices, description and default.
+pub(crate) fn option(name: &str, current: &Value, origin: Origin, default: Option<&Value>) -> Json {
+  let info = option_info(name);
   let origin = match origin {
     Origin::Default => "default",
     Origin::Global => "node",
     Origin::Catalog => "catalog",
     Origin::File => "file",
   };
-  json!({ "name": name, "value": value, "origin": origin })
+  json!({
+    "name": name,
+    "value": value(current),
+    "origin": origin,
+    "kind": info.as_ref().map(|i| i.kind),
+    "choices": info.as_ref().map_or(&[][..], |i| i.choices),
+    "about": info.as_ref().and_then(|i| i.about),
+    "default": default.map_or(Json::Null, value),
+  })
 }
 
 pub(crate) fn folder(report: &FolderReport) -> Json {

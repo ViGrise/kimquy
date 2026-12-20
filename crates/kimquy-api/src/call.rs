@@ -43,6 +43,18 @@ pub enum Call {
     /// For this catalog; for the whole node when left out.
     catalog: Option<String>,
   },
+  /// The text of the configuration file.
+  ConfigText,
+  /// Whether the node would accept `text` as its configuration file.
+  CheckConfig {
+    /// The whole file.
+    text: String,
+  },
+  /// Replaces the configuration file with `text`, when the node accepts it.
+  WriteConfig {
+    /// The whole file.
+    text: String,
+  },
   /// Changes options; `null` goes back to the default.
   SetOptions {
     /// For this catalog; for the whole node when left out.
