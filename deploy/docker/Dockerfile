@@ -31,6 +31,8 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --package kimquy-cli --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# The node reads the option descriptions from the example configuration.
+COPY config config
 RUN cargo build --release --locked -p kimquy-cli \
   && cp target/release/kimquy /app/kimquy-release
 
@@ -51,6 +53,8 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --locked --package kimquy-cli --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+# The node reads the option descriptions from the example configuration.
+COPY config config
 RUN cargo build --release --locked -p kimquy-cli \
   && cp target/release/kimquy /app/kimquy-release
 
