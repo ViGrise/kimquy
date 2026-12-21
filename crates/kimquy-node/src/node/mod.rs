@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::collections::HashMap;
 use std::sync::{Mutex, RwLock};
 
-use kimquy_bittorrent::{BitTorrentClient, BitTorrentSource};
+use kimquy_bittorrent::BitTorrentClient;
 use kimquy_catalog::CatalogId;
 use kimquy_erasure::{LayoutId, LayoutRecord};
 use kimquy_net::bootstrap::{load_peers, save_peers};
@@ -18,7 +18,6 @@ use kimquy_net::dht::NodeId;
 use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_sources::{HttpSource, IrohBlobsSource, PluginSource, Source};
 use kimquy_store::Store;
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
@@ -33,6 +32,7 @@ mod read;
 mod reads;
 mod replicate;
 mod seed;
+mod sources;
 mod status;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
@@ -44,6 +44,7 @@ pub(crate) use reads::claims;
 pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
 
+use crate::config::IpDataFiles;
 use crate::control::ControlServer;
 use crate::folder::FolderWatch;
 use crate::locate::{IpData, Location};
@@ -58,8 +59,6 @@ const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
 /// State folder of the pluggable transport program.
 const TRANSPORT_FOLDER: &str = "transport";
-/// Pieces the BitTorrent source downloads, until their range is read.
-const BITTORRENT_FOLDER: &str = "bittorrent";
 /// How long a starting node waits for its home relay.
 const RELAY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a stopping node waits for reads of its mounts.
@@ -122,13 +121,16 @@ pub struct Node {
   config: RwLock<Arc<NodeConfig>>,
   /// Wakes the upkeep loop for a round before the next tick.
   changed: Arc<Notify>,
+  /// Tells the program that runs the node that a command asked for a
+  /// restart.
+  pub(crate) restart: Arc<Notify>,
   /// The watch on the publish folders while the node runs.
   watch: Mutex<Option<FolderWatch>>,
   network: Network,
   catalogs: Catalogs,
   store: Arc<Store>,
   /// What the node shares of the files it read.
-  reads: Option<reads::SharedReads>,
+  reads: reads::SharedReads,
   /// What happened since the node started.
   activity: overview::ActivityLog,
   publisher: Publisher,
@@ -147,10 +149,9 @@ pub struct Node {
   layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
   /// When each catalog's holders were last audited.
   audited: Mutex<HashMap<CatalogId, u64>>,
-  /// External sources, used when holders cannot rebuild a group.
-  sources: Vec<Arc<dyn Source>>,
-  /// The BitTorrent client, which reads `btih` sources and seeds.
-  bittorrent: Arc<BitTorrentClient>,
+  /// External sources, used when holders cannot rebuild a group, with the
+  /// BitTorrent client. Replaced whole by [`Node::reload`].
+  sources: RwLock<Arc<sources::Sources>>,
   /// Torrents of files the node holds shards of, fetched from their swarms.
   torrents: seed::SwarmTorrents,
   /// The pluggable transport relay connections go through, while it runs.
@@ -158,8 +159,9 @@ pub struct Node {
   /// What keeps a relay-only node without a transport from connecting to
   /// relays its operator did not name.
   relay_proxy: Option<ConnectProxy>,
-  /// Country and network data for IP addresses.
-  ip_data: IpData,
+  /// Country and network data for IP addresses, with the files it came
+  /// from.
+  ip_data: RwLock<Arc<(IpDataFiles, IpData)>>,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
   /// When each catalog the node publishes was last checked for alerts.
@@ -217,7 +219,7 @@ impl Node {
     let standing = Arc::new(Mutex::new(ratings::load_standing(folder)));
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
-        .with_reads(reads.as_ref().map(|reads| Arc::clone(reads.store())))
+        .with_reads(Some(Arc::clone(reads.store())))
         .with_blocklist(Arc::clone(&blocklist))
         .with_standing(Arc::clone(&standing))
         .with_ratings(Arc::clone(&shared_ratings)),
@@ -243,10 +245,12 @@ impl Node {
       catalogs.clone(),
       Arc::clone(&blocklist),
     );
-    let bittorrent = Arc::new(BitTorrentClient::new(
-      config.bittorrent(&folder.join(BITTORRENT_FOLDER))?,
-      tokio::runtime::Handle::current(),
-    ));
+    let sources = sources::Sources::start(
+      folder,
+      sources::SourceOptions::of(&config, folder)?,
+      &network,
+    )
+    .await?;
     Ok(Self {
       folders: PublishFolders::new(
         config.folders().to_vec(),
@@ -261,10 +265,9 @@ impl Node {
       trusted: ratings::TrustedRatings::load(folder, &config.trusted_nodes()?),
       layouts: Mutex::new(HashMap::new()),
       audited: Mutex::new(HashMap::new()),
-      sources: start_sources(folder, &config, &network, &bittorrent).await?,
-      bittorrent,
+      sources: RwLock::new(Arc::new(sources)),
       torrents: seed::SwarmTorrents::new(folder),
-      ip_data: config.ip_data()?,
+      ip_data: RwLock::new(Arc::new((config.ip_data_files()?, config.ip_data()?))),
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),
       source_pace: Mutex::new(HashMap::new()),
@@ -278,6 +281,7 @@ impl Node {
       indexed: Mutex::new(HashMap::new()),
       config: RwLock::new(Arc::new(config)),
       changed: Arc::new(Notify::new()),
+      restart: Arc::new(Notify::new()),
       watch: Mutex::new(None),
       network,
       catalogs,
@@ -334,15 +338,61 @@ impl Node {
     Arc::clone(&self.config.read().unwrap_or_else(|p| p.into_inner()))
   }
 
+  /// Notified when a command asks for a restart. The program that runs
+  /// the node waits on it beside its own reasons to stop, then starts the
+  /// node again.
+  pub fn restart_requests(&self) -> Arc<Notify> {
+    Arc::clone(&self.restart)
+  }
+
+  /// The external sources and the BitTorrent client the node runs with.
+  fn sources(&self) -> Arc<sources::Sources> {
+    Arc::clone(&self.sources.read().unwrap_or_else(|p| p.into_inner()))
+  }
+
+  /// The BitTorrent client, which reads `btih` sources and seeds.
+  fn bittorrent(&self) -> Arc<BitTorrentClient> {
+    Arc::clone(&self.sources().bittorrent)
+  }
+
+  /// Country and network data for IP addresses.
+  fn ip_data(&self) -> Arc<(IpDataFiles, IpData)> {
+    Arc::clone(&self.ip_data.read().unwrap_or_else(|p| p.into_inner()))
+  }
+
   /// Runs with `config` from now on and has an upkeep round run soon.
   /// Options in [`Applies::Live`](crate::Applies::Live), subscriptions,
-  /// the blocklist and the publish folders take effect at once. Returns
-  /// the options in [`Applies::Restart`](crate::Applies::Restart) that
-  /// changed: they keep the value the node started with until it restarts.
-  pub fn reload(&self, config: NodeConfig) -> Result<Vec<String>, NodeError> {
+  /// the blocklist and the publish folders take effect at once: sources
+  /// and the BitTorrent client restart when their options change, and new
+  /// seeds are joined. Returns the options in
+  /// [`Applies::Restart`](crate::Applies::Restart) that changed: they keep
+  /// the value the node started with until it restarts. A configuration
+  /// the node cannot run with changes nothing.
+  pub async fn reload(&self, config: NodeConfig) -> Result<Vec<String>, NodeError> {
     let current = self.config();
     let config = current.carry_pdf_reader(config);
     let restart = current.restart_changes(&config)?;
+    let serve = config.net_config([0; 32])?.serve;
+    let shared_limit = config.shared_reads()?;
+    let trusted = config.trusted_nodes()?;
+    let ip_files = config.ip_data_files()?;
+    let ip_data = if ip_files != self.ip_data().0 {
+      Some(config.ip_data()?)
+    } else {
+      None
+    };
+    let source_options = sources::SourceOptions::of(&config, &self.folder)?;
+    let sources = if source_options != self.sources().options {
+      Some(sources::Sources::start(&self.folder, source_options, &self.network).await?)
+    } else {
+      None
+    };
+    let seeds = if config.seed_invites()? != current.seed_invites()? {
+      config.net_config([0; 32])?.seed_records().await?
+    } else {
+      Vec::new()
+    };
+
     self.blocklist.refresh(&config, &self.catalogs)?;
     if config.folders() != current.folders() {
       self.folders.replace(config.folders().to_vec());
@@ -351,7 +401,26 @@ impl Node {
         *watch = FolderWatch::start(config.folders(), &self.folder, Arc::clone(&self.changed));
       }
     }
+    self.network.set_serve(serve);
+    self.reads.set_limit(shared_limit)?;
+    self.trusted.trust(&trusted);
+    if let Some(ip_data) = ip_data {
+      *self.ip_data.write().unwrap_or_else(|p| p.into_inner()) = Arc::new((ip_files, ip_data));
+    }
+    if let Some(sources) = sources {
+      let old = std::mem::replace(
+        &mut *self.sources.write().unwrap_or_else(|p| p.into_inner()),
+        Arc::new(sources),
+      );
+      // Its session holds the address peers reach the client on, which the
+      // new client may bind again.
+      old.bittorrent.stop().await;
+    }
     *self.config.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(config);
+    if !seeds.is_empty() {
+      let cached = load_peers(&self.folder.join(PEERS_FILE))?;
+      self.network.join(&cached, &seeds).await;
+    }
     self.changed.notify_one();
     Ok(restart)
   }
@@ -555,48 +624,10 @@ impl Node {
       &self.folder.join(PEERS_FILE),
       &self.network.dht().snapshot(),
     )?;
+    self.bittorrent().stop().await;
     self.network.shutdown().await?;
     Ok(())
   }
-}
-
-/// The built-in sources, then the source plugins the configuration names,
-/// each started and asked for its schemes. Plugins write ranges to `tmp`.
-async fn start_sources(
-  folder: &Path,
-  config: &NodeConfig,
-  network: &Network,
-  bittorrent: &Arc<BitTorrentClient>,
-) -> Result<Vec<Arc<dyn Source>>, NodeError> {
-  let http = match config.http_proxy()? {
-    Some(proxy) => HttpSource::through(&proxy)
-      .map_err(|e| NodeError::Config(format!("sources.http.proxy: {e}")))?,
-    None => HttpSource::new(),
-  };
-  let mut sources: Vec<Arc<dyn Source>> = vec![
-    Arc::new(http),
-    Arc::new(IrohBlobsSource::new(
-      network.endpoint().clone(),
-      tokio::runtime::Handle::current(),
-    )),
-    Arc::new(BitTorrentSource::new(Arc::clone(bittorrent))),
-  ];
-  for plugin in config.plugins()? {
-    let scratch = folder.join("tmp");
-    let started = tokio::task::spawn_blocking(move || {
-      PluginSource::start(
-        &plugin.name,
-        &plugin.command,
-        plugin.exposes_address,
-        &scratch,
-      )
-      .map_err(|e| NodeError::Config(format!("sources.{}.command: {e}", plugin.name)))
-    })
-    .await
-    .map_err(|e| NodeError::Unavailable(e.to_string()))??;
-    sources.push(Arc::new(started));
-  }
-  Ok(sources)
 }
 
 fn now() -> u64 {

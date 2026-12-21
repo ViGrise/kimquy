@@ -97,6 +97,10 @@ pub enum SourcePurpose {
   Healing,
 }
 
+/// The country file and the network file of the IP data, either of which
+/// may be absent.
+pub(crate) type IpDataFiles = (Option<std::path::PathBuf>, Option<std::path::PathBuf>);
+
 /// A source plugin from `sources.<plugin>.command`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
@@ -360,16 +364,19 @@ impl NodeConfig {
 
   /// The IP data files from `ip_data.country_file` and `ip_data.network_file`, opened.
   pub fn ip_data(&self) -> Result<crate::locate::IpData, NodeError> {
+    let (country, network) = self.ip_data_files()?;
+    crate::locate::IpData::open(country.as_deref(), network.as_deref())
+  }
+
+  /// `ip_data.country_file` and `ip_data.network_file`.
+  pub(crate) fn ip_data_files(&self) -> Result<IpDataFiles, NodeError> {
     let path = |name: &str| -> Result<Option<std::path::PathBuf>, NodeError> {
       Ok(match self.get(name, Scope::Global)?.0 {
         Value::Text(path) => Some(path.into()),
         _ => None,
       })
     };
-    crate::locate::IpData::open(
-      path("ip_data.country_file")?.as_deref(),
-      path("ip_data.network_file")?.as_deref(),
-    )
+    Ok((path("ip_data.country_file")?, path("ip_data.network_file")?))
   }
 
   /// Whether the node seeds the torrents of whole files in `scope`.
@@ -441,7 +448,7 @@ impl NodeConfig {
 
   /// The seeds the node joins through: `network.seeds`, and the seeds of the
   /// public network while `network.public_network` is on.
-  fn seed_invites(&self) -> Result<Vec<String>, NodeError> {
+  pub(crate) fn seed_invites(&self) -> Result<Vec<String>, NodeError> {
     let mut seeds = self.list("network.seeds")?;
     if self.public_network()? {
       seeds.extend(

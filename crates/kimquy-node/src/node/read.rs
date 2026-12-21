@@ -391,12 +391,13 @@ impl Node {
     purpose: SourcePurpose,
   ) -> Result<FromSource, NodeError> {
     let order = self.config().source_order(catalog)?;
+    let sources = self.sources();
     let mut candidates: Vec<_> = record
       .sources
       .iter()
       .filter_map(|reference| {
-        self
-          .sources
+        sources
+          .list
           .iter()
           .find(|s| s.schemes().contains(&reference.scheme.as_str()))
           .map(|source| (source, reference))

@@ -45,18 +45,30 @@ pub(super) struct TrustedRatings {
 impl TrustedRatings {
   /// The ratings of `trusted` kept in the store folder.
   pub(super) fn load(store_folder: &Path, trusted: &[[u8; 32]]) -> Self {
-    let folder = store_folder.join(RATINGS_FOLDER);
-    let kept = trusted
-      .iter()
-      .filter_map(|signer| {
-        let bytes = fs::read(folder.join(name(signer))).ok()?;
-        let ratings = Ratings::decode(&bytes).ok()?;
-        (ratings.signer == *signer).then_some((*signer, ratings))
-      })
-      .collect();
-    Self {
-      folder,
-      kept: Mutex::new(kept),
+    let ratings = Self {
+      folder: store_folder.join(RATINGS_FOLDER),
+      kept: Mutex::default(),
+    };
+    ratings.trust(trusted);
+    ratings
+  }
+
+  /// Counts the ratings of `trusted` alone from now on: those kept in the
+  /// store folder at once, the others once they are fetched.
+  pub(super) fn trust(&self, trusted: &[[u8; 32]]) {
+    let mut kept = lock(&self.kept);
+    kept.retain(|signer, _| trusted.contains(signer));
+    for signer in trusted {
+      if kept.contains_key(signer) {
+        continue;
+      }
+      let read = fs::read(self.folder.join(name(signer)))
+        .ok()
+        .and_then(|bytes| Ratings::decode(&bytes).ok())
+        .filter(|ratings| ratings.signer == *signer);
+      if let Some(ratings) = read {
+        kept.insert(*signer, ratings);
+      }
     }
   }
 

@@ -98,6 +98,7 @@ pub(super) fn encode_request(
     Request::Mount { folder } => map.text("op", "mount").text("folder", path_text(folder)?),
     Request::Unmount { folder } => map.text("op", "unmount").text("folder", path_text(folder)?),
     Request::Needs => map.text("op", "needs"),
+    Request::Restart => map.text("op", "restart"),
     Request::Overview => map.text("op", "overview"),
     Request::FolderStatus => map.text("op", "folder_status"),
     Request::Reindex => map.text("op", "reindex"),
@@ -201,6 +202,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       config: absolute(fields.text("config").map_err(cbor)?)?,
     },
     "needs" => Request::Needs,
+    "restart" => Request::Restart,
     "overview" => Request::Overview,
     "folder_status" => Request::FolderStatus,
     "reindex" => Request::Reindex,
@@ -233,6 +235,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
     Ok(Reply::Mounted) => MapBuilder::new().bool("mounted", true),
+    Ok(Reply::Restarting) => MapBuilder::new().bool("restarting", true),
     Ok(Reply::Reloaded(restart)) => MapBuilder::new().value(
       "reloaded",
       Value::Array(
@@ -403,6 +406,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if fields.bool_opt("mounted").map_err(cbor)? == Some(true) {
     return Ok(Reply::Mounted);
+  }
+  if fields.bool_opt("restarting").map_err(cbor)? == Some(true) {
+    return Ok(Reply::Restarting);
   }
   if let Some(restart) = fields.array_opt("reloaded").map_err(cbor)? {
     let names = restart

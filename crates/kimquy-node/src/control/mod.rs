@@ -133,12 +133,22 @@ async fn answer(
       .and_then(|unmounted| unmounted.map_err(|e| e.to_string()))
       .map(|()| Reply::Mounted),
     Ok(Request::Reload { config }) => {
-      let node = Arc::clone(&node);
-      tokio::task::spawn_blocking(move || node.reload(NodeConfig::load(&config)?))
+      let loaded = tokio::task::spawn_blocking(move || NodeConfig::load(&config))
         .await
-        .map_err(|e| e.to_string())
-        .and_then(|reloaded| reloaded.map_err(|e| e.to_string()))
-        .map(Reply::Reloaded)
+        .map_err(|e| e.to_string());
+      match loaded {
+        Ok(Ok(config)) => node
+          .reload(config)
+          .await
+          .map(Reply::Reloaded)
+          .map_err(|e| e.to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(e) => Err(e),
+      }
+    }
+    Ok(Request::Restart) => {
+      node.restart.notify_one();
+      Ok(Reply::Restarting)
     }
     Ok(Request::Needs) => node
       .needs()

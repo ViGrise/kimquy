@@ -133,6 +133,7 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
   let base = "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n";
   fs::write(&config, base)?;
   let node = Node::start(folder.path(), NodeConfig::load(&config)?).await?;
+  let restarts = node.restart_requests();
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
   let running = tokio::spawn(node.run_until(
     Duration::from_secs(3600),
@@ -181,14 +182,14 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
   fs::write(
     &config,
     format!(
-      "{base}\n[serve]\nupload_rate = 1000000\n\n[blocklist]\nlocal = [\"{content}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
+      "{base}dht_per_range = 5\n\n[serve]\nupload_rate = 1000000\n\n[sharing]\ncache = \"1 GiB\"\n\n[blocklist]\nlocal = [\"{content}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
     ),
   )?;
   let reloaded = send(&Request::Reload {
     config: config.clone(),
   })?;
   assert!(
-    matches!(&reloaded, Reply::Reloaded(restart) if restart == &["serve.upload_rate"]),
+    matches!(&reloaded, Reply::Reloaded(restart) if restart == &["network.dht_per_range"]),
     "only options read at the start wait for a restart: {reloaded:?}"
   );
   let Reply::Overview(overview) = send(&Request::Overview)? else {
@@ -208,6 +209,11 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
     out: offline.path().join("copy.txt"),
   });
   assert!(read.is_err(), "the blocklist applies at once: {read:?}");
+
+  assert_eq!(send(&Request::Restart)?, Reply::Restarting);
+  tokio::time::timeout(Duration::from_secs(5), restarts.notified())
+    .await
+    .map_err(|_| "the program that runs the node is not told to restart it")?;
 
   let _ = stop.send(());
   running.await??;

@@ -16,7 +16,7 @@ use tokio::sync::OnceCell;
 use crate::seed::Share;
 
 /// How the BitTorrent client reaches peers.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitTorrentOptions {
   /// Where downloaded pieces are kept until their range is read.
   pub folder: PathBuf,
@@ -101,6 +101,14 @@ impl BitTorrentClient {
   /// The session, once it runs.
   pub(crate) fn opened(&self) -> Option<&Arc<Session>> {
     self.session.get()
+  }
+
+  /// Stops the session, if it runs: every torrent, and the address it
+  /// accepts peers on.
+  pub async fn stop(&self) {
+    if let Some(session) = self.session.get() {
+      session.stop().await;
+    }
   }
 
   /// The address the client accepts peers on, once its session runs.

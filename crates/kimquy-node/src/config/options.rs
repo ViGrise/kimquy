@@ -18,7 +18,8 @@ pub(super) enum Kind {
 /// When a changed value takes effect in a running node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applies {
-  /// The node reads the option each time it uses it, so a reload applies it.
+  /// The node reads the option each time it uses it, or restarts the part
+  /// that uses it, so a reload applies it.
   Live,
   /// The node reads the option as it starts, so it applies after a restart.
   Restart,
@@ -75,7 +76,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "network.seeds",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::List,
     catalog: false,
     file: false,
@@ -119,7 +120,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // Lite and IP to ASN Lite, to check where holders are.
   OptionSpec {
     name: "ip_data.country_file",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Path,
     catalog: false,
     file: false,
@@ -127,7 +128,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "ip_data.network_file",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Path,
     catalog: false,
     file: false,
@@ -220,7 +221,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // The proxy the HTTP source reaches servers through, such as Tor's SOCKS port.
   OptionSpec {
     name: "sources.http.proxy",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Proxy,
     catalog: false,
     file: false,
@@ -246,7 +247,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // to every other peer, which a public operator may not want either.
   OptionSpec {
     name: "sources.bittorrent.enabled",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Flag,
     catalog: true,
     file: true,
@@ -365,7 +366,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // states otherwise.
   OptionSpec {
     name: "sources.<plugin>.command",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Path,
     catalog: false,
     file: false,
@@ -373,7 +374,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "sources.<plugin>.exposes_address",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Flag,
     catalog: false,
     file: false,
@@ -381,7 +382,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "sources.<plugin>.enabled",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Flag,
     catalog: true,
     file: true,
@@ -408,7 +409,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // BitTorrent source does.
   OptionSpec {
     name: "bittorrent.seed",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Flag,
     catalog: true,
     file: true,
@@ -435,7 +436,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // The address and port the BitTorrent client accepts peers on; any when unset.
   OptionSpec {
     name: "bittorrent.bind",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::SocketAddr,
     catalog: false,
     file: false,
@@ -453,7 +454,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "reputation.trusted",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::List,
     catalog: false,
     file: false,
@@ -471,7 +472,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "sharing.cache",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -498,7 +499,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // BitTorrent peers asked first for every torrent, as IP addresses with ports.
   OptionSpec {
     name: "bittorrent.peers",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::List,
     catalog: false,
     file: false,
@@ -507,7 +508,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // Bytes per second the BitTorrent client uploads and downloads; 0 for no limit.
   OptionSpec {
     name: "bittorrent.upload_rate",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -515,7 +516,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "bittorrent.download_rate",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -526,7 +527,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // peer; 0 for no limit. Audited holders draw on the total alone.
   OptionSpec {
     name: "serve.upload_rate",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -534,7 +535,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "serve.reader_rate",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -542,7 +543,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   },
   OptionSpec {
     name: "serve.peer_rate",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -552,7 +553,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // queue for `serve.reader_rate`; 0 asks for none.
   OptionSpec {
     name: "serve.work_bits",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -562,7 +563,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // all protocols together, before it is banned; 0 for no limit.
   OptionSpec {
     name: "serve.peer_requests",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Size,
     catalog: false,
     file: false,
@@ -572,7 +573,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   // many requests; 0 bans nobody.
   OptionSpec {
     name: "serve.ban_time",
-    applies: Applies::Restart,
+    applies: Applies::Live,
     kind: Kind::Seconds,
     catalog: false,
     file: false,

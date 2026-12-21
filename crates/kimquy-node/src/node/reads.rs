@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kimquy_bittorrent::PIECE_LEN;
@@ -61,7 +62,8 @@ type Files = HashMap<ContentId, Kept>;
 pub(crate) struct SharedReads {
   store: Arc<Store>,
   folder: PathBuf,
-  limit: u64,
+  /// `sharing.cache`: bytes the shared reads may take; 0 keeps none.
+  limit: AtomicU64,
   files: Mutex<Files>,
 }
 
@@ -79,29 +81,38 @@ fn kept_size(layout: &LayoutRecord) -> u64 {
 }
 
 impl SharedReads {
-  /// Opens what earlier runs kept, within `limit` bytes; `None`, with
-  /// nothing kept, for a limit of 0. Without a readable state file the
-  /// node starts over: the shards are copies of what others hold.
-  pub(crate) fn open(store_folder: &Path, limit: u64) -> Result<Option<Self>, NodeError> {
+  /// Opens what earlier runs kept, within `limit` bytes. Without a
+  /// readable state file the node starts over: the shards are copies of
+  /// what others hold.
+  pub(crate) fn open(store_folder: &Path, limit: u64) -> Result<Self, NodeError> {
     let folder = store_folder.join(FOLDER);
     let state = folder.join(STATE_FILE);
     let files = fs::read(&state).ok().and_then(|bytes| decode(&bytes).ok());
     if (files.is_none() || limit == 0) && folder.exists() {
       fs::remove_dir_all(&folder)?;
     }
-    if limit == 0 {
-      return Ok(None);
-    }
     let shared = Self {
       store: Arc::new(Store::open(&folder).map_err(store_error)?),
       folder,
-      limit,
+      limit: AtomicU64::new(limit),
       files: Mutex::new(files.unwrap_or_default()),
     };
     shared.drop_strays()?;
     shared.make_room(0, None)?;
     shared.save()?;
-    Ok(Some(shared))
+    Ok(shared)
+  }
+
+  fn limit(&self) -> u64 {
+    self.limit.load(Ordering::Relaxed)
+  }
+
+  /// Keeps within `limit` bytes from now on, dropping the files read
+  /// longest ago that no longer fit.
+  pub(super) fn set_limit(&self, limit: u64) -> Result<(), NodeError> {
+    self.limit.store(limit, Ordering::Relaxed);
+    self.make_room(0, None)?;
+    self.save()
   }
 
   fn files(&self) -> MutexGuard<'_, Files> {
@@ -147,7 +158,7 @@ impl SharedReads {
   fn make_room(&self, bytes: u64, except: Option<ContentId>) -> Result<(), NodeError> {
     let mut files = self.files();
     let mut used: u64 = files.values().map(|kept| kept.bytes).sum();
-    while used + bytes > self.limit {
+    while used + bytes > self.limit() {
       let oldest = files
         .iter()
         .filter(|(content, _)| Some(**content) != except)
@@ -175,7 +186,7 @@ impl SharedReads {
   pub(super) fn begin(&self, catalog: CatalogId, layout: &LayoutRecord) -> bool {
     let content = layout.content_id();
     let bytes = kept_size(layout);
-    if bytes > self.limit || self.files().contains_key(&content) {
+    if bytes > self.limit() || self.files().contains_key(&content) {
       return false;
     }
     let kept = Kept {
@@ -259,7 +270,7 @@ impl SharedReads {
     let full_group = (layout.params().data() * PIECE_LEN) as u64;
     let pieces = matches!(layout.codec(), Codec::None) && layout.stored_len() >= full_group;
     let length = layout.original_len();
-    let owes = |kept: &Kept| kept.taken > 0 && kept.bytes + length <= self.limit;
+    let owes = |kept: &Kept| kept.taken > 0 && kept.bytes + length <= self.limit();
     if pieces || !self.files().get(&content).is_some_and(owes) {
       return Ok(());
     }
@@ -391,8 +402,7 @@ fn decode(bytes: &[u8]) -> Result<Files, CborError> {
 impl Node {
   /// Shard `id` from what the node shares of its reads.
   pub(super) fn read_shard(&self, id: ShardId) -> Option<Vec<u8>> {
-    let shared = self.reads.as_ref()?;
-    shared.store.get_shard(id).ok().flatten()
+    self.reads.store.get_shard(id).ok().flatten()
   }
 
   /// Where the node keeps the file of `record` after reading it; `None`
@@ -402,9 +412,7 @@ impl Node {
     catalog: CatalogId,
     record: &Record,
   ) -> Result<Option<&SharedReads>, NodeError> {
-    let Some(shared) = &self.reads else {
-      return Ok(None);
-    };
+    let shared = &self.reads;
     let whole = self
       .store
       .whole_file_path(record.content_id)
@@ -421,9 +429,7 @@ impl Node {
   /// that the options no longer let the node share, and announces the node
   /// for the others where it gives the catalog no space.
   pub(super) async fn share_reads(&self) -> Result<(), NodeError> {
-    let Some(shared) = &self.reads else {
-      return Ok(());
-    };
+    let shared = &self.reads;
     let followed = self.held()?;
     for (catalog, _) in shared.catalogs() {
       let mut listed = BTreeSet::new();

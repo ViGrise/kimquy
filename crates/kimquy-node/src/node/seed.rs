@@ -55,6 +55,7 @@ impl Node {
   /// options. Returns how many torrents the node seeds; a torrent that
   /// fails to start is left for the next round.
   pub(super) async fn seed(&self) -> Result<usize, NodeError> {
+    let bittorrent = self.bittorrent();
     let mut wanted: HashMap<[u8; 20], (Torrent, Kept)> = HashMap::new();
     // Torrents whose pieces the node holds, by infohash, with file lengths.
     let mut pieced: HashMap<String, u64> = HashMap::new();
@@ -80,11 +81,9 @@ impl Node {
         if listed.is_empty() {
           continue;
         }
-        if let Some(reads) = &self.reads {
-          for btih in &listed {
-            if let Some(given) = self.bittorrent.uploaded(btih) {
-              reads.gave(&content, given);
-            }
+        for btih in &listed {
+          if let Some(given) = bittorrent.uploaded(btih) {
+            self.reads.gave(&content, given);
           }
         }
         let scope = Scope::File(Some(catalog), content);
@@ -100,7 +99,7 @@ impl Node {
           .store
           .whole_file_path(content)
           .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-        let original = || self.reads.as_ref().and_then(|r| r.original(&content));
+        let original = || self.reads.original(&content);
         if let Some(path) = path.filter(|_| seeds).or_else(original) {
           let folder = self.folder.clone();
           let file = path.clone();
@@ -131,37 +130,35 @@ impl Node {
         }
       }
     }
-    self.torrents.fetch(&self.bittorrent, pieced);
-    for (infohash, share) in self.bittorrent.seeding() {
+    self.torrents.fetch(&bittorrent, pieced);
+    for (infohash, share) in bittorrent.seeding() {
       let same = wanted
         .get(&infohash)
         .is_some_and(|(_, kept)| kept.share() == share);
       if !same {
-        let _ = self.bittorrent.stop_seeding(infohash).await;
+        let _ = bittorrent.stop_seeding(infohash).await;
       }
     }
-    let seeding = self.bittorrent.seeding();
+    let seeding = bittorrent.seeding();
     for (infohash, (torrent, kept)) in wanted {
       if seeding.contains_key(&infohash) {
         continue;
       }
       let _ = match kept {
-        Kept::Whole(path) => self.bittorrent.seed(&torrent, &path).await,
+        Kept::Whole(path) => bittorrent.seed(&torrent, &path).await,
         Kept::Pieces(held, content, data) => {
           let read = self.piece_reader(content, data);
-          self.bittorrent.seed_pieces(&torrent, held, read).await
+          bittorrent.seed_pieces(&torrent, held, read).await
         }
       };
     }
-    Ok(self.bittorrent.seeding().len())
+    Ok(bittorrent.seeding().len())
   }
 
   /// Whether the node read `content` from a swarm, as it still may, and has
   /// not given back enough.
   fn owes_swarm(&self, catalog: CatalogId, content: ContentId) -> Result<bool, NodeError> {
-    let Some(reads) = &self.reads else {
-      return Ok(false);
-    };
+    let reads = &self.reads;
     let (percent, seconds) = self.config().gives_back(catalog)?;
     let scope = Scope::File(Some(catalog), content);
     Ok(
@@ -179,7 +176,7 @@ impl Node {
   /// groups.
   fn held_pieces(&self, content: ContentId, stored: bool) -> Result<Option<DataShards>, NodeError> {
     let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
-    let reads = self.reads.as_ref().map(|reads| &**reads.store());
+    let reads = Some(&**self.reads.store());
     let stores: Vec<&Store> = stored
       .then_some(&*self.store)
       .into_iter()
@@ -210,7 +207,7 @@ impl Node {
   }
 
   fn piece_reader(&self, content: ContentId, data: usize) -> PieceReader {
-    let reads = self.reads.as_ref().map(|reads| Arc::clone(reads.store()));
+    let reads = Some(Arc::clone(self.reads.store()));
     let stores: Vec<Arc<Store>> = std::iter::once(Arc::clone(&self.store))
       .chain(reads)
       .collect();
@@ -233,7 +230,7 @@ impl Node {
   /// The address the node's BitTorrent client accepts peers on, once it
   /// seeds.
   pub fn bittorrent_addr(&self) -> Option<std::net::SocketAddr> {
-    self.bittorrent.listen_addr()
+    self.bittorrent().listen_addr()
   }
 }
 

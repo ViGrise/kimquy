@@ -14,14 +14,17 @@ impl Node {
   /// first direct address the IP data knows, or for a node without direct
   /// addresses, that of its home relay, which is where peers see it.
   pub(super) async fn own_location(&self) -> Location {
-    if !self.ip_data.is_some() {
+    if !self.ip_data().1.is_some() {
       return Location::default();
     }
     let Some(record) = self.network.dht().own_record() else {
       return Location::default();
     };
     if !record.addrs.is_empty() {
-      return self.ip_data.locate_any(record.addrs.iter().map(|a| a.ip()));
+      return self
+        .ip_data()
+        .1
+        .locate_any(record.addrs.iter().map(|a| a.ip()));
     }
     match &record.relay {
       Some(relay) => self.relay_location(relay).await,
@@ -49,11 +52,11 @@ impl Node {
   /// direct address, because a holder with one may be reached through its
   /// relay before a direct path opens.
   pub(super) async fn observe(&self, key: [u8; 32], peer: &Peer) {
-    if !self.ip_data.is_some() {
+    if !self.ip_data().1.is_some() {
       return;
     }
     let location = match peer.route() {
-      Some(Route::Direct(ip)) => self.ip_data.locate(ip),
+      Some(Route::Direct(ip)) => self.ip_data().1.locate(ip),
       Some(Route::Relay(url)) => {
         let relay_fronted = self
           .network
@@ -90,7 +93,7 @@ impl Node {
     {
       return location.clone();
     }
-    let location = self.ip_data.locate_any(relay_ips(url).await);
+    let location = self.ip_data().1.locate_any(relay_ips(url).await);
     lock(&self.relays).insert(url.to_string(), (location.clone(), now()));
     location
   }

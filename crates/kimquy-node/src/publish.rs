@@ -141,6 +141,10 @@ pub enum Request {
     /// The configuration file.
     config: PathBuf,
   },
+  /// Has the program that runs the node stop and start it again, with the
+  /// configuration file as it is then; see [`crate::Node::restart_requests`].
+  /// Only a running node answers it.
+  Restart,
 }
 
 /// What a [`Request`] made.
@@ -172,6 +176,8 @@ pub enum Reply {
   Reindexed(kimquy_store::ReindexReport),
   /// The changed options that take effect after a restart.
   Reloaded(Vec<String>),
+  /// The node is asked to restart.
+  Restarting,
 }
 
 /// Applies changes to the catalogs published from one store folder, one at
