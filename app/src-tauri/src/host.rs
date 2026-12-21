@@ -37,12 +37,14 @@ struct Running {
   thread: JoinHandle<()>,
 }
 
-/// Runs the app's node, or finds the one that runs already.
+/// Runs the app's node, or finds the one that runs already. Clones share
+/// one node.
+#[derive(Clone)]
 pub struct NodeHost {
   places: Places,
   app: AppHandle,
   state: Arc<Mutex<NodeState>>,
-  running: Mutex<Option<Running>>,
+  running: Arc<Mutex<Option<Running>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -58,7 +60,7 @@ impl NodeHost {
       places,
       app,
       state: Arc::new(Mutex::new(NodeState::Starting)),
-      running: Mutex::default(),
+      running: Arc::default(),
     }
   }
 
@@ -123,8 +125,14 @@ impl Host for NodeHost {
     if self.state() == (NodeState::Running { external: true }) {
       return Restart::Needed;
     }
-    self.stop();
-    self.start();
+    // Stopping waits for the node to close its store, so the caller and the
+    // window go on meanwhile and see the node start through `CHANGED`.
+    set(&self.state, &self.app, NodeState::Starting);
+    let host = self.clone();
+    std::thread::spawn(move || {
+      host.stop();
+      host.start();
+    });
     Restart::Done
   }
 }

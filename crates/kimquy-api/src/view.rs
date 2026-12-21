@@ -2,8 +2,8 @@
 
 use kimquy_catalog::CatalogKind;
 use kimquy_node::{
-  CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names, Need, Origin, Overview,
-  StoredFile, Value, option_info,
+  Applies, CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names, Need, Origin,
+  Overview, StoredFile, Value, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -175,6 +175,7 @@ pub(crate) fn option(name: &str, current: &Value, origin: Origin, default: Optio
     "kind": info.as_ref().map(|i| i.kind),
     "choices": info.as_ref().map_or(&[][..], |i| i.choices),
     "about": info.as_ref().and_then(|i| i.about),
+    "live": info.as_ref().is_none_or(|i| i.applies == Applies::Live),
     "default": default.map_or(Json::Null, value),
   })
 }

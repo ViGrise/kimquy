@@ -191,8 +191,7 @@ impl Api {
       }),
       Call::WriteConfig { text } => {
         NodeConfig::replace(&self.places.config, &text)?;
-        let needed = self.host.restart() == Restart::Needed;
-        Ok(json!({ "restartNeeded": needed }))
+        self.apply()
       }
       Call::Follow { catalog, space } => {
         self.change(&[ConfigEdit::Follow(catalog_id(&catalog)?, space)])
@@ -268,8 +267,34 @@ impl Api {
 
   fn change(&self, edits: &[ConfigEdit]) -> Result<Json, ApiError> {
     NodeConfig::edit(&self.places.config, edits)?;
-    let needed = self.host.restart() == Restart::Needed;
-    Ok(json!({ "restartNeeded": needed }))
+    self.apply()
+  }
+
+  /// Has the node run with the configuration file as it is now: a running
+  /// node takes it at once, and restarts only for options it reads as it
+  /// starts. Answers how the change took effect: `live`, `restarting`, or
+  /// `restartNeeded` when another program runs the node, with the options
+  /// that wait for a restart.
+  fn apply(&self) -> Result<Json, ApiError> {
+    let reloaded = match ControlClient::connect(&self.places.store)? {
+      Some(node) => match node.send(&Request::Reload {
+        config: self.places.config.clone(),
+      })? {
+        Reply::Reloaded(restart) => Some(restart),
+        _ => return Err(unexpected()),
+      },
+      // A node that starts reads the file as it is now.
+      None => None,
+    };
+    let effect = match &reloaded {
+      Some(restart) if restart.is_empty() => "live",
+      _ => match self.host.restart() {
+        Restart::Needed => "restartNeeded",
+        Restart::Done => "restarting",
+      },
+    };
+    let restart = reloaded.unwrap_or_default();
+    Ok(json!({ "effect": effect, "restart": restart }))
   }
 
   fn set_options(

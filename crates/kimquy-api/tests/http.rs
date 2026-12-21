@@ -124,9 +124,17 @@ fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
       .as_str()
       .is_some_and(|e| e.contains("serve.peer_rate"))
   );
-  assert!(!places.config.exists());
+  let before = fs::read_to_string(&places.config)?;
+  assert!(!before.contains("peer_rate"), "{before}");
+  // The running node takes an option it reads each time at once, and one
+  // it reads as it starts waits for the restart of the program that runs it.
+  let (_, changed) = ask(options(json!({ "audits.enabled": false })))?;
+  assert_eq!(changed, json!({ "effect": "live", "restart": [] }));
   let (_, changed) = ask(options(json!({ "serve.peer_rate": 1000 })))?;
-  assert_eq!(changed["restartNeeded"], true);
+  assert_eq!(
+    changed,
+    json!({ "effect": "restartNeeded", "restart": ["serve.peer_rate"] })
+  );
   let written = fs::read_to_string(&places.config)?;
   assert!(written.contains("peer_rate = 1000"), "{written}");
   Ok(())
@@ -136,11 +144,12 @@ fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
 async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> TestResult {
   let store = tempfile::tempdir()?;
   let work = tempfile::tempdir()?;
-  let node = Node::start(
-    store.path(),
-    NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?,
-  )
-  .await?;
+  let config = work.path().join("kimquy.toml");
+  fs::write(
+    &config,
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n",
+  )?;
+  let node = Node::start(store.path(), NodeConfig::load(&config)?).await?;
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
   let running = tokio::spawn(node.run_until(
     Duration::from_secs(3600),
@@ -151,7 +160,7 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
   ));
   let places = Places {
     store: store.path().to_path_buf(),
-    config: work.path().join("kimquy.toml"),
+    config,
   };
   let interface = tempfile::tempdir()?;
   fs::write(interface.path().join("index.html"), "the interface")?;
