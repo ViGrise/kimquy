@@ -131,7 +131,7 @@ async fn serve_web(
 }
 
 /// Runs the node with the configuration file as it is now, until `until`
-/// completes.
+/// completes or a command asks the node to restart.
 async fn run_node(
   store: &Path,
   config_path: &Path,
@@ -153,6 +153,13 @@ async fn run_node(
       "peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
     ),
   }
+  let restarts = node.restart_requests();
+  let until = async {
+    tokio::select! {
+      () = until => {}
+      () = restarts.notified() => running.set(NodeState::Starting),
+    }
+  };
   let mut troubles = Troubles::default();
   node
     .run_until(Duration::from_secs(interval.max(1)), until, |report| {

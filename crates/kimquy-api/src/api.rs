@@ -72,6 +72,9 @@ pub trait Host: Send + Sync {
   fn state(&self) -> NodeState;
   /// Has the node read its configuration file again.
   fn restart(&self) -> Restart;
+  /// The program that runs the node was asked to restart it, so the node
+  /// is away for a while and comes back.
+  fn restarted_elsewhere(&self) {}
 }
 
 /// Answers the calls of an interface. Calls block, and some ask the network,
@@ -180,6 +183,7 @@ impl Api {
             .collect(),
         )
       }
+      Call::Restart => self.restart(),
       Call::SetOptions { catalog, options } => self.set_options(catalog, &options),
       Call::ConfigText => Ok(json!({
         "path": self.places.config.to_string_lossy(),
@@ -295,6 +299,20 @@ impl Api {
     };
     let restart = reloaded.unwrap_or_default();
     Ok(json!({ "effect": effect, "restart": restart }))
+  }
+
+  /// Stops the node and starts it again: the host restarts a node it runs,
+  /// and the program that runs any other node is asked to.
+  fn restart(&self) -> Result<Json, ApiError> {
+    if self.host.restart() == Restart::Needed {
+      let node = ControlClient::connect(&self.places.store)?
+        .ok_or_else(|| refused("no node runs on this store"))?;
+      match node.send(&Request::Restart)? {
+        Reply::Restarting => self.host.restarted_elsewhere(),
+        _ => return Err(unexpected()),
+      }
+    }
+    Ok(json!({ "effect": "restarting", "restart": [] }))
   }
 
   fn set_options(

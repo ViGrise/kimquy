@@ -126,17 +126,19 @@ fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
   );
   let before = fs::read_to_string(&places.config)?;
   assert!(!before.contains("peer_rate"), "{before}");
-  // The running node takes an option it reads each time at once, and one
-  // it reads as it starts waits for the restart of the program that runs it.
-  let (_, changed) = ask(options(json!({ "audits.enabled": false })))?;
-  assert_eq!(changed, json!({ "effect": "live", "restart": [] }));
+  // The running node takes a live option at once, and one it reads as it
+  // starts waits for the restart of the program that runs it.
   let (_, changed) = ask(options(json!({ "serve.peer_rate": 1000 })))?;
-  assert_eq!(
-    changed,
-    json!({ "effect": "restartNeeded", "restart": ["serve.peer_rate"] })
-  );
+  assert_eq!(changed, json!({ "effect": "live", "restart": [] }));
   let written = fs::read_to_string(&places.config)?;
   assert!(written.contains("peer_rate = 1000"), "{written}");
+  let (_, changed) = ask(options(json!({ "network.dht_per_range": 5 })))?;
+  assert_eq!(
+    changed,
+    json!({ "effect": "restartNeeded", "restart": ["network.dht_per_range"] })
+  );
+  let (status, _) = ask(json!({ "method": "restart" }))?;
+  assert_eq!(status, 200);
   Ok(())
 }
 
@@ -150,6 +152,7 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
     "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n",
   )?;
   let node = Node::start(store.path(), NodeConfig::load(&config)?).await?;
+  let restarts = node.restart_requests();
   let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
   let running = tokio::spawn(node.run_until(
     Duration::from_secs(3600),
@@ -180,8 +183,12 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
     check(&places, &folder, &base, &token).map_err(|e| e.to_string())
   })
   .await?;
+  checked?;
+  tokio::time::timeout(Duration::from_secs(5), restarts.notified())
+    .await
+    .map_err(|_| "the program that runs the node is not asked to restart it")?;
   serving.abort();
   let _ = stop.send(());
   running.await??;
-  checked.map_err(Into::into)
+  Ok(())
 }

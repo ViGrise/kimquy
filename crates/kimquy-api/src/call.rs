@@ -18,6 +18,9 @@ use serde_json::Value;
 pub enum Call {
   /// What the node is doing.
   State,
+  /// Stops the node and starts it again with the configuration file as it
+  /// is then.
+  Restart,
   /// The node's catalogs, space and recent activity.
   Overview,
   /// A catalog's holders and durability. Asks every holder.

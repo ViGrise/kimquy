@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kimquy_api::{Host, NodeState, Places, Restart};
-use kimquy_node::{ControlClient, Node, NodeConfig, NodeError};
+use kimquy_node::{CONTROL_FILE, ControlClient, Node, NodeConfig, NodeError};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
@@ -18,6 +18,10 @@ const CHANGED: &str = "node-changed";
 
 /// Time between two rounds of upkeep. Changes run a round at once.
 const INTERVAL: Duration = Duration::from_secs(600);
+
+/// How long a node that another program runs may be away after it was
+/// asked to restart, before the app runs one of its own.
+const RESTART_WAIT: Duration = Duration::from_secs(60);
 
 /// The places the `kimquy` command uses for the same person.
 pub fn places_of_this_user() -> Result<Places, String> {
@@ -37,6 +41,10 @@ struct Running {
   thread: JoinHandle<()>,
 }
 
+/// When the node another program runs was asked to restart, with its
+/// control file then: the node that comes back writes a new one.
+type RestartAsked = (Instant, Option<Vec<u8>>);
+
 /// Runs the app's node, or finds the one that runs already. Clones share
 /// one node.
 #[derive(Clone)]
@@ -45,6 +53,7 @@ pub struct NodeHost {
   app: AppHandle,
   state: Arc<Mutex<NodeState>>,
   running: Arc<Mutex<Option<Running>>>,
+  restarted_elsewhere: Arc<Mutex<Option<RestartAsked>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -61,6 +70,7 @@ impl NodeHost {
       app,
       state: Arc::new(Mutex::new(NodeState::Starting)),
       running: Arc::default(),
+      restarted_elsewhere: Arc::default(),
     }
   }
 
@@ -99,6 +109,11 @@ impl NodeHost {
     *running = Some(Running { stop, thread });
   }
 
+  /// The control file of the node running on the store folder.
+  fn control_file(&self) -> Option<Vec<u8>> {
+    std::fs::read(self.places.store.join(CONTROL_FILE)).ok()
+  }
+
   /// Stops the node this app runs, and waits until it closed its store.
   pub fn stop(&self) {
     if let Some(Running { stop, thread }) = lock(&self.running).take() {
@@ -111,14 +126,29 @@ impl NodeHost {
 impl Host for NodeHost {
   fn state(&self) -> NodeState {
     let state = lock(&self.state).clone();
-    if state == (NodeState::Running { external: true })
-      && matches!(ControlClient::connect(&self.places.store), Ok(None))
-    {
-      // The program that ran the node ended, so the app runs one.
-      self.start();
-      return lock(&self.state).clone();
+    if state != (NodeState::Running { external: true }) {
+      return state;
     }
-    state
+    let answers = matches!(ControlClient::connect(&self.places.store), Ok(Some(_)));
+    let restarting = lock(&self.restarted_elsewhere).clone();
+    if let Some((asked, before)) = restarting {
+      let back = answers && self.control_file() != before;
+      if !back && asked.elapsed() < RESTART_WAIT {
+        return NodeState::Starting;
+      }
+      *lock(&self.restarted_elsewhere) = None;
+    }
+    if answers {
+      return state;
+    }
+    // The program that ran the node ended, so the app runs one.
+    self.start();
+    lock(&self.state).clone()
+  }
+
+  fn restarted_elsewhere(&self) {
+    *lock(&self.restarted_elsewhere) = Some((Instant::now(), self.control_file()));
+    let _ = self.app.emit(CHANGED, ());
   }
 
   fn restart(&self) -> Restart {
@@ -148,26 +178,39 @@ fn run_node(
   app: &AppHandle,
   mut stopped: oneshot::Receiver<()>,
 ) -> Result<(), NodeError> {
-  let mut config = NodeConfig::load(&places.config)?;
-  if let Ok(program) = std::env::current_exe() {
-    config = config.with_pdf_reader(program, vec![PDF_TEXT.into()]);
-  }
   let runtime = tokio::runtime::Builder::new_multi_thread()
     .enable_all()
     .build()?;
   runtime.block_on(async {
-    let node = tokio::select! {
-      node = Node::start(&places.store, config) => node?,
-      _ = &mut stopped => return Ok(()),
-    };
-    set(state, app, NodeState::Running { external: false });
-    let stop = async {
-      let _ = stopped.await;
-    };
-    node
-      .run_until(INTERVAL, stop, |_| {
-        let _ = app.emit(CHANGED, ());
-      })
-      .await
+    // Each pass runs the node with the configuration file as it is then; a
+    // command that asks for a restart ends a pass.
+    loop {
+      let mut config = NodeConfig::load(&places.config)?;
+      if let Ok(program) = std::env::current_exe() {
+        config = config.with_pdf_reader(program, vec![PDF_TEXT.into()]);
+      }
+      let node = tokio::select! {
+        node = Node::start(&places.store, config) => node?,
+        _ = &mut stopped => return Ok(()),
+      };
+      set(state, app, NodeState::Running { external: false });
+      let restarts = node.restart_requests();
+      let mut restarting = false;
+      let until = async {
+        tokio::select! {
+          _ = &mut stopped => {}
+          () = restarts.notified() => restarting = true,
+        }
+      };
+      node
+        .run_until(INTERVAL, until, |_| {
+          let _ = app.emit(CHANGED, ());
+        })
+        .await?;
+      if !restarting {
+        return Ok(());
+      }
+      set(state, app, NodeState::Starting);
+    }
   })
 }
