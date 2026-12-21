@@ -44,7 +44,7 @@ export function OptionRow({ option }: { option: Option }) {
             {option.name}
           </label>
           {changed && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
-          {!option.live && <Pill tone='quiet'>{t("settings.restartPill")}</Pill>}
+          {!option.live && <Pill tone='neutral'>{t("settings.restartPill")}</Pill>}
         </div>
         {option.about && <p className='mt-0.5 text-sm text-muted'>{option.about}</p>}
         <p className='mt-0.5 text-xs text-muted'>
