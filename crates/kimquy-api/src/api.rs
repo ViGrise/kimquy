@@ -168,17 +168,22 @@ impl Api {
       },
       Call::Search(search) => self.search(search),
       Call::Options { catalog } => {
-        let scope = match catalog {
-          Some(catalog) => Scope::Catalog(catalog_id(&catalog)?),
-          None => Scope::Global,
-        };
+        let catalog = catalog.as_deref().map(catalog_id).transpose()?;
+        let scope = catalog.map_or(Scope::Global, Scope::Catalog);
         let config = self.config()?;
         let shown = config.show(scope)?;
         Ok(
           shown
             .iter()
             .map(|(name, value, origin)| {
-              view::option(name, value, *origin, config.default_of(name).as_ref())
+              let blocked = self.why_not_switched(catalog, name, value);
+              view::option(
+                name,
+                value,
+                *origin,
+                config.default_of(name).as_ref(),
+                blocked.as_deref(),
+              )
             })
             .collect(),
         )
@@ -300,6 +305,24 @@ impl Api {
     };
     let restart = reloaded.unwrap_or_default();
     Ok(json!({ "effect": effect, "restart": restart }))
+  }
+
+  /// Why the node would refuse the on-off option `name` turned the other
+  /// way, so the interface can show the switch as one that cannot move.
+  /// `None` for an option that is not on-off or that may be switched.
+  fn why_not_switched(
+    &self,
+    catalog: Option<CatalogId>,
+    name: &str,
+    value: &Value,
+  ) -> Option<String> {
+    let Value::Flag(on) = value else {
+      return None;
+    };
+    let switched = ConfigEdit::Set(catalog, name.to_string(), Value::Flag(!on));
+    NodeConfig::check_edits(&self.places.config, &[switched])
+      .err()
+      .map(|e| e.to_string())
   }
 
   /// Stops the node and starts it again: the host restarts a node it runs,

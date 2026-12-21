@@ -29,6 +29,17 @@ pub enum ConfigEdit {
   RemoveFolder(PathBuf),
 }
 
+/// The text of the file at `path` with `edits` made.
+fn edited(path: &Path, edits: &[ConfigEdit]) -> Result<String, NodeError> {
+  let mut document: DocumentMut = read(path)?
+    .parse()
+    .map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))?;
+  for edit in edits {
+    apply(&mut document, edit)?;
+  }
+  Ok(document.to_string())
+}
+
 fn refused(message: String) -> NodeError {
   NodeError::Refused(message)
 }
@@ -42,13 +53,13 @@ impl NodeConfig {
   /// Makes `edits` in the file at `path`, all or none, and returns the
   /// configuration it holds then.
   pub fn edit(path: &Path, edits: &[ConfigEdit]) -> Result<Self, NodeError> {
-    let mut document: DocumentMut = read(path)?
-      .parse()
-      .map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))?;
-    for edit in edits {
-      apply(&mut document, edit)?;
-    }
-    Self::replace(path, &document.to_string())
+    Self::replace(path, &edited(path, edits)?)
+  }
+
+  /// Whether the node would accept the file at `path` with `edits` made,
+  /// which leaves the file as it is.
+  pub fn check_edits(path: &Path, edits: &[ConfigEdit]) -> Result<(), NodeError> {
+    Self::parse(&edited(path, edits)?).map(|_| ())
   }
 
   /// The text of the configuration file at `path`; empty when there is none.

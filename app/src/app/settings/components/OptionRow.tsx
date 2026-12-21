@@ -89,18 +89,22 @@ function OptionControl({
 
   if (option.kind === "flag") {
     return (
-      <div className='flex items-center gap-2'>
-        <Switch
-          id={id}
-          labelledBy={`${id}-label`}
-          on={option.value === true}
-          busy={busy}
-          change={change}
-        />
-        <span className='text-sm text-muted'>
-          {option.value ? t("settings.on") : t("settings.off")}
-        </span>
-        {reset}
+      <div className='flex flex-col gap-1'>
+        <div className='flex items-center gap-2'>
+          <Switch
+            id={id}
+            labelledBy={`${id}-label`}
+            on={option.value === true}
+            busy={busy}
+            disabled={option.blocked !== null}
+            change={change}
+          />
+          <span className='text-sm text-muted'>
+            {option.value ? t("settings.on") : t("settings.off")}
+          </span>
+          {reset}
+        </div>
+        {option.blocked && <p className='m-0 text-xs text-muted'>{option.blocked}</p>}
       </div>
     )
   }

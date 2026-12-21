@@ -160,7 +160,13 @@ fn value(value: &Value) -> Json {
 
 /// An option with its value, where the value comes from, and what the
 /// interface needs to edit it: its kind, choices, description and default.
-pub(crate) fn option(name: &str, current: &Value, origin: Origin, default: Option<&Value>) -> Json {
+pub(crate) fn option(
+  name: &str,
+  current: &Value,
+  origin: Origin,
+  default: Option<&Value>,
+  blocked: Option<&str>,
+) -> Json {
   let info = option_info(name);
   let origin = match origin {
     Origin::Default => "default",
@@ -177,6 +183,7 @@ pub(crate) fn option(name: &str, current: &Value, origin: Origin, default: Optio
     "about": info.as_ref().and_then(|i| i.about),
     "live": info.as_ref().is_none_or(|i| i.applies == Applies::Live),
     "default": default.map_or(Json::Null, value),
+    "blocked": blocked,
   })
 }
 

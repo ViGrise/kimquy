@@ -26,7 +26,10 @@ export function Switch({ id, labelledBy, on, change, busy, disabled }: SwitchPro
         aria-busy={busy || undefined}
         disabled={disabled || busy}
         onClick={() => change(!on)}
-        className='grid h-control w-9 shrink-0 place-items-center disabled:opacity-70'
+        className={twMerge(
+          "grid h-control w-9 shrink-0 place-items-center",
+          disabled && "cursor-not-allowed opacity-40",
+        )}
       >
         <span className={twMerge("relative h-[18px] w-8", on ? "bg-forest-500" : "bg-[#93a398]")}>
           <span

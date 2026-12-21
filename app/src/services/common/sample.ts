@@ -69,7 +69,7 @@ const option = (
     origin = "default",
     choices = [],
     fallback = value,
-    live = !/^(network|serve|web|ip_data)\.|^bittorrent\.(seed|bind|peers|upload_rate|download_rate)$|^sources\.bittorrent\.enabled$|^sharing\.cache$/.test(
+    live = !/^network\.(address|public_network|relays|bind|transport|bridges|transport_command|dht_per_range)$|^web\./.test(
       name,
     ),
   }: {
@@ -78,7 +78,7 @@ const option = (
     fallback?: Option["value"]
     live?: boolean
   } = {},
-): Option => ({ name, kind, value, about, origin, choices, default: fallback, live })
+): Option => ({ name, kind, value, about, origin, choices, default: fallback, live, blocked: null })
 
 const startingOptions = (): Option[] => [
   option(

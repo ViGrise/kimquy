@@ -17,6 +17,8 @@ export interface Option {
   default: OptionValue
   /** Whether a running node takes a changed value at once. */
   live: boolean
+  /** Why the node refuses an on-off option turned the other way; null when it may be. */
+  blocked: string | null
 }
 
 /** How a change of the configuration file took effect. */
