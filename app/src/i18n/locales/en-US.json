@@ -3,6 +3,7 @@
     "cancel": "Cancel",
     "close": "Close",
     "dismiss": "Dismiss",
+    "restartNode": "Restart node",
     "save": "Save",
     "copyFailed": "It could not be copied.",
     "loadingSettings": "Loading the settings",
@@ -119,7 +120,7 @@
     "noAnswer": {
       "title": "The node does not answer"
     },
-    "restarting": "The node restarts to use the changed settings. The pages show what it last said.",
+    "restarting": "The node restarts. The pages show what it last said.",
     "waiting": "Restart the node to use {{options}}."
   },
   "signedOut": {

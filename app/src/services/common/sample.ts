@@ -235,6 +235,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       const restart = options.filter((o) => o.name in changed && !o.live).map((o) => o.name)
       return { effect: restart.length ? "restarting" : "live", restart }
     },
+    restart: () => ({ effect: "restarting", restart: [] }),
     configText: () => ({
       path: "/home/library/kimquy/kimquy.toml",
       text: '[network]\nbind = "0.0.0.0:4433"\nrelays = ["https://relay.example.org"]\n\n[storage]\nquota = "500 GiB"\n',

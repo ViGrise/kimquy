@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Outlet } from "react-router"
+import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { WindowButtons, windowFrame } from "@/components/WindowButtons"
 import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
 import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
@@ -102,6 +103,7 @@ function WaitingBanner({ running }: { running: boolean }) {
     >
       <Icon name='restart' size={14} />
       <span className='min-w-0 flex-1'>{t("layout.waiting", { options: waiting.join(", ") })}</span>
+      <RestartNodeButton />
       <button type='button' onClick={clear} className='min-h-6 px-2 font-semibold underline'>
         {t("common.dismiss")}
       </button>

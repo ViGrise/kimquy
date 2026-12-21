@@ -1,6 +1,7 @@
 import { twMerge } from "tailwind-merge"
 import { type KeyboardEvent, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { Field, Loading, Page, Panel, Problem, Segmented } from "@/components/ui"
 import { useNode } from "@/services/node/node.hook"
 import { useOptions } from "@/services/options/options.hook"
@@ -50,15 +51,18 @@ export default function SettingsPage() {
       title={t("settings.title")}
       note={t("settings.note")}
       actions={
-        <Segmented
-          label={t("settings.edit")}
-          value={mode}
-          options={[
-            ["options", t("settings.mode.options")],
-            ["file", t("settings.mode.file")],
-          ]}
-          change={setMode}
-        />
+        <>
+          <RestartNodeButton />
+          <Segmented
+            label={t("settings.edit")}
+            value={mode}
+            options={[
+              ["options", t("settings.mode.options")],
+              ["file", t("settings.mode.file")],
+            ]}
+            change={setMode}
+          />
+        </>
       }
     >
       <Panel>

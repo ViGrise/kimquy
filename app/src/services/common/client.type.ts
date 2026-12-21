@@ -13,6 +13,7 @@ import type { Hit, SearchQuery } from "@/services/search/search.type"
 /** Every call of kimquy-api, with its parameters and its answer. */
 export interface Calls {
   state: [undefined, AppState]
+  restart: [undefined, Changed]
   overview: [undefined, Overview]
   status: [{ catalog: string }, Status]
   files: [{ catalog: string; after?: string }, FilesPage]

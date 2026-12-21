@@ -7,8 +7,9 @@ import {
 } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef } from "react"
 import { useClient } from "@/providers/ClientProvider"
+import { useGlobalStore } from "@/stores/useGlobalStore"
 import { STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
-import { getOverview, getState, getStatus, startNode } from "./node.service"
+import { getOverview, getState, getStatus, restartNode, startNode } from "./node.service"
 import type { Catalog, Status } from "./node.type"
 
 export const NODE_QUERY_KEY = {
@@ -116,6 +117,18 @@ export function useStartNode() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => startNode(client),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: NODE_QUERY_KEY.STATE }),
+  })
+}
+
+/** Stops the node and starts it again with its settings file as it is now. */
+export function useRestartNode() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  const clearWaiting = useGlobalStore((state) => state.clearWaiting)
+  return useMutation({
+    mutationFn: () => restartNode(client),
+    onSuccess: clearWaiting,
     onSettled: () => queryClient.invalidateQueries({ queryKey: NODE_QUERY_KEY.STATE }),
   })
 }
