@@ -419,6 +419,28 @@
     "contacts_one": "This node knows {{count, number}} other node.",
     "contacts_other": "This node knows {{count, number}} other nodes.",
     "noContacts": "This node knows no other node yet.",
+    "map": {
+      "title": "Where the nodes are",
+      "layer": "Show",
+      "contacts": {
+        "label": "Contacts",
+        "note": "The nodes this node knows, placed by their addresses. Nodes that hide their address are left out.",
+        "count_one": "{{country}}: {{count, number}} contact",
+        "count_other": "{{country}}: {{count, number}} contacts",
+        "placed_one": "{{count, number}} contact placed",
+        "placed_other": "{{count, number}} contacts placed",
+        "none": "No contact placed. The node places contacts with IP data: set ip_data.country_file in Settings."
+      },
+      "holders": {
+        "label": "Holders",
+        "note": "The nodes that hold the catalogs this node follows, where it counts them.",
+        "count_one": "{{country}}: {{count, number}} holder",
+        "count_other": "{{country}}: {{count, number}} holders",
+        "placed_one": "{{count, number}} holder placed",
+        "placed_other": "{{count, number}} holders placed",
+        "none": "No holder placed yet. Holders show here once the catalog statuses name their countries."
+      }
+    },
     "nodeId": "Node ID",
     "invite": {
       "title": "Your invite",

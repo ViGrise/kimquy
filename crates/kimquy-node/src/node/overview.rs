@@ -2,7 +2,7 @@
 //! and what happened lately. It is answered from this machine alone, where
 //! [`Node::status`] asks every holder.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
 
 use kimquy_catalog::{BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Record};
@@ -76,6 +76,9 @@ pub struct Overview {
   pub invite: Option<String>,
   /// Nodes it knows in the DHT.
   pub contacts: u64,
+  /// Those of them its IP data places, by ISO 3166-1 alpha-2 country code,
+  /// from their direct addresses; empty without IP data.
+  pub contact_countries: BTreeMap<String, u64>,
   /// Holders that pass its audits.
   pub proven: u64,
   /// The catalogs it follows or publishes.
@@ -180,10 +183,28 @@ impl Node {
       public_key: self.network.public_key(),
       invite: self.network.invite().ok(),
       contacts: self.network.dht().contacts() as u64,
+      contact_countries: self.contact_countries(),
       proven: lock(&self.standing).all_proven().len() as u64,
       catalogs,
       activity: lock(&self.activity.events).iter().rev().cloned().collect(),
     })
+  }
+
+  /// The DHT contacts the node's IP data places, by country. A relay-only
+  /// contact shows no address of its own, so it is left out.
+  fn contact_countries(&self) -> BTreeMap<String, u64> {
+    let ip_data = self.ip_data();
+    let mut countries = BTreeMap::new();
+    if !ip_data.1.is_some() {
+      return countries;
+    }
+    for record in self.network.dht().snapshot() {
+      let location = ip_data.1.locate_any(record.addrs.iter().map(|a| a.ip()));
+      if let Some(country) = location.country {
+        *countries.entry(country).or_default() += 1;
+      }
+    }
+    countries
   }
 
   /// Remembers a file a command published.

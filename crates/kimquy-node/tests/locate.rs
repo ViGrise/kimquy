@@ -133,6 +133,12 @@ async fn a_holder_declares_the_location_of_its_address() -> TestResult {
     Some((Some("VN".into()), Some("AS64500".into())))
   );
   assert_eq!(declared(plain.network().public_key()), Some((None, None)));
+  let contacts = located.overview()?.contact_countries;
+  assert_eq!(
+    contacts.get("VN"),
+    Some(&1),
+    "the node places the contact it met: {contacts:?}"
+  );
   plain.shutdown().await?;
   located.shutdown().await?;
   Ok(())

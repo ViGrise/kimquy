@@ -7,6 +7,7 @@ import { useNode } from "@/services/node/node.hook"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
 import type { OptionValue } from "@/services/options/options.type"
 import { isChanging, listOf } from "@/utils/options"
+import { NetworkMap } from "./components/NetworkMap"
 
 export default function NetworkPage() {
   const { t } = useTranslation()
@@ -61,6 +62,7 @@ export default function NetworkPage() {
           <JoinForm />
         </Panel>
       </div>
+      <NetworkMap />
       <Relays />
     </Page>
   )

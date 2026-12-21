@@ -76,7 +76,7 @@ A node with a stable public address can help others join: its invite, which `kim
 
 ## IP data files
 
-A node with IP data checks the locations that holders declare ([diversity limit](replication.md#declared-and-checked-locations)). The operator names the country and network files in `ip_data.country_file` and `ip_data.network_file`, in the MaxMind DB format. The IP data the project recommends is DB-IP's IP to Country Lite and IP to ASN Lite (CC BY 4.0), which the operator downloads; a node never fetches it itself.
+A node with IP data checks the locations that holders declare ([diversity limit](replication.md#declared-and-checked-locations)), and the map on the Network page of the desktop app and the web interface shows its DHT contacts by country; a contact that lists no direct address is left out. The operator names the country and network files in `ip_data.country_file` and `ip_data.network_file`, in the MaxMind DB format. The IP data the project recommends is DB-IP's IP to Country Lite and IP to ASN Lite (CC BY 4.0), which the operator downloads; a node never fetches it itself.
 
 ## External sources and BitTorrent
 

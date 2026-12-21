@@ -37,6 +37,8 @@ export interface Overview {
   publicKey: string
   invite: string | null
   contacts: number
+  /** Contacts the node's IP data places, by ISO 3166-1 alpha-2 country code. */
+  contactCountries: Record<string, number>
   proven: number
   catalogs: Catalog[]
   activity: Activity[]

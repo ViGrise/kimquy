@@ -1,5 +1,6 @@
 //! Encoding and decoding of control requests, replies and frames.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -623,6 +624,21 @@ fn encode_overview(overview: &Overview) -> Value {
     .bytes("public_key", &overview.public_key)
     .opt("invite", text_opt(&overview.invite))
     .uint("contacts", overview.contacts)
+    .value(
+      "contact_countries",
+      Value::Array(
+        overview
+          .contact_countries
+          .iter()
+          .map(|(country, count)| {
+            MapBuilder::new()
+              .text("country", country)
+              .uint("count", *count)
+              .build()
+          })
+          .collect(),
+      ),
+    )
     .uint("proven", overview.proven)
     .value("catalogs", Value::Array(catalogs.collect()))
     .value("activity", Value::Array(activity.collect()))
@@ -651,6 +667,18 @@ fn decode_overview(value: Value) -> Result<Overview, NodeError> {
       followed: c.bool_opt("followed").map_err(cbor)? == Some(true),
     });
   }
+  let mut contact_countries = BTreeMap::new();
+  for entry in fields
+    .array_opt("contact_countries")
+    .map_err(cbor)?
+    .unwrap_or_default()
+  {
+    let mut c = Fields::new(entry).map_err(cbor)?;
+    contact_countries.insert(
+      c.text("country").map_err(cbor)?,
+      c.uint("count").map_err(cbor)?,
+    );
+  }
   let mut activity = Vec::new();
   for entry in fields.array("activity").map_err(cbor)? {
     let mut a = Fields::new(entry).map_err(cbor)?;
@@ -676,6 +704,7 @@ fn decode_overview(value: Value) -> Result<Overview, NodeError> {
     public_key: fields.hash("public_key").map_err(cbor)?,
     invite: fields.text_opt("invite").map_err(cbor)?,
     contacts: fields.uint("contacts").map_err(cbor)?,
+    contact_countries,
     proven: fields.uint("proven").map_err(cbor)?,
     catalogs,
     activity,

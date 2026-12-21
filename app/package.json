@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "prepare": "node scripts/link-eslint-typescript.mjs",
     "astro": "astro",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "world-map": "node scripts/world-map.mjs"
   },
   "dependencies": {
     "@astrojs/react": "6.0.1",
@@ -52,17 +53,21 @@
     "@types/react-dom": "19.3.0",
     "@typescript-eslint/eslint-plugin": "8.63.0",
     "@typescript-eslint/parser": "8.63.0",
+    "d3-geo": "3.1.2",
     "eslint": "10.6.0",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-astro": "2.1.1",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "7.1.1",
+    "i18n-iso-countries": "7.14.0",
     "jsdom": "31.3.0",
     "prettier": "3.9.4",
     "prettier-config-standard": "7.0.0",
     "prettier-plugin-astro": "0.14.1",
+    "topojson-client": "3.1.0",
     "typescript": "7.1.2",
     "typescript-eslint-runtime": "npm:typescript@5.9.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "world-atlas": "2.0.2"
   }
 }

@@ -34,6 +34,7 @@ const catalogs = [
   catalog(6, "Delta field recordings", 318, 3.1, 0, true),
 ]
 const LIVE = [40, 39, 38, 34, 21, 12]
+const HOLDER_COUNTRIES = ["VN", "DE", "US", "NL", "JP", "FR", "BR", "VN", "CA", "DE", "IN"]
 
 function status(n: number): Status {
   const live = LIVE[n - 1] ?? 40
@@ -42,7 +43,7 @@ function status(n: number): Status {
     publicKey: id(100 + i),
     thisNode: i === 0,
     space: 1e11,
-    country: null,
+    country: HOLDER_COUNTRIES[i % HOLDER_COUNTRIES.length] ?? null,
     network: null,
     standing: "proven",
     answered: true,
@@ -163,6 +164,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       publicKey: id(99),
       invite: `kimquy1:${"c2FtcGxl".repeat(30)}`,
       contacts: 47,
+      contactCountries: { VN: 9, DE: 11, US: 8, NL: 6, FR: 4, JP: 3, SG: 2, BR: 1 },
       proven: 61,
       catalogs,
       activity: [

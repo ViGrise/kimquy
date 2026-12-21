@@ -56,6 +56,7 @@ pub(crate) fn overview(overview: &Overview) -> Json {
     "publicKey": hex(&overview.public_key),
     "invite": overview.invite,
     "contacts": overview.contacts,
+    "contactCountries": overview.contact_countries,
     "proven": overview.proven,
     "catalogs": catalogs.collect::<Vec<_>>(),
     "activity": activity.collect::<Vec<_>>(),
