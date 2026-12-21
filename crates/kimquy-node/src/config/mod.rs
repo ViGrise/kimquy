@@ -8,7 +8,7 @@
 //! nothing is ignored or overridden silently (`docs/configuration.md`,
 //! "Validation").
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::SocketAddr;
 
@@ -30,7 +30,7 @@ mod tests;
 
 pub use about::{OptionInfo, option_info};
 pub use edit::ConfigEdit;
-pub use options::{OPTIONS, OptionSpec};
+pub use options::{Applies, OPTIONS, OptionSpec};
 pub use parse::parse_size;
 
 use options::{PLUGIN, plugin_of, spec};
@@ -124,6 +124,19 @@ const EXPOSING_SOURCES: [&str; 3] = ["http", "iroh-blobs", "bittorrent"];
 
 /// The `licenses.allow` entry for every SPDX license and public domain.
 pub(super) const OPEN_LICENSES: &str = "open";
+
+/// Whether a table of `old` or `new` sets `name` to another value than the
+/// same table of the other.
+fn differs_in_tables<K: Ord>(
+  old: &BTreeMap<K, BTreeMap<String, Value>>,
+  new: &BTreeMap<K, BTreeMap<String, Value>>,
+  name: &str,
+) -> bool {
+  old
+    .keys()
+    .chain(new.keys())
+    .any(|key| old.get(key).and_then(|t| t.get(name)) != new.get(key).and_then(|t| t.get(name)))
+}
 
 /// A loaded configuration file.
 #[derive(Debug, Clone, Default)]
@@ -717,6 +730,45 @@ impl NodeConfig {
       }
     }
     Ok(shown)
+  }
+
+  /// The options in [`Applies::Restart`] that `new` sets to another value,
+  /// in any table: what a running node cannot take from `new` until it
+  /// restarts.
+  pub fn restart_changes(&self, new: &Self) -> Result<Vec<String>, NodeError> {
+    let plugins: BTreeSet<String> = self
+      .plugins()?
+      .into_iter()
+      .chain(new.plugins()?)
+      .map(|plugin| plugin.name)
+      .collect();
+    let mut changed = BTreeSet::new();
+    for option in OPTIONS.iter().filter(|o| o.applies == Applies::Restart) {
+      let names: Vec<String> = if option.name.contains(PLUGIN) {
+        plugins
+          .iter()
+          .map(|plugin| option.name.replace(PLUGIN, plugin))
+          .collect()
+      } else {
+        vec![option.name.to_string()]
+      };
+      for name in names {
+        if self.get(&name, Scope::Global)?.0 != new.get(&name, Scope::Global)?.0
+          || differs_in_tables(&self.catalogs, &new.catalogs, &name)
+          || differs_in_tables(&self.files, &new.files, &name)
+        {
+          changed.insert(name);
+        }
+      }
+    }
+    Ok(changed.into_iter().collect())
+  }
+
+  /// `new` with the PDF reader of this configuration, which the program
+  /// that runs the node sets and the file does not.
+  pub(crate) fn carry_pdf_reader(&self, mut new: Self) -> Self {
+    new.pdf_reader = self.pdf_reader.clone();
+    new
   }
 
   /// The network options for a node with `secret_key`.

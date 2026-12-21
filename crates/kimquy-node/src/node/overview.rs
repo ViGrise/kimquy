@@ -144,10 +144,10 @@ impl ActivityLog {
 impl Node {
   /// The node at a glance, without asking any peer.
   pub fn overview(&self) -> Result<Overview, NodeError> {
-    let followed = self.config.subscriptions();
+    let followed = self.config().subscriptions();
     let mut catalogs = Vec::new();
     for catalog in self.held()? {
-      let quota = self.config.quota(catalog)?;
+      let quota = self.config().quota(catalog)?;
       let owner = Owner(catalog.0);
       let files_held = self
         .store

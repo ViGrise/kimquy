@@ -124,3 +124,92 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   );
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  let offline = tempfile::tempdir()?;
+  let config = offline.path().join("kimquy.toml");
+  let base = "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n";
+  fs::write(&config, base)?;
+  let node = Node::start(folder.path(), NodeConfig::load(&config)?).await?;
+  let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+  let running = tokio::spawn(node.run_until(
+    Duration::from_secs(3600),
+    async {
+      let _ = stopped.await;
+    },
+    |_| {},
+  ));
+  let control_file = folder.path().join(CONTROL_FILE);
+  wait_for(&control_file, true).await?;
+  let send = |request: &Request| -> Result<Reply, Box<dyn Error>> {
+    Ok(
+      ControlClient::connect(folder.path())?
+        .ok_or("no node")?
+        .send(request)?,
+    )
+  };
+
+  let Reply::Catalog(catalog) = send(&Request::CreateCatalog {
+    name: "owned".into(),
+    contact: "takedown@example.org".into(),
+    defaults: Default::default(),
+    recovery_out: offline.path().join("owned.key"),
+  })?
+  else {
+    return Err("no catalog".into());
+  };
+  let text = offline.path().join("text.txt");
+  fs::write(&text, "Sơn Tinh Thủy Tinh\n".repeat(100))?;
+  let Reply::Content(content) = send(&Request::Publish {
+    catalog,
+    file: text,
+    info: FileInfo {
+      path: "text.txt".into(),
+      title: "Sơn Tinh Thủy Tinh".into(),
+      media_type: None,
+      license: License::Spdx("CC0-1.0".into()),
+      attribution: None,
+      sources: vec![],
+    },
+  })?
+  else {
+    return Err("no ContentID".into());
+  };
+
+  fs::write(
+    &config,
+    format!(
+      "{base}\n[serve]\nupload_rate = 1000000\n\n[blocklist]\nlocal = [\"{content}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
+    ),
+  )?;
+  let reloaded = send(&Request::Reload {
+    config: config.clone(),
+  })?;
+  assert!(
+    matches!(&reloaded, Reply::Reloaded(restart) if restart == &["serve.upload_rate"]),
+    "only options read at the start wait for a restart: {reloaded:?}"
+  );
+  let Reply::Overview(overview) = send(&Request::Overview)? else {
+    return Err("no overview".into());
+  };
+  let shown = overview
+    .catalogs
+    .iter()
+    .find(|c| c.catalog == catalog)
+    .ok_or("catalog not shown")?;
+  assert!(
+    shown.followed && shown.quota == 1 << 30,
+    "the follow applies at once"
+  );
+  let read = send(&Request::Read {
+    content,
+    out: offline.path().join("copy.txt"),
+  });
+  assert!(read.is_err(), "the blocklist applies at once: {read:?}");
+
+  let _ = stop.send(());
+  running.await??;
+  Ok(())
+}

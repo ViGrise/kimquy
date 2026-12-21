@@ -199,9 +199,9 @@ impl Node {
     }
     let mut peers = Peers::new(self);
     let counts_whole = !self.published()?.contains(&catalog)
-      || self.config.enabled("storage.count_published", catalog)?;
+      || self.config().enabled("storage.count_published", catalog)?;
     let mut used = self.used(owner, counts_whole)?;
-    let mut pace = Pace::new(self.config.healing_bandwidth(catalog)?);
+    let mut pace = Pace::new(self.config().healing_bandwidth(catalog)?);
     for (_, visible) in view.iter() {
       let record = &visible.entry;
       let content = record.content_id;
@@ -211,7 +211,7 @@ impl Node {
         .map_err(store_error)?
         .is_some();
       if whole
-        || !self.config.allows(catalog, &record.license)?
+        || !self.config().allows(catalog, &record.license)?
         || self.blocklist.contains(&content)
       {
         continue;
@@ -221,7 +221,7 @@ impl Node {
         continue;
       };
       if self
-        .config
+        .config()
         .pins_whole_files(Scope::File(Some(catalog), content))?
       {
         if used + layout.original_len() > quota {
@@ -252,7 +252,7 @@ impl Node {
           quota,
           used: &mut used,
           held: &held,
-          healing: self.config.enabled("healing.enabled", catalog)?,
+          healing: self.config().enabled("healing.enabled", catalog)?,
           pace: &mut pace,
           report: &mut report,
         };
@@ -286,7 +286,7 @@ impl Node {
     } else {
       Replication::default()
     };
-    let audits = if self.config.enabled("audits.enabled", catalog)? {
+    let audits = if self.config().enabled("audits.enabled", catalog)? {
       self.audit(catalog, params, &view, &holders, every).await?
     } else {
       Audits::default()

@@ -41,7 +41,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
     Command::Config { command } => config::config(&config_path, command),
     Command::Folder { command } => folder::folder(&store, &config_path, command),
     Command::Store { command } => store::store(&store, &config_path, command),
-    Command::Pin { catalog, none } => pin::pin(&config_path, catalog, none),
+    Command::Pin { catalog, none } => pin::pin(&store, &config_path, catalog, none),
     Command::Catalog { command } => catalog::catalog(&store, &config_path, command),
     Command::Publish(args) => publish::publish(&store, &config_path, args),
     Command::Unpublish {
@@ -92,6 +92,25 @@ fn change(folder: &Path, config: &Path, request: Request) -> Result<Reply, Strin
       }
       Err(e) => return Err(error(e)),
     }
+  }
+}
+
+/// Has a node that runs on `folder` read the configuration file `config`
+/// again, and tells when the change takes effect.
+fn reload(folder: &Path, config: &Path) -> Result<String, String> {
+  let Some(node) = ControlClient::connect(folder).map_err(error)? else {
+    return Ok("the node reads it as it starts".into());
+  };
+  let request = Request::Reload {
+    config: absolute(config)?,
+  };
+  match node.send(&request).map_err(error)? {
+    Reply::Reloaded(restart) if restart.is_empty() => Ok("the running node uses it now".into()),
+    Reply::Reloaded(restart) => Ok(format!(
+      "the running node uses it now, and {} after a restart",
+      restart.join(", ")
+    )),
+    _ => Err("the node sent an unexpected answer".into()),
   }
 }
 

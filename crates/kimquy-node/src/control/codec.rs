@@ -93,6 +93,7 @@ pub(super) fn encode_request(
       .bytes("content", &content.0)
       .text("out", path_text(out)?),
     Request::Import { folder } => map.text("op", "import").text("folder", path_text(folder)?),
+    Request::Reload { config } => map.text("op", "reload").text("config", path_text(config)?),
     Request::Status { catalog } => map.text("op", "status").bytes("catalog", &catalog.0),
     Request::Mount { folder } => map.text("op", "mount").text("folder", path_text(folder)?),
     Request::Unmount { folder } => map.text("op", "unmount").text("folder", path_text(folder)?),
@@ -196,6 +197,9 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     "unmount" => Request::Unmount {
       folder: absolute(fields.text("folder").map_err(cbor)?)?,
     },
+    "reload" => Request::Reload {
+      config: absolute(fields.text("config").map_err(cbor)?)?,
+    },
     "needs" => Request::Needs,
     "overview" => Request::Overview,
     "folder_status" => Request::FolderStatus,
@@ -229,6 +233,15 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
     Ok(Reply::Mounted) => MapBuilder::new().bool("mounted", true),
+    Ok(Reply::Reloaded(restart)) => MapBuilder::new().value(
+      "reloaded",
+      Value::Array(
+        restart
+          .iter()
+          .map(|name| Value::Text(name.clone()))
+          .collect(),
+      ),
+    ),
     Ok(Reply::Read(read)) => MapBuilder::new().value(
       "read",
       MapBuilder::new()
@@ -390,6 +403,16 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if fields.bool_opt("mounted").map_err(cbor)? == Some(true) {
     return Ok(Reply::Mounted);
+  }
+  if let Some(restart) = fields.array_opt("reloaded").map_err(cbor)? {
+    let names = restart
+      .into_iter()
+      .map(|name| match name {
+        Value::Text(name) => Ok(name),
+        _ => Err(invalid("an option name is text")),
+      })
+      .collect::<Result<_, _>>()?;
+    return Ok(Reply::Reloaded(names));
   }
   if let Some(read) = fields.take_opt("read") {
     let mut counts = Fields::new(read).map_err(cbor)?;

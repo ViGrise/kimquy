@@ -20,7 +20,7 @@ use tokio::task::JoinSet;
 
 use crate::mount::Mounts;
 use crate::publish::write_secret;
-use crate::{Node, NodeError, Reply, Request};
+use crate::{Node, NodeConfig, NodeError, Reply, Request};
 
 mod codec;
 
@@ -132,6 +132,14 @@ async fn answer(
       .map_err(|e| e.to_string())
       .and_then(|unmounted| unmounted.map_err(|e| e.to_string()))
       .map(|()| Reply::Mounted),
+    Ok(Request::Reload { config }) => {
+      let node = Arc::clone(&node);
+      tokio::task::spawn_blocking(move || node.reload(NodeConfig::load(&config)?))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|reloaded| reloaded.map_err(|e| e.to_string()))
+        .map(Reply::Reloaded)
+    }
     Ok(Request::Needs) => node
       .needs()
       .await

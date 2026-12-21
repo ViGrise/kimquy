@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::{BitTorrentClient, BitTorrentSource};
 use kimquy_catalog::CatalogId;
@@ -118,7 +118,12 @@ pub struct Node {
   search: Arc<Mutex<SearchIndex>>,
   /// The head each catalog's search entries were built from.
   indexed: Mutex<HashMap<CatalogId, index::Indexed>>,
-  config: NodeConfig,
+  /// Replaced whole by [`Node::reload`], so each use sees one file.
+  config: RwLock<Arc<NodeConfig>>,
+  /// Wakes the upkeep loop for a round before the next tick.
+  changed: Arc<Notify>,
+  /// The watch on the publish folders while the node runs.
+  watch: Mutex<Option<FolderWatch>>,
   network: Network,
   catalogs: Catalogs,
   store: Arc<Store>,
@@ -271,7 +276,9 @@ impl Node {
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),
-      config,
+      config: RwLock::new(Arc::new(config)),
+      changed: Arc::new(Notify::new()),
+      watch: Mutex::new(None),
       network,
       catalogs,
       store,
@@ -304,7 +311,7 @@ impl Node {
         &self.folder,
         Arc::clone(&self.store),
         self.catalogs.clone(),
-        self.config.clone(),
+        NodeConfig::clone(&self.config()),
       ),
       self.folders.clone(),
       self.catalogs.clone(),
@@ -323,8 +330,30 @@ impl Node {
   }
 
   /// The configuration the node runs with.
-  pub fn config(&self) -> &NodeConfig {
-    &self.config
+  pub fn config(&self) -> Arc<NodeConfig> {
+    Arc::clone(&self.config.read().unwrap_or_else(|p| p.into_inner()))
+  }
+
+  /// Runs with `config` from now on and has an upkeep round run soon.
+  /// Options in [`Applies::Live`](crate::Applies::Live), subscriptions,
+  /// the blocklist and the publish folders take effect at once. Returns
+  /// the options in [`Applies::Restart`](crate::Applies::Restart) that
+  /// changed: they keep the value the node started with until it restarts.
+  pub fn reload(&self, config: NodeConfig) -> Result<Vec<String>, NodeError> {
+    let current = self.config();
+    let config = current.carry_pdf_reader(config);
+    let restart = current.restart_changes(&config)?;
+    self.blocklist.refresh(&config, &self.catalogs)?;
+    if config.folders() != current.folders() {
+      self.folders.replace(config.folders().to_vec());
+      let mut watch = lock(&self.watch);
+      if watch.is_some() || !config.folders().is_empty() {
+        *watch = FolderWatch::start(config.folders(), &self.folder, Arc::clone(&self.changed));
+      }
+    }
+    *self.config.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(config);
+    self.changed.notify_one();
+    Ok(restart)
   }
 
   /// One round of upkeep: refreshes the node's DHT neighborhood and address
@@ -342,12 +371,12 @@ impl Node {
       // Nobody this node knows answers: it started before its seeds, or the
       // network was away.
       let cached = load_peers(&self.folder.join(PEERS_FILE))?;
-      let seeds = self.config.net_config([0; 32])?.seed_records().await?;
+      let seeds = self.config().net_config([0; 32])?.seed_records().await?;
       self.network.join(&cached, &seeds).await;
     }
     let _ = self.network.dht().publish_address().await;
-    let mut followed = self.config.subscriptions();
-    for feed in self.config.blocklist_feeds()? {
+    let mut followed = self.config().subscriptions();
+    for feed in self.config().blocklist_feeds()? {
       if !followed.contains(&feed) {
         followed.push(feed);
       }
@@ -358,7 +387,7 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
-    self.blocklist.refresh(&self.config, &self.catalogs)?;
+    self.blocklist.refresh(&self.config(), &self.catalogs)?;
     let location = self.own_location().await;
     for catalog in self.held()? {
       let space = self.space(catalog)?;
@@ -373,7 +402,7 @@ impl Node {
       }
     }
     for catalog in self.held()? {
-      let quota = self.config.quota(catalog)?;
+      let quota = self.config().quota(catalog)?;
       match self.maintain(catalog, quota, true, false).await {
         Ok((replication, audits)) => {
           report.replicated.push((catalog, replication));
@@ -426,13 +455,13 @@ impl Node {
   /// Audits every other holder of `catalog` once. Upkeep audits a sample
   /// that follows the catalog's daily budget.
   pub async fn audit_holders(&self, catalog: CatalogId) -> Result<Audits, NodeError> {
-    let quota = self.config.quota(catalog)?;
+    let quota = self.config().quota(catalog)?;
     Ok(self.maintain(catalog, quota, false, true).await?.1)
   }
 
   /// Catalogs the node subscribes to or publishes.
   pub(crate) fn held(&self) -> Result<Vec<CatalogId>, NodeError> {
-    let mut held = self.config.subscriptions();
+    let mut held = self.config().subscriptions();
     held.extend(self.published()?);
     Ok(held)
   }
@@ -443,7 +472,7 @@ impl Node {
   /// a holder whose copies count, and to which placement sends next to
   /// nothing.
   pub(crate) fn space(&self, catalog: CatalogId) -> Result<u64, NodeError> {
-    let quota = self.config.quota(catalog)?;
+    let quota = self.config().quota(catalog)?;
     Ok(if self.publisher.signs(catalog) {
       quota.max(1)
     } else {
@@ -454,8 +483,8 @@ impl Node {
   /// Catalogs the node publishes: those whose heads it keeps without
   /// subscribing to them or following them as blocklist feeds.
   fn published(&self) -> Result<Vec<CatalogId>, NodeError> {
-    let mut followed = self.config.subscriptions();
-    followed.extend(self.config.blocklist_feeds()?);
+    let mut followed = self.config().subscriptions();
+    followed.extend(self.config().blocklist_feeds()?);
     Ok(
       self
         .catalogs
@@ -478,7 +507,7 @@ impl Node {
     mut after_round: impl FnMut(&Upkeep),
   ) -> Result<(), NodeError> {
     let control = ControlServer::open(&self.folder).await?;
-    let changed = Arc::new(Notify::new());
+    let changed = Arc::clone(&self.changed);
     let stopping = Arc::new(Notify::new());
     let node = Arc::new(self);
     let mounts = Arc::new(Mounts::default());
@@ -489,7 +518,8 @@ impl Node {
       Arc::clone(&mounts),
     ));
     // A change that arrives during a round waits for the next one.
-    let _watch = FolderWatch::start(node.config.folders(), &node.folder, Arc::clone(&changed));
+    *lock(&node.watch) =
+      FolderWatch::start(node.config().folders(), &node.folder, Arc::clone(&changed));
     let mut ticks = tokio::time::interval(interval);
     tokio::pin!(stop);
     let ran = loop {

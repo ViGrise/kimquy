@@ -88,10 +88,10 @@ impl Node {
           }
         }
         let scope = Scope::File(Some(catalog), content);
-        let seeds = self.config.seeds(scope)?;
+        let seeds = self.config().seeds(scope)?;
         let owes = self.owes_swarm(catalog, content)?;
         if self.blocklist.contains(&content)
-          || !self.config.allows(catalog, &record.license)?
+          || !self.config().allows(catalog, &record.license)?
           || !(seeds || owes)
         {
           continue;
@@ -162,12 +162,12 @@ impl Node {
     let Some(reads) = &self.reads else {
       return Ok(false);
     };
-    let (percent, seconds) = self.config.gives_back(catalog)?;
+    let (percent, seconds) = self.config().gives_back(catalog)?;
     let scope = Scope::File(Some(catalog), content);
     Ok(
       reads.owes(&content, percent, seconds)
         && self
-          .config
+          .config()
           .source_used("bittorrent", scope, SourcePurpose::Reading)?,
     )
   }

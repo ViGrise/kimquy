@@ -77,7 +77,8 @@ type Hashed = ((u64, u64), ContentId);
 /// The publish folders of a node.
 #[derive(Clone)]
 pub struct PublishFolders {
-  folders: Vec<PublishFolder>,
+  /// Shared by every clone, so a reloaded configuration reaches them all.
+  folders: Arc<Mutex<Vec<PublishFolder>>>,
   store_folder: PathBuf,
   store: Arc<Store>,
   publisher: Publisher,
@@ -94,12 +95,22 @@ impl PublishFolders {
     publisher: Publisher,
   ) -> Self {
     Self {
-      folders,
+      folders: Arc::new(Mutex::new(folders)),
       store_folder: store_folder.to_path_buf(),
       store,
       publisher,
       hashes: Arc::default(),
     }
+  }
+
+  /// The folders scanned.
+  pub fn folders(&self) -> Vec<PublishFolder> {
+    lock(&self.folders).clone()
+  }
+
+  /// Scans `folders` from the next scan on.
+  pub fn replace(&self, folders: Vec<PublishFolder>) {
+    *lock(&self.folders) = folders;
   }
 
   /// Scans every folder. With `apply`, publishes new and changed files that
@@ -111,7 +122,7 @@ impl PublishFolders {
       .linked_files()
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     let mut reports = Vec::new();
-    for folder in &self.folders {
+    for folder in &self.folders() {
       let mut report = FolderReport {
         path: folder.path.clone(),
         catalog: folder.catalog,

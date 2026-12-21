@@ -135,6 +135,12 @@ pub enum Request {
     /// The folder.
     folder: PathBuf,
   },
+  /// Reads the configuration file again and runs with it; see
+  /// [`crate::Node::reload`]. Only a running node answers it.
+  Reload {
+    /// The configuration file.
+    config: PathBuf,
+  },
 }
 
 /// What a [`Request`] made.
@@ -164,6 +170,8 @@ pub enum Reply {
   Listing(crate::Listing),
   /// What a reindex found.
   Reindexed(kimquy_store::ReindexReport),
+  /// The changed options that take effect after a restart.
+  Reloaded(Vec<String>),
 }
 
 /// Applies changes to the catalogs published from one store folder, one at

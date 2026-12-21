@@ -29,6 +29,10 @@ An option is set globally, per catalog in a `[catalog."<catalog-id>"]` table, or
 
 A combination that breaks a guarantee is rejected when the configuration loads, with an error that names both options, for example `network.address = "relay-only"` with `bittorrent.seed = true`. Nothing is overridden silently.
 
+## Changing a running node
+
+A running node reads the configuration file again when the desktop app, the web interface, `kimquy catalog follow` or `kimquy pin` changes it, through the control channel ([control channel](production.md#control-channel)). Subscriptions, publish folders, the blocklist and most options take effect at once. The options that the node reads only as it starts take effect after a restart: every `network` and `ip_data` option, `sources.http.proxy`, `sources.bittorrent.enabled`, the `command`, `exposes_address` and `enabled` options of source plugins, `bittorrent.seed`, `bittorrent.bind`, `bittorrent.peers`, `bittorrent.upload_rate`, `bittorrent.download_rate`, `sharing.cache`, every `serve` and `web` option, and `reputation.trusted`. The desktop app and `kimquy run` restart their node when one of these changes, and the `web` options take effect when `kimquy run` itself starts again; for a node that another program runs, the app and the commands name the options that wait for its restart. `kimquy config show` prints the values in the file, which a running node may not use yet.
+
 ## Operator options and publisher parameters
 
 - **Operator options** live in the node's configuration file and affect only that node. Each `[catalog."<CatalogID>"]` table subscribes the node to that catalog and holds its catalog-scope options; an empty table subscribes with the global values.

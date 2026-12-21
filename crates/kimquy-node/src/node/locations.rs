@@ -38,7 +38,7 @@ impl Node {
     let Some(addr) = self.network.dht().resolve(key).await else {
       return true;
     };
-    let named = self.config.relay_endpoints();
+    let named = self.config().relay_endpoints();
     addr.relay_urls().any(|url| {
       kimquy_wire::bridge::relay_endpoint(url.as_str()).is_ok_and(|r| named.contains(&r))
     })

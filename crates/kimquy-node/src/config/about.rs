@@ -25,6 +25,8 @@ pub struct OptionInfo {
   pub choices: &'static [&'static str],
   /// What the option is for.
   pub about: Option<&'static str>,
+  /// When a changed value takes effect.
+  pub applies: super::Applies,
 }
 
 /// The kind and description of the option `name`, which may name a plugin.
@@ -45,6 +47,7 @@ pub fn option_info(name: &str) -> Option<OptionInfo> {
     kind,
     choices,
     about: ABOUT.get(spec.name).map(String::as_str),
+    applies: spec.applies,
   })
 }
 

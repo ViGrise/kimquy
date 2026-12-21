@@ -412,8 +412,8 @@ impl Node {
       .is_some();
     let shares = !whole
       && !self.blocklist.contains(&record.content_id)
-      && self.config.enabled("sharing.reads", catalog)?
-      && self.config.allows(catalog, &record.license)?;
+      && self.config().enabled("sharing.reads", catalog)?
+      && self.config().allows(catalog, &record.license)?;
     Ok(shares.then_some(shared))
   }
 
@@ -428,21 +428,21 @@ impl Node {
     for (catalog, _) in shared.catalogs() {
       let mut listed = BTreeSet::new();
       if followed.contains(&catalog)
-        && self.config.enabled("sharing.reads", catalog)?
+        && self.config().enabled("sharing.reads", catalog)?
         && let Some(head) = self.catalogs.head(&catalog)?
         && head.verify()?.0.header.kind == CatalogKind::Content
         && let Some((_, view)) = self.catalogs.view::<Record>(&catalog)?
       {
         for (_, visible) in view.iter() {
           let record = &visible.entry;
-          if self.config.allows(catalog, &record.license)?
+          if self.config().allows(catalog, &record.license)?
             && !self.blocklist.contains(&record.content_id)
           {
             listed.insert(record.content_id.0);
           }
         }
       }
-      let (percent, seconds) = self.config.gives_back(catalog)?;
+      let (percent, seconds) = self.config().gives_back(catalog)?;
       shared.drop_paid(catalog, percent, seconds);
       let left = shared.retain(catalog, |content| listed.contains(&content.0))?;
       if left > 0 && self.space(catalog)? == 0 {

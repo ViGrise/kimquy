@@ -36,7 +36,7 @@ impl Node {
   /// is left out.
   pub async fn needs(&self) -> Result<Vec<Need>, NodeError> {
     let mut candidates: BTreeMap<CatalogId, Option<String>> = BTreeMap::new();
-    for catalog in self.config.subscriptions() {
+    for catalog in self.config().subscriptions() {
       let Some(head) = self.catalogs.head(&catalog)? else {
         candidates.insert(catalog, None);
         continue;

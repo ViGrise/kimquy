@@ -74,7 +74,7 @@ impl Node {
     let chance = f64::from(per_day) * elapsed as f64 / 86_400.0 / auditors as f64;
     let mut records = Vec::new();
     for (_, visible) in view.iter() {
-      if self.config.allows(catalog, &visible.entry.license)? {
+      if self.config().allows(catalog, &visible.entry.license)? {
         records.push(&visible.entry);
       }
     }

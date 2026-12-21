@@ -115,6 +115,9 @@ impl Commands {
         "finding catalogs that need holders needs the network, which only a running node has"
           .into(),
       )),
+      Request::Reload { .. } => Err(NodeError::Unavailable(
+        "no node runs on this store; it reads the configuration file as it starts".into(),
+      )),
       Request::Overview => Err(NodeError::Unavailable(
         "no node runs on this store; start it with kimquy run".into(),
       )),

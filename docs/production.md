@@ -108,7 +108,7 @@ The store holds shards, not whole files, so it is browsed through catalogs:
 - `kimquy search <query>`: searches the subscribed catalogs ([search](catalogs.md#search)).
 - `kimquy get <content-id> --out <file>`: reads a file that a catalog the node keeps lists, metadata-only subscriptions included: shards from the store first, then from the catalog's holders by their `held` answers, then whole groups from the file's external sources. The file is rebuilt, checked against the ContentID and only then written under its name; an existing file is never overwritten. A running node answers it over the control channel.
 - `kimquy store ls [--catalog <catalog-id>]`: per catalog, each file's path, license and size, and whether the store keeps it whole, as shards (with how many) or not at all. `kimquy catalog status` shows the live shards of each group across holders.
-- `kimquy pin <catalog> [--none]`: sets `storage.pin = "full"`, or `"none"`, in the catalog's table of the configuration file, to keep its complete files as ordinary files under `store/files/`, browsable offline by any program. A pinned file replaces the shards of it that the node held: the node stores the file's bytes once and serves those shards from it ([whole files](storage.md#whole-files-on-a-node)). A running node reads the change at its next start.
+- `kimquy pin <catalog> [--none]`: sets `storage.pin = "full"`, or `"none"`, in the catalog's table of the configuration file, to keep its complete files as ordinary files under `store/files/`, browsable offline by any program. A pinned file replaces the shards of it that the node held: the node stores the file's bytes once and serves those shards from it ([whole files](storage.md#whole-files-on-a-node)). A running node takes the change at once ([changing a running node](configuration.md#changing-a-running-node)).
 - `kimquy store reindex`: rebuilds the index from the store folder and checks every shard and whole file.
 - `kimquy mount <dir>`: shows the catalogs of the running node as read-only files in an empty folder ([mounting](#mounting)).
 
@@ -149,7 +149,7 @@ The node menu at the top of the sidebar switches to another node by the address 
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
-A browser names files and folders by their path on the node's machine, and downloads what it reads. An option changed on a page goes to the configuration file, and the node restarts itself to use it. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, and `GET /api/files/<content-id>` downloads a file. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+A browser names files and folders by their path on the node's machine, and downloads what it reads. An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, and `GET /api/files/<content-id>` downloads a file. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
 
 ## Monitoring
 

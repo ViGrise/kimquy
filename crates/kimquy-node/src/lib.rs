@@ -24,8 +24,8 @@ pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
 pub use config::{
-  ConfigEdit, NodeConfig, OPTIONS, OptionInfo, OptionSpec, Origin, Scope, Value, option_info,
-  parse_size,
+  Applies, ConfigEdit, NodeConfig, OPTIONS, OptionInfo, OptionSpec, Origin, Scope, Value,
+  option_info, parse_size,
 };
 pub use control::{CONTROL_FILE, ControlClient};
 pub use folder::{

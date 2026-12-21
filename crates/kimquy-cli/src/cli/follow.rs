@@ -7,12 +7,17 @@ use std::path::Path;
 use kimquy_catalog::CatalogId;
 use kimquy_node::{ConfigEdit, NodeConfig, parse_size};
 
-use super::error;
+use super::{error, reload};
 
 /// The space suggested when the operator is asked.
 const SUGGESTED_QUOTA: &str = "5 GiB";
 
-pub fn follow(config_path: &Path, catalog: CatalogId, quota: Option<String>) -> Result<(), String> {
+pub fn follow(
+  store: &Path,
+  config_path: &Path,
+  catalog: CatalogId,
+  quota: Option<String>,
+) -> Result<(), String> {
   if NodeConfig::load(config_path)
     .map_err(error)?
     .subscriptions()
@@ -30,7 +35,10 @@ pub fn follow(config_path: &Path, catalog: CatalogId, quota: Option<String>) -> 
   let space = parse_size(&quota)
     .ok_or_else(|| format!("{quota} is not a size, such as \"{SUGGESTED_QUOTA}\""))?;
   NodeConfig::edit(config_path, &[ConfigEdit::Follow(catalog, space)]).map_err(error)?;
-  eprintln!("following {catalog} with {quota}; a running node reads it at its next start");
+  eprintln!(
+    "following {catalog} with {quota}; {}",
+    reload(store, config_path)?
+  );
   Ok(())
 }
 

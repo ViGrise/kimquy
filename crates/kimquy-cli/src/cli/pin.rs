@@ -6,9 +6,9 @@ use std::path::Path;
 use kimquy_catalog::CatalogId;
 use kimquy_node::{ConfigEdit, NodeConfig, Value};
 
-use super::error;
+use super::{error, reload};
 
-pub fn pin(config_path: &Path, catalog: CatalogId, none: bool) -> Result<(), String> {
+pub fn pin(store: &Path, config_path: &Path, catalog: CatalogId, none: bool) -> Result<(), String> {
   let value = if none { "none" } else { "full" };
   let edit = ConfigEdit::Set(
     Some(catalog),
@@ -22,6 +22,9 @@ pub fn pin(config_path: &Path, catalog: CatalogId, none: bool) -> Result<(), Str
       config_path.display()
     )
   })?;
-  eprintln!("storage.pin = \"{value}\" for {catalog}; a running node reads it at its next start");
+  eprintln!(
+    "storage.pin = \"{value}\" for {catalog}; {}",
+    reload(store, config_path)?
+  );
   Ok(())
 }

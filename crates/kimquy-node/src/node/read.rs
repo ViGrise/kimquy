@@ -266,7 +266,7 @@ impl Node {
     let content = layout.content_id();
     let group_len = layout.group_len(group).unwrap_or_default();
     let mut deadline = self
-      .config
+      .config()
       .reader_patience(catalog, group_len)?
       .map(|patience| Instant::now() + patience);
     let mut sources_tried = false;
@@ -390,7 +390,7 @@ impl Node {
     group: usize,
     purpose: SourcePurpose,
   ) -> Result<FromSource, NodeError> {
-    let order = self.config.source_order(catalog)?;
+    let order = self.config().source_order(catalog)?;
     let mut candidates: Vec<_> = record
       .sources
       .iter()
@@ -411,7 +411,7 @@ impl Node {
     });
     for (source, reference) in candidates {
       let scope = Scope::File(Some(catalog), record.content_id);
-      if !self.config.source_used(source.name(), scope, purpose)? {
+      if !self.config().source_used(source.name(), scope, purpose)? {
         continue;
       }
       let name = source.name().to_string();
@@ -420,7 +420,7 @@ impl Node {
       if flagged.is_some_and(|at| now() < at + LOST_FOR) {
         continue;
       }
-      let rate = self.config.source_rate(source.name(), catalog)?;
+      let rate = self.config().source_rate(source.name(), catalog)?;
       if rate > 0 {
         let bytes = layout.group_len(group).unwrap_or(0);
         let start = {

@@ -89,7 +89,7 @@ impl Node {
       (standing.encode(now), standing.all_proven())
     };
     replace(&self.folder.join(STANDING_FILE), &standing)?;
-    if self.config.shares_ratings()? {
+    if self.config().shares_ratings()? {
       // A node announces the catalogs it gives space to. Naming holders of
       // others would tell which catalogs it only reads.
       let announced: HashSet<[u8; 32]> = lock(&self.rated).values().flatten().copied().collect();
@@ -107,7 +107,7 @@ impl Node {
     let due: Vec<[u8; 32]> = {
       let kept = lock(&self.trusted.kept);
       let fresh = |ratings: &Ratings| ratings.time + REFRESH > now;
-      let trusted = self.config.trusted_nodes()?.into_iter();
+      let trusted = self.config().trusted_nodes()?.into_iter();
       trusted
         .filter(|signer| !kept.get(signer).is_some_and(fresh))
         .collect()

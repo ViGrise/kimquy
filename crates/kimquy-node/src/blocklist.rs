@@ -3,7 +3,7 @@
 //! `blocklist.feeds` list (runtime invariant 4).
 
 use std::collections::HashSet;
-use std::sync::RwLock;
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use kimquy_catalog::{BlockEntry, CatalogKind};
 use kimquy_content::ContentId;
@@ -13,7 +13,7 @@ use crate::{Catalogs, NodeConfig, NodeError};
 /// The node's blocklist.
 #[derive(Debug, Default)]
 pub struct Blocklist {
-  local: HashSet<ContentId>,
+  local: RwLock<HashSet<ContentId>>,
   from_feeds: RwLock<HashSet<ContentId>>,
 }
 
@@ -21,18 +21,17 @@ impl Blocklist {
   /// The blocklist of `config`, with the entries of the feeds kept in
   /// `catalogs`.
   pub fn load(config: &NodeConfig, catalogs: &Catalogs) -> Result<Self, NodeError> {
-    let blocklist = Self {
-      local: config.blocklist_local()?.into_iter().collect(),
-      from_feeds: RwLock::default(),
-    };
+    let blocklist = Self::default();
     blocklist.refresh(config, catalogs)?;
     Ok(blocklist)
   }
 
-  /// Reads the feeds of `config` again from `catalogs`. A feed the node has
-  /// not synced yet, or a catalog that is no blocklist feed, adds nothing.
-  /// Returns how many ContentIDs the feeds block.
+  /// Takes `blocklist.local` of `config` and reads the feeds of `config`
+  /// again from `catalogs`. A feed the node has not synced yet, or a catalog
+  /// that is no blocklist feed, adds nothing. Returns how many ContentIDs
+  /// the feeds block.
   pub fn refresh(&self, config: &NodeConfig, catalogs: &Catalogs) -> Result<usize, NodeError> {
+    *write(&self.local) = config.blocklist_local()?.into_iter().collect();
     let mut blocked = HashSet::new();
     for feed in config.blocklist_feeds()? {
       let Some(head) = catalogs.head(&feed)? else {
@@ -46,20 +45,22 @@ impl Blocklist {
       }
     }
     let count = blocked.len();
-    *self
-      .from_feeds
-      .write()
-      .unwrap_or_else(|poisoned| poisoned.into_inner()) = blocked;
+    *write(&self.from_feeds) = blocked;
     Ok(count)
   }
 
   /// Whether the node refuses `content`.
   pub fn contains(&self, content: &ContentId) -> bool {
-    self.local.contains(content)
-      || self
-        .from_feeds
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .contains(content)
+    read(&self.local).contains(content) || read(&self.from_feeds).contains(content)
   }
+}
+
+fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+  lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+  lock
+    .write()
+    .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

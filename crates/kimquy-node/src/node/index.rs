@@ -27,12 +27,12 @@ impl Node {
   /// whose head changed, or whose files kept whole changed where their text
   /// is indexed, and drops the entries of every other catalog.
   pub(super) async fn index(&self) -> Result<Vec<CatalogId>, NodeError> {
-    let mut wanted = self.config.subscriptions();
+    let mut wanted = self.config().subscriptions();
     wanted.extend(self.published()?);
     let mut heads = Vec::new();
     for catalog in &wanted {
       if let Some(head) = self.catalogs.head(catalog)? {
-        let contents = self.config.enabled("search.index_content", *catalog)?;
+        let contents = self.config().enabled("search.index_content", *catalog)?;
         let earlier = lock(&self.indexed).get(catalog).cloned();
         let bytes = head.encode()?;
         if contents || earlier.as_ref().is_none_or(|(head, _)| *head != bytes) {
