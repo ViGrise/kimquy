@@ -27,6 +27,10 @@ export function OptionRow({ option }: { option: Option }) {
   const set = useSetOptions()
   const id = useId()
   const shownDefault = useShownDefault(option)
+  // A file may set an option to its default, which changes nothing.
+  const changed =
+    option.origin !== "default" &&
+    written(option.value, option.kind) !== written(option.default, option.kind)
   const change = (value: OptionValue) =>
     set.mutate({
       options: { [option.name]: value },
@@ -39,7 +43,7 @@ export function OptionRow({ option }: { option: Option }) {
           <label htmlFor={id} id={`${id}-label`} className='font-semibold break-all'>
             {option.name}
           </label>
-          {option.origin !== "default" && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
+          {changed && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
           {!option.live && <Pill tone='quiet'>{t("settings.restartPill")}</Pill>}
         </div>
         {option.about && <p className='mt-0.5 text-sm text-muted'>{option.about}</p>}
