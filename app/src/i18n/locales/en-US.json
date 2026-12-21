@@ -466,7 +466,7 @@
     "noMatch": "No option has “{{words}}” in its name or description.",
     "changed": "{{name}} is changed.",
     "changedPill": "changed",
-    "restartPill": "after a restart",
+    "restartPill": "needs restart",
     "useDefault": "Use default",
     "on": "On",
     "off": "Off",
