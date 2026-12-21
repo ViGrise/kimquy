@@ -1,0 +1,57 @@
+import type { ReactNode } from "react"
+import { Link } from "react-router"
+import { Icon } from "./Icon"
+
+export function Page({
+  title,
+  note,
+  actions,
+  back,
+  children,
+}: {
+  title: string
+  note?: ReactNode
+  actions?: ReactNode
+  back?: { to: string; text: string }
+  children: ReactNode
+}) {
+  return (
+    <main className='flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 pt-4 pb-5'>
+      <header data-tauri-drag-region className='flex flex-wrap items-end justify-between gap-3'>
+        <div data-tauri-drag-region className='min-w-0'>
+          {back && (
+            <Link
+              to={back.to}
+              className='inline-flex min-h-6 items-center gap-1 text-sm font-semibold text-forest-600'
+            >
+              <Icon name='back' size={14} />
+              {back.text}
+            </Link>
+          )}
+          <h1
+            data-tauri-drag-region
+            className='font-display text-2xl leading-tight font-bold tracking-[-0.4px] wrap-anywhere'
+          >
+            {title}
+          </h1>
+          {note && (
+            <p data-tauri-drag-region className='text-sm text-muted'>
+              {note}
+            </p>
+          )}
+        </div>
+        <div className='flex flex-wrap gap-1.5'>{actions}</div>
+      </header>
+      {children}
+    </main>
+  )
+}
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className='flex flex-col items-start gap-2 py-1'>
+      <strong className='font-display text-lg font-bold'>{title}</strong>
+      {children}
+    </div>
+  )
+}

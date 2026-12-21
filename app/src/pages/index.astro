@@ -1,0 +1,25 @@
+---
+import Layout from "@/layouts/Layout.astro"
+
+// The app's script is processed into a file of its own, which the content
+// security policy of the node and the desktop app admits. React's fast
+// refresh needs its preamble before the app in development, which Astro adds
+// only to pages with islands.
+const refreshPreamble = import.meta.env.DEV
+  ? [
+      'import RefreshRuntime from "/@react-refresh"',
+      "RefreshRuntime.injectIntoGlobalHook(window)",
+      "window.$RefreshReg$ = () => {}",
+      "window.$RefreshSig$ = () => (type) => type",
+      "window.__vite_plugin_react_preamble_installed__ = true",
+    ].join("\n")
+  : undefined
+---
+
+<Layout>
+  <div id='root'></div>
+  {refreshPreamble && <script is:inline type='module' set:html={refreshPreamble} />}
+  <script>
+    import "@/app/main.tsx"
+  </script>
+</Layout>

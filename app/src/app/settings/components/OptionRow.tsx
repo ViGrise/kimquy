@@ -1,0 +1,167 @@
+import { twMerge } from "tailwind-merge"
+import { useId, useState } from "react"
+import { useTranslation } from "react-i18next"
+import { Button, INPUT_CLASS, Pill, Problem, Spinner, Switch } from "@/components/ui"
+import { useSetOptions } from "@/services/options/options.hook"
+import type { Option, OptionValue } from "@/services/options/options.type"
+import { readValue, written } from "@/utils/options"
+import { HINTS } from "../settings.constant"
+
+/** The default of an option, as the helper text names it. */
+function useShownDefault(option: Option): string {
+  const { t } = useTranslation()
+  const { default: value, kind } = option
+  if (value === null || (Array.isArray(value) && value.length === 0)) {
+    return t("settings.default.none")
+  }
+  if (kind === "flag") return value ? t("settings.default.on") : t("settings.default.off")
+  if ((kind === "count" || kind === "size") && value === 0) return t("settings.default.zero")
+  if (kind === "seconds" && typeof value === "number") {
+    return t("settings.default.seconds", { count: value })
+  }
+  return written(value, kind).replaceAll("\n", ", ")
+}
+
+export function OptionRow({ option }: { option: Option }) {
+  const { t } = useTranslation()
+  const set = useSetOptions()
+  const id = useId()
+  const shownDefault = useShownDefault(option)
+  const change = (value: OptionValue) =>
+    set.mutate({
+      options: { [option.name]: value },
+      done: t("settings.changed", { name: option.name }),
+    })
+  return (
+    <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-6 gap-y-2 border-b border-line-soft py-3 last:border-0 max-lg:grid-cols-1'>
+      <div className='min-w-0'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <label htmlFor={id} id={`${id}-label`} className='font-semibold break-all'>
+            {option.name}
+          </label>
+          {option.origin !== "default" && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
+          {!option.live && <Pill tone='quiet'>{t("settings.restartPill")}</Pill>}
+        </div>
+        {option.about && <p className='mt-0.5 text-sm text-muted'>{option.about}</p>}
+        <p className='mt-0.5 text-xs text-muted'>
+          {t("settings.default.label", { value: shownDefault })}
+        </p>
+      </div>
+      <div className='flex flex-col gap-1'>
+        <OptionControl id={id} option={option} change={change} busy={set.isPending} />
+        {set.error && <Problem>{set.error.message}</Problem>}
+      </div>
+    </div>
+  )
+}
+
+/** The control for an option, by its kind. */
+function OptionControl({
+  id,
+  option,
+  change,
+  busy,
+}: {
+  id: string
+  option: Option
+  change: (value: OptionValue) => void
+  busy: boolean
+}) {
+  const { t } = useTranslation()
+  const shown = written(option.value, option.kind)
+  const [text, setText] = useState(shown)
+  const [last, setLast] = useState(shown)
+  // A value changed elsewhere, or saved, replaces what the field shows.
+  if (shown !== last) {
+    setLast(shown)
+    setText(shown)
+  }
+  const edited = text !== shown
+  const reset = option.origin !== "default" && (
+    <Button disabled={busy} onClick={() => change(null)}>
+      {t("settings.useDefault")}
+    </Button>
+  )
+
+  if (option.kind === "flag") {
+    return (
+      <div className='flex items-center gap-2'>
+        <Switch
+          id={id}
+          labelledBy={`${id}-label`}
+          on={option.value === true}
+          busy={busy}
+          change={change}
+        />
+        <span className='text-sm text-muted'>
+          {option.value ? t("settings.on") : t("settings.off")}
+        </span>
+        {reset}
+      </div>
+    )
+  }
+
+  if (option.kind === "word") {
+    return (
+      <div className='flex items-center gap-2'>
+        <select
+          id={id}
+          value={String(option.value ?? "")}
+          disabled={busy}
+          onChange={(e) => change(e.target.value)}
+          className={twMerge(INPUT_CLASS, "select min-w-0")}
+        >
+          {option.choices.map((choice) => (
+            <option key={choice} value={choice}>
+              {choice}
+            </option>
+          ))}
+        </select>
+        {busy && <Spinner className='text-muted' />}
+        {reset}
+      </div>
+    )
+  }
+
+  const hint = HINTS[option.kind]
+  const save = () => change(readValue(text, option.kind))
+  return (
+    <div className='flex items-start gap-2'>
+      <div className='flex min-w-0 flex-1 items-center gap-2'>
+        {option.kind === "list" ? (
+          <textarea
+            id={id}
+            value={text}
+            rows={Math.max(2, Math.min(6, text.split("\n").length + 1))}
+            placeholder={t("settings.listPlaceholder")}
+            spellCheck={false}
+            onChange={(e) => setText(e.target.value)}
+            className={twMerge(INPUT_CLASS, "py-1.5 font-mono text-sm")}
+          />
+        ) : (
+          <input
+            id={id}
+            type='text'
+            inputMode={option.kind === "count" || option.kind === "seconds" ? "numeric" : undefined}
+            value={text}
+            placeholder={hint?.placeholder ?? t("settings.notSet")}
+            spellCheck={false}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && edited) save()
+            }}
+            className={INPUT_CLASS}
+          />
+        )}
+        {hint?.suffix && <span className='text-sm text-muted'>{t("settings.seconds")}</span>}
+      </div>
+      {edited ? (
+        <Button look='main' loading={busy} onClick={save}>
+          {t("common.save")}
+        </Button>
+      ) : (
+        reset
+      )}
+    </div>
+  )
+}

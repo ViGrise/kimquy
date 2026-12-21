@@ -1,0 +1,14 @@
+import type { Client } from "@/services/common/client.type"
+import type { Changed } from "@/services/options/options.type"
+import type { Folder, NewFile, NewFolder } from "./publishing.type"
+
+export const listFolders = (client: Client): Promise<Folder[]> => client.call("folders", undefined)
+
+export const addFolder = (client: Client, folder: NewFolder): Promise<Changed> =>
+  client.call("addFolder", folder)
+
+export const removeFolder = (client: Client, path: string): Promise<Changed> =>
+  client.call("removeFolder", { path })
+
+export const publishFile = (client: Client, file: NewFile): Promise<{ content: string }> =>
+  client.call("publishFile", file)

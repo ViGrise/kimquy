@@ -1,0 +1,55 @@
+import { type ReactNode, useEffect, useId, useRef } from "react"
+import { useTranslation } from "react-i18next"
+import { Icon } from "./Icon"
+
+export function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+}) {
+  const { t } = useTranslation()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const id = useId()
+  useEffect(() => {
+    const shown = dialog.current
+    shown?.showModal?.()
+    // showModal focuses the first control, the close button; start at the
+    // first field instead, or at the dialog itself when it has none.
+    const field = shown?.querySelector<HTMLElement>(
+      'input:not([type="hidden"], [disabled], [readonly]), select:not([disabled]), textarea:not([disabled])',
+    )
+    ;(field ?? shown)?.focus()
+    return () => shown?.close?.()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      tabIndex={-1}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      className='m-auto w-[min(500px,calc(100vw-32px))] bg-white p-4 text-ink backdrop:bg-forest-950/55'
+    >
+      <div className='mb-3 flex items-center justify-between gap-4'>
+        <h2 id={id} className='font-display text-xl font-bold tracking-tight'>
+          {title}
+        </h2>
+        <button
+          type='button'
+          aria-label={t("common.close")}
+          onClick={close}
+          className='-my-1 -mr-1.5 grid size-control place-items-center text-muted hover:bg-paper'
+        >
+          <Icon name='close' size={16} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}

@@ -1,0 +1,132 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { useCallback, useEffect, useRef } from "react"
+import { useClient } from "@/providers/ClientProvider"
+import { STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
+import { getOverview, getState, getStatus, startNode } from "./node.service"
+import type { Catalog, Status } from "./node.type"
+
+export const NODE_QUERY_KEY = {
+  STATE: ["node", "state"] as const,
+  OVERVIEW: ["node", "overview"] as const,
+  STATUS: (catalog: string) => ["node", "status", catalog] as const,
+}
+
+/** What the node is doing, asked often while it starts. */
+export function useNodeState() {
+  const client = useClient()
+  return useQuery({
+    queryKey: NODE_QUERY_KEY.STATE,
+    queryFn: () => getState(client),
+    refetchInterval: (query) =>
+      query.state.data?.node.state === "running" ? false : STARTING_POLL,
+  })
+}
+
+/** The node at a glance, kept on screen while the node restarts. */
+export function useOverview(running: boolean) {
+  const client = useClient()
+  return useQuery({
+    queryKey: NODE_QUERY_KEY.OVERVIEW,
+    queryFn: () => getOverview(client),
+    enabled: running,
+    placeholderData: keepPreviousData,
+  })
+}
+
+const statusQuery = (client: ReturnType<typeof useClient>, catalog: string) => ({
+  queryKey: NODE_QUERY_KEY.STATUS(catalog),
+  queryFn: () => getStatus(client, catalog),
+  staleTime: STATUS_AGE,
+  // A status asks every holder, so an event of the node does not ask again.
+  meta: { live: false },
+})
+
+/** The status of a catalog, as far as it was asked. */
+export function useStatus(catalog: string) {
+  const client = useClient()
+  return useQuery({ ...statusQuery(client, catalog), enabled: false })
+}
+
+/** Asks for the status of `catalog` now. */
+export function useCheckStatus() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useCallback(
+    (catalog: string) =>
+      queryClient.fetchQuery({ ...statusQuery(client, catalog), staleTime: 0 }).then(() => {}),
+    [client, queryClient],
+  )
+}
+
+/**
+ * Keeps the status of each content catalog: asks for one when it is older
+ * than STATUS_AGE or the catalog's entries changed, one catalog at a time,
+ * so a node with many catalogs is not asked for all at once.
+ */
+export function useStatusRounds(catalogs: Catalog[]) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  // The entries of each catalog when its status was last asked.
+  const asked = useRef(new Map<string, number>())
+  const due = catalogs
+    .filter((c) => c.kind === "content")
+    .map((c) => `${c.id}:${c.entries}`)
+    .join(" ")
+  useEffect(() => {
+    let stopped = false
+    const check = async () => {
+      for (const [id = "", text = ""] of due.split(" ").map((c) => c.split(":"))) {
+        if (stopped) return
+        if (!id) continue
+        const entries = Number(text)
+        const changed = asked.current.has(id) && asked.current.get(id) !== entries
+        asked.current.set(id, entries)
+        // A catalog whose status fails is asked again when it is due.
+        await queryClient
+          .fetchQuery({ ...statusQuery(client, id), staleTime: changed ? 0 : STATUS_AGE })
+          .catch(() => {})
+      }
+    }
+    void check()
+    const timer = window.setInterval(check, STATUS_ROUND)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [due, client, queryClient])
+}
+
+/** The statuses asked so far, by catalog. */
+export function useStatuses(catalogs: Catalog[]): Record<string, Status | undefined> {
+  const client = useClient()
+  const statuses = useQueries({
+    queries: catalogs.map((c) => ({ ...statusQuery(client, c.id), enabled: false })),
+  })
+  return Object.fromEntries(catalogs.map((c, i) => [c.id, statuses[i]?.data]))
+}
+
+export function useStartNode() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => startNode(client),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: NODE_QUERY_KEY.STATE }),
+  })
+}
+
+/**
+ * The state and overview of a node that answers. The app's layout shows the
+ * pages only once both are there.
+ */
+export function useNode() {
+  const state = useNodeState().data
+  const overview = useOverview(state?.node.state === "running").data
+  if (!state || !overview) throw new Error("the node has not answered yet")
+  return { state, overview }
+}

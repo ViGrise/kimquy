@@ -1,0 +1,35 @@
+import type { IconName } from "@/components/ui"
+
+export enum ROUTER {
+  OVERVIEW = "/",
+  OVERVIEW_ALIAS = "/overview",
+  EXPLORE = "/explore",
+  CATALOG = "/catalog/:id",
+  STORAGE = "/storage",
+  PUBLISHING = "/publishing",
+  NETWORK = "/network",
+  SETTINGS = "/settings",
+  NOT_FOUND = "*",
+}
+
+/** The path of a catalog's page. */
+export const catalogPath = (id: string) => ROUTER.CATALOG.replace(":id", id)
+
+export interface NavItem {
+  to: ROUTER
+  /** The i18n key of its name. */
+  name: string
+  icon: IconName
+  /** Routes whose pages show this item as the current one. */
+  also?: ROUTER[]
+}
+
+/** The pages in the sidebar, in order. */
+export const NAV: NavItem[] = [
+  { to: ROUTER.OVERVIEW, name: "layout.nav.overview", icon: "grid", also: [ROUTER.OVERVIEW_ALIAS] },
+  { to: ROUTER.EXPLORE, name: "layout.nav.explore", icon: "search", also: [ROUTER.CATALOG] },
+  { to: ROUTER.STORAGE, name: "layout.nav.storage", icon: "disk" },
+  { to: ROUTER.PUBLISHING, name: "layout.nav.publishing", icon: "folder" },
+  { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes" },
+  { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear" },
+]

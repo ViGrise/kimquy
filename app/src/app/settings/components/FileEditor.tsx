@@ -1,0 +1,83 @@
+import { useId, useState } from "react"
+import { useTranslation } from "react-i18next"
+import { Button, Loading, Note, Panel, Problem } from "@/components/ui"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { useConfigCheck, useConfigText, useWriteConfig } from "@/services/options/options.hook"
+import { CHECK_DELAY } from "../settings.constant"
+
+/** The configuration file as text, checked as it is typed and saved only when the node accepts it. */
+export function FileEditor() {
+  const { t } = useTranslation()
+  const file = useConfigText()
+  const write = useWriteConfig()
+  const [text, setText] = useState<string>()
+  const id = useId()
+  const loaded = file.data?.text
+  const current = text ?? loaded ?? ""
+  const edited = text !== undefined && text !== loaded
+  const settled = useDebouncedValue(edited ? current : undefined, CHECK_DELAY)
+  const check = useConfigCheck(settled)
+  const checked = settled === current && check.data ? check.data : undefined
+
+  if (file.isPending) {
+    return (
+      <Panel>
+        <Loading text={t("settings.file.loading")} />
+      </Panel>
+    )
+  }
+  return (
+    <Panel>
+      <div className='mb-2 flex flex-wrap items-baseline justify-between gap-2'>
+        <label htmlFor={id} className='font-semibold'>
+          {file.data?.path ?? t("settings.file.label")}
+        </label>
+        <span className='text-sm text-muted'>{t("settings.file.note")}</span>
+      </div>
+      <textarea
+        id={id}
+        value={current}
+        rows={24}
+        spellCheck={false}
+        autoCapitalize='off'
+        autoCorrect='off'
+        aria-invalid={checked?.ok === false}
+        aria-describedby={`${id}-check`}
+        onChange={(e) => setText(e.target.value)}
+        className='w-full resize-y border border-line-strong bg-white px-3 py-2 font-mono text-sm leading-relaxed'
+      />
+      <div id={`${id}-check`} className='mt-2' aria-live='polite'>
+        {!edited ? (
+          <p className='text-sm text-muted'>{t("settings.file.unchanged")}</p>
+        ) : !checked ? (
+          <Loading text={t("settings.file.checking")} className='min-h-0 text-sm' />
+        ) : checked.ok ? (
+          <Note tone='good' title={t("settings.file.accepted")} />
+        ) : (
+          <Note tone='bad' title={t("settings.file.refused")}>
+            <span className='font-mono text-sm whitespace-pre-wrap'>{checked.error}</span>
+          </Note>
+        )}
+      </div>
+      <div className='mt-3 flex flex-wrap gap-1.5'>
+        <Button
+          look='main'
+          loading={write.isPending}
+          disabled={!edited || checked?.ok !== true}
+          onClick={() =>
+            write.mutate(
+              { text: current, done: t("settings.file.saved") },
+              { onSuccess: () => setText(undefined) },
+            )
+          }
+        >
+          {t("common.save")}
+        </Button>
+        <Button disabled={!edited || write.isPending} onClick={() => setText(undefined)}>
+          {t("settings.file.discard")}
+        </Button>
+      </div>
+      {write.error && <Problem>{write.error.message}</Problem>}
+    </Panel>
+  )
+}

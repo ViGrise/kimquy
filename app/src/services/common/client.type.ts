@@ -1,0 +1,54 @@
+import type { FilesPage, ListedCatalog, NewCatalog } from "@/services/catalogs/catalogs.type"
+import type { AppState, Overview, Status } from "@/services/node/node.type"
+import type {
+  Changed,
+  ConfigCheck,
+  ConfigText,
+  Option,
+  OptionValue,
+} from "@/services/options/options.type"
+import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishing.type"
+import type { Hit, SearchQuery } from "@/services/search/search.type"
+
+/** Every call of kimquy-api, with its parameters and its answer. */
+export interface Calls {
+  state: [undefined, AppState]
+  overview: [undefined, Overview]
+  status: [{ catalog: string }, Status]
+  files: [{ catalog: string; after?: string }, FilesPage]
+  listed: [undefined, ListedCatalog[]]
+  search: [SearchQuery, Hit[]]
+  options: [{ catalog?: string }, Option[]]
+  setOptions: [{ catalog?: string; options: Record<string, OptionValue> }, Changed]
+  configText: [undefined, ConfigText]
+  checkConfig: [{ text: string }, ConfigCheck]
+  writeConfig: [{ text: string }, Changed]
+  follow: [{ catalog: string; space: number }, Changed]
+  unfollow: [{ catalog: string }, Changed]
+  createCatalog: [NewCatalog, { id: string }]
+  publishFile: [NewFile, { content: string }]
+  folders: [undefined, Folder[]]
+  addFolder: [NewFolder, Changed]
+  removeFolder: [{ path: string }, Changed]
+}
+
+export type Method = keyof Calls
+export type Params<M extends Method> = Calls[M][0]
+export type Answer<M extends Method> = Calls[M][1]
+
+/** Where calls go: to the app's own process in the desktop app, through it to a node on another machine, or over HTTP to the node that served the page. */
+export interface Client {
+  /** Whether paths are on this computer, so file dialogs can pick them. */
+  desktop: boolean
+  /** The address of the remote node the desktop app shows; null for its own. */
+  remote: string | null
+  call<M extends Method>(method: M, params: Params<M>): Promise<Answer<M>>
+  startNode(): Promise<void>
+  openFile(content: string): Promise<void>
+  saveFile(content: string, name: string): Promise<void>
+  /** Asks for a file or folder; null when the person gives none. */
+  pick(what: "file" | "folder"): Promise<string | null>
+  pickNew(name: string): Promise<string | null>
+  /** Calls `changed` when the node did something. Returns how to stop. */
+  watch(changed: () => void): () => void
+}

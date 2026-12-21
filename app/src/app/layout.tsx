@@ -1,0 +1,110 @@
+import { useEffect, useRef } from "react"
+import { useTranslation } from "react-i18next"
+import { Outlet } from "react-router"
+import { WindowButtons, windowFrame } from "@/components/WindowButtons"
+import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
+import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
+import { Sidebar } from "@/layouts/Sidebar"
+import { SignedOut } from "@/services/common/client"
+import { useNodeState, useOverview, useStartNode, useStatusRounds } from "@/services/node/node.hook"
+import { useGlobalStore } from "@/stores/useGlobalStore"
+import SignedOutPage from "./signed-out"
+
+/** The sidebar and the page, once the node answers; what the node does until then. */
+export default function Layout() {
+  const { t } = useTranslation()
+  const state = useNodeState()
+  const running = state.data?.node.state === "running"
+  const overview = useOverview(running)
+  const start = useStartNode()
+  useStatusRounds(overview.data?.catalogs ?? [])
+  useDesktopContextMenu()
+  const frame = windowFrame()
+
+  if (state.error instanceof SignedOut) return <SignedOutPage />
+
+  let content
+  if (state.data?.node.state === "failed") {
+    content = (
+      <Page title={t("layout.failed.title")}>
+        <div className='max-w-2xl'>
+          <Note tone='bad' title={state.data.node.reason}>
+            <p>{t("layout.failed.text", { config: state.data.config })}</p>
+            <div>
+              <Button look='main' loading={start.isPending} onClick={() => start.mutate()}>
+                {t("layout.failed.start")}
+              </Button>
+            </div>
+          </Note>
+        </div>
+      </Page>
+    )
+  } else if (!state.data || !overview.data) {
+    const trouble = state.error ?? overview.error
+    content = (
+      <Page title={trouble ? t("layout.noAnswer.title") : t("layout.starting.title")}>
+        {trouble ? (
+          <p className='text-muted'>{trouble.message}</p>
+        ) : (
+          <Loading text={t("layout.starting.text")} />
+        )}
+      </Page>
+    )
+  } else {
+    content = (
+      <div className='flex min-w-0 flex-1 flex-col'>
+        {!running && <RestartBanner />}
+        <WaitingBanner running={running} />
+        <Outlet />
+      </div>
+    )
+  }
+
+  return (
+    <div className='flex h-screen max-md:flex-col' data-frame={frame}>
+      <WindowButtons frame={frame} />
+      <Sidebar frame={frame} state={state.data} overview={overview.data} />
+      {content}
+    </div>
+  )
+}
+
+/** Shown over the pages while the node restarts, which keep what they last showed. */
+function RestartBanner() {
+  const { t } = useTranslation()
+  return (
+    <div
+      role='status'
+      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-5 py-1.5 text-sm text-warn-ink'
+    >
+      <Spinner size={12} />
+      {t("layout.restarting")}
+    </div>
+  )
+}
+
+/** Names the options that wait for the program that runs the node to restart it. */
+function WaitingBanner({ running }: { running: boolean }) {
+  const { t } = useTranslation()
+  const waiting = useGlobalStore((s) => s.waitingForRestart)
+  const clear = useGlobalStore((s) => s.clearWaiting)
+  // A node that went away and came back read its configuration file again.
+  const wasRunning = useRef(running)
+  useEffect(() => {
+    if (running && !wasRunning.current) clear()
+    wasRunning.current = running
+  }, [running, clear])
+  if (waiting.length === 0) return null
+  return (
+    <div
+      role='status'
+      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-5 py-1.5 text-sm text-warn-ink'
+    >
+      <Icon name='restart' size={14} />
+      <span className='min-w-0 flex-1'>{t("layout.waiting", { options: waiting.join(", ") })}</span>
+      <button type='button' onClick={clear} className='min-h-6 px-2 font-semibold underline'>
+        {t("common.dismiss")}
+      </button>
+    </div>
+  )
+}

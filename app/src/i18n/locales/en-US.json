@@ -1,0 +1,513 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "dismiss": "Dismiss",
+    "save": "Save",
+    "copyFailed": "It could not be copied.",
+    "loadingSettings": "Loading the settings",
+    "catalogById": "Catalog {{id}}",
+    "change": {
+      "restarting": "{{done}} The node restarts to use it.",
+      "restartNeeded": "{{done}} Restart the node to use it."
+    },
+    "ago": {
+      "now": "just now",
+      "minutes": "{{count}} min ago",
+      "hours": "{{count}} h ago",
+      "days_one": "{{count, number}} day ago",
+      "days_other": "{{count, number}} days ago"
+    },
+    "license": {
+      "public-domain": "Public domain",
+      "LicenseRef-own-work": "Own work",
+      "unknown": "Unknown"
+    },
+    "health": {
+      "checking": "Checking",
+      "empty": "No files yet",
+      "unknown": "Not known yet",
+      "atRisk": "Files at risk",
+      "needsHolders_one": "Needs {{count}} holder",
+      "needsHolders_other": "Needs {{count}} holders",
+      "rebuilding": "Rebuilding",
+      "healthy": "Healthy"
+    },
+    "pieces": {
+      "bar": "{{live}} of {{all}} pieces live, {{target}} to keep",
+      "grid": "{{live}} of {{all}} pieces live"
+    },
+    "file": {
+      "download": "Download",
+      "open": "Open",
+      "save": "Save",
+      "saved": "{{name}} is checked and saved."
+    },
+    "space": {
+      "label": "Space you give",
+      "none": "None, read only"
+    },
+    "follow": {
+      "open": "Follow a catalog",
+      "titleNamed": "Follow {{name}}",
+      "id": "Catalog ID",
+      "idPlaceholder": "64 letters and digits",
+      "idInvalid": "An ID has 64 digits and letters from a to f.",
+      "spaceNote": "The space holds pieces of the catalog’s files for everyone. You can search and read the catalog either way.",
+      "submit": "Follow",
+      "done": "Following. Its files appear once another node has sent them."
+    },
+    "sharing": {
+      "readsOn": "Files you read are shared.",
+      "readsOff": "Your reads stay private."
+    }
+  },
+  "layout": {
+    "couldNotStart": "Kimquy could not start: {{reason}}",
+    "nav": {
+      "label": "Main",
+      "overview": "Overview",
+      "explore": "Explore",
+      "storage": "Storage",
+      "publishing": "Publishing",
+      "network": "Network",
+      "settings": "Settings"
+    },
+    "state": {
+      "looking": "Looking for the node",
+      "running": "This node is running",
+      "starting": "Starting",
+      "stopped": "Stopped",
+      "noContacts": "It knows no other node yet",
+      "contacts_one": "It knows {{count, number}} other node",
+      "contacts_other": "It knows {{count, number}} other nodes"
+    },
+    "invite": {
+      "copy": "Copy invite",
+      "copied": "Invite copied. Another node joins with it."
+    },
+    "nodes": {
+      "label": "Node",
+      "thisComputer": "This computer",
+      "thisNode": "This node",
+      "remove": "Remove {{name}}",
+      "add": "Add a node…",
+      "addTitle": "Add a node",
+      "addNote": "A node on another machine that serves the web interface with web.listen. Paste the line kimquy run prints there, with the access token after #.",
+      "address": "Address",
+      "addressPlaceholder": "http://192.0.2.5:8433/#…",
+      "name": "Name",
+      "namePlaceholder": "Library server",
+      "nameNote": "How the menu names it; the address when left empty",
+      "clearTitle": "The token crosses the network unencrypted",
+      "clearText": "Anyone on the way can read it and control that node. Reach it through an SSH tunnel or a proxy with HTTPS instead.",
+      "addSubmit": "Add and switch"
+    },
+    "window": {
+      "minimize": "Minimize",
+      "maximize": "Maximize or restore"
+    },
+    "failed": {
+      "title": "The node stopped",
+      "text": "Its settings are in {{config}}. Correct what is wrong, then start it again.",
+      "start": "Start the node"
+    },
+    "starting": {
+      "title": "Starting the node",
+      "text": "It opens its store and looks for other nodes. This takes a few seconds."
+    },
+    "noAnswer": {
+      "title": "The node does not answer"
+    },
+    "restarting": "The node restarts to use the changed settings. The pages show what it last said.",
+    "waiting": "Restart the node to use {{options}}."
+  },
+  "signedOut": {
+    "title": "This browser has no access yet",
+    "text": "Open the address that <code>kimquy run</code> prints after <code>web</code>. It ends with the access token, and this browser keeps a session after that."
+  },
+  "notFound": {
+    "title": "No such page",
+    "text": "The address names no page of Kimquy.",
+    "home": "Go to the overview"
+  },
+  "overview": {
+    "title": "Overview",
+    "note_one": "Your node helps preserve {{count, number}} catalog.",
+    "note_other": "Your node helps preserve {{count, number}} catalogs.",
+    "external": "It runs in another program on this computer.",
+    "publish": "Publish files",
+    "metric": {
+      "held": "Storage held",
+      "heldOf": "of the {{given}} you give",
+      "own": "your own files",
+      "files": "Files held",
+      "filesNote": "whole or in pieces",
+      "proven": "Proven holders",
+      "provenNote": "passed this node’s audits",
+      "below": "Files below target",
+      "checking": "still checking",
+      "belowNote": "with too few live pieces"
+    },
+    "health": {
+      "title": "Catalog health",
+      "note": "Live pieces of the weakest file. The line marks how many to keep.",
+      "live": "{{live}} of {{all}}"
+    },
+    "attention": {
+      "title": "Needs attention",
+      "none": "Nothing. Every catalog checked is healthy.",
+      "open": "Open the catalog",
+      "lostTitle_one": "{{name}}: {{count, number}} file cannot be rebuilt from the network",
+      "lostTitle_other": "{{name}}: {{count, number}} files cannot be rebuilt from the network",
+      "holdersTitle": "{{name}} has {{holders}} of {{all}} holders",
+      "rebuildingTitle_one": "{{name}}: {{count, number}} file being rebuilt",
+      "rebuildingTitle_other": "{{name}}: {{count, number}} files being rebuilt",
+      "lostText": "They come back when a holder returns, or from a source their publisher named.",
+      "shareText": "Share the catalog ID or this node’s invite, so others can give it space.",
+      "holdersText": "Files still rebuild from any {{needed}} pieces. Give it more space, or tell others about it.",
+      "rebuildingText": "Holders are restoring the pieces they lost. Nothing to do."
+    },
+    "activity": {
+      "title": "Recent activity",
+      "none": "Nothing happened since the node started.",
+      "event": "Event",
+      "catalog": "Catalog",
+      "when": "When",
+      "fetched_one": "Took {{count, number}} piece to hold",
+      "fetched_other": "Took {{count, number}} pieces to hold",
+      "rebuilt_one": "Rebuilt {{count, number}} piece",
+      "rebuilt_other": "Rebuilt {{count, number}} pieces",
+      "released_one": "Let go of {{count, number}} removed file",
+      "released_other": "Let go of {{count, number}} removed files",
+      "published_one": "Published {{count, number}} file",
+      "published_other": "Published {{count, number}} files",
+      "holdersLost_one": "{{count, number}} holder failed the audits",
+      "holdersLost_other": "{{count, number}} holders failed the audits",
+      "trouble": "Something went wrong",
+      "recovered": "Works again"
+    },
+    "first": {
+      "title": "Welcome to Kimquy",
+      "note": "Your node runs. Two steps put it to work.",
+      "joinNote": "Someone who runs a node gives you its invite.",
+      "onNetwork": "You are on a network",
+      "join": "Join a network",
+      "contacts_one": "This node knows {{count, number}} other node. You can add more invites on the <link>Network</link> page.",
+      "contacts_other": "This node knows {{count, number}} other nodes. You can add more invites on the <link>Network</link> page.",
+      "followTitle": "Follow a catalog, or publish your own",
+      "followText": "A catalog lists files with their licenses. Following one lets you search and read it, and the space you give it helps keep it.",
+      "create": "Create a catalog"
+    }
+  },
+  "explore": {
+    "title": "Explore",
+    "note": "Search runs on your node. No other node sees what you look for.",
+    "followById": "Follow by ID",
+    "search": "Search",
+    "searchPlaceholder": "Titles, authors, text of files you keep whole",
+    "show": "Show",
+    "catalogs": "Catalogs",
+    "files": "Files",
+    "following": "Following",
+    "loadingCatalogs": "Loading the catalogs",
+    "searching": "Searching",
+    "about": {
+      "published": "Published by this node",
+      "directory": "A directory of catalogs",
+      "blocklist": "A list of blocked files",
+      "waiting": "Waiting for another node to send it",
+      "listedBy": "Listed by {{directory}}"
+    },
+    "noCatalogMatch": "No catalog matches",
+    "noCatalogMatchText": "Try other words, or look for files.",
+    "noCatalogs": "No catalogs yet",
+    "noCatalogsText": "Follow a catalog by its ID. Following a directory brings the catalogs it lists here.",
+    "ask": "What are you looking for?",
+    "askText": "Type words from a title, an author or a description in the catalogs you follow.",
+    "noFileMatch": "No file matches “{{words}}”",
+    "noFileMatchText": "Every word has to match. Try fewer, or follow more catalogs.",
+    "found_one": "{{count, number}} file, the best matches first",
+    "found_other": "{{count, number}} files, the best matches first",
+    "column": {
+      "catalog": "Catalog",
+      "entries": "Entries",
+      "follow": "Follow",
+      "file": "File",
+      "license": "License",
+      "size": "Size",
+      "read": "Read"
+    }
+  },
+  "catalog": {
+    "notFollowed": "Not followed",
+    "notFollowedText": "This node does not follow the catalog {{id}}.",
+    "signedHere": "Published and signed by this node",
+    "signedByPublisher": "Signed by its publisher",
+    "copyId": "Copy catalog ID",
+    "idCopied": "Catalog ID copied. Others follow the catalog with it.",
+    "unfollow": "Stop following",
+    "pieces": {
+      "asking": "Asking its holders",
+      "askingText": "Each holder says which pieces it has. This can take a minute.",
+      "entries_one": "{{count, number}} entry",
+      "entries_other": "{{count, number}} entries",
+      "waiting": "Waiting for the catalog",
+      "noPieces": "This catalog lists other catalogs or blocked files, so it has no pieces to hold.",
+      "waitingText": "No node that has it answered yet. Your node asks again every few minutes.",
+      "noFiles": "No files yet",
+      "noFilesText": "Pieces appear here once the catalog lists a file.",
+      "live": "{{live}} of {{all}} pieces are live",
+      "lost": "The weakest file needs {{needed}} pieces to be rebuilt, so it has to come from a returning holder or another source.",
+      "exact": "Exactly enough to rebuild the weakest file. Losing one more would end it.",
+      "spare": "This is the weakest file. Any {{needed}} pieces rebuild it, so it survives losing {{spare}} more.",
+      "square": "Each square is a piece on a different machine.",
+      "missing_one": "{{count, number}} more holder would give every piece a machine of its own.",
+      "missing_other": "{{count, number}} more holders would give every piece a machine of its own.",
+      "below_one": "{{count, number}} file of {{files}} is below the number to keep.",
+      "below_other": "{{count, number}} files of {{files}} are below the number to keep.",
+      "again": "Ask again"
+    },
+    "part": {
+      "title": "Your part",
+      "note": "This node holds {{used}} of this catalog",
+      "lessThanHeld": "The node keeps what it holds until others have it, and takes nothing more.",
+      "spaceDone": "You give {{space}}.",
+      "whole": "Keep every file whole",
+      "wholeNote": "As ordinary files you can read offline, within the space you give",
+      "wholeOn": "Files are kept whole.",
+      "wholeOff": "Pieces only.",
+      "share": "Share files you read",
+      "shareNote": "Others can fetch them from you, and see which"
+    },
+    "files": {
+      "title": "Files",
+      "count_one": "{{count, number}} file",
+      "count_other": "{{count, number}} files",
+      "loading": "Loading the files",
+      "none": "The catalog lists no file yet.",
+      "where": "Where",
+      "more": "Show more",
+      "held": {
+        "whole": "On this computer",
+        "pieces": "Pieces here, rest from the network",
+        "no": "From the network"
+      }
+    },
+    "leave": {
+      "title": "Stop following {{name}}?",
+      "text": "The node stops updating the catalog and holding new pieces for it. Others lose the {{space}} you give.",
+      "keep": "Keep following",
+      "done": "You no longer follow the catalog."
+    }
+  },
+  "storage": {
+    "title": "Storage",
+    "note": "Everything the node holds is in {{store}}.",
+    "held": "{{used}} held",
+    "free": "{{free}} of the {{given}} you give is free",
+    "empty": "Nothing is held yet",
+    "bar_one": "{{used}} held in {{count, number}} catalog",
+    "bar_other": "{{used}} held in {{count, number}} catalogs",
+    "ownFiles": "Your own files",
+    "change": "Change",
+    "open": "Open",
+    "column": {
+      "held": "Held",
+      "given": "You give",
+      "space": "Space"
+    },
+    "sharing": {
+      "title": "Sharing",
+      "readsNote": "Uses up to {{cache}}. Others can see which files.",
+      "healing": "Rebuild lost pieces",
+      "healingNote": "Puts back pieces whose holders went away",
+      "healingOn": "The node rebuilds lost pieces.",
+      "healingOff": "The node leaves rebuilding to others.",
+      "bittorrent": "Use BitTorrent",
+      "bittorrentNote": "Reads from swarms and seeds what you hold. A swarm shows this computer’s IP address to everyone in it.",
+      "bittorrentOn": "The node joins swarms.",
+      "bittorrentOff": "The node leaves every swarm."
+    }
+  },
+  "publishing": {
+    "title": "Publishing",
+    "note": "What you publish is signed by this node and stays available to everyone who follows it.",
+    "yours": "Your catalogs",
+    "first": {
+      "title": "Create a catalog first",
+      "text": "A catalog is a signed list of files with their licenses. Others follow it to read and to help keep what is in it."
+    },
+    "folders": {
+      "title": "Publish folders",
+      "note": "Every file you put in one is published. The files stay where they are.",
+      "add": "Add a folder",
+      "loading": "Loading the folders",
+      "none": "No folder is published.",
+      "published_one": "{{count, number}} file in {{catalog}}",
+      "published_other": "{{count, number}} files in {{catalog}}",
+      "remove": "Stop publishing",
+      "removed": "The folder is no longer watched. What it published stays.",
+      "andMore_one": " and {{count, number}} more",
+      "andMore_other": " and {{count, number}} more",
+      "pending_one": "{{count, number}} file waits for a license",
+      "pending_other": "{{count, number}} files wait for a license",
+      "pendingText": "{{names}}. Put a file such as <code>name.pdf.kimquy.toml</code> with a <code>license</code> line beside each.",
+      "skipped_one": "{{count, number}} file left out",
+      "skipped_other": "{{count, number}} files left out",
+      "waiting_one": "{{count, number}} new file will be published in a moment.",
+      "waiting_other": "{{count, number}} new files will be published in a moment."
+    },
+    "path": {
+      "placeholder": "/full/path",
+      "note": "A path on the node’s machine",
+      "none": "None chosen",
+      "choose": "Choose"
+    },
+    "catalog": {
+      "title": "Create a catalog",
+      "name": "Name",
+      "contact": "Contact for complaints",
+      "contactNote": "Everyone who follows the catalog sees this address.",
+      "key": "Where to write the recovery key",
+      "keyName": "{{name}} recovery.key",
+      "keyNote": "The recovery key takes the catalog back if this computer is lost or stolen. Keep it on a USB stick or on paper, away from this computer.",
+      "submit": "Create",
+      "done": "Catalog created. Move its recovery key somewhere safe."
+    },
+    "file": {
+      "title": "Publish a file",
+      "file": "File",
+      "name": "Title",
+      "nameNote": "The file name when left empty",
+      "license": "License",
+      "basis": "Why it is in the public domain",
+      "basisPlaceholder": "Author died in 1940",
+      "where": "In which countries",
+      "wherePlaceholder": "US, VN, or * for everywhere",
+      "credit": "Credit",
+      "creditNote": "Names the license asks to show",
+      "ownWork": "Other nodes keep copies only under an open license, so this file depends on your computer.",
+      "mayShare": "Publish only what you may share. Others can keep copies.",
+      "submit": "Publish",
+      "done": "Published."
+    },
+    "folder": {
+      "title": "Add a publish folder",
+      "folder": "Folder",
+      "license": "License of its files",
+      "noLicense": "None, files wait until each has one",
+      "everyFile": "Every file in the folder is published, also the ones you add later.",
+      "waits": "Nothing is published until a file has a license beside it.",
+      "submit": "Add the folder",
+      "done": "The node watches the folder."
+    },
+    "licenses": {
+      "CC0-1.0": "CC0, no rights reserved",
+      "CC-BY-4.0": "CC BY 4.0, credit",
+      "CC-BY-SA-4.0": "CC BY-SA 4.0, credit and share alike",
+      "CC-BY-NC-4.0": "CC BY-NC 4.0, credit, no commerce",
+      "public-domain": "Public domain",
+      "Apache-2.0": "Apache 2.0",
+      "MIT": "MIT",
+      "LicenseRef-own-work": "My own work, no open license yet"
+    }
+  },
+  "network": {
+    "title": "Network",
+    "contacts_one": "This node knows {{count, number}} other node.",
+    "contacts_other": "This node knows {{count, number}} other nodes.",
+    "noContacts": "This node knows no other node yet.",
+    "nodeId": "Node ID",
+    "invite": {
+      "title": "Your invite",
+      "note": "Another node joins the network through this one with it.",
+      "none": "Others cannot reach this node yet. It has no public address, and no relay answered."
+    },
+    "join": {
+      "title": "Join through another node",
+      "inUse_one": "{{count, number}} invite in use at each start",
+      "inUse_other": "{{count, number}} invites in use at each start",
+      "invite": "Invite of another node",
+      "invitePlaceholder": "kimquy1:…",
+      "submit": "Join",
+      "done": "Joining through that node."
+    },
+    "relays": {
+      "title": "Relays",
+      "note": "A relay carries encrypted traffic for nodes that cannot connect directly.",
+      "remove": "Remove",
+      "removed": "Relay removed.",
+      "address": "Relay address",
+      "addressPlaceholder": "https://relay.example.org",
+      "add": "Add relay",
+      "added": "Relay added."
+    },
+    "hide": {
+      "label": "Hide this node’s IP address",
+      "note": "Everything goes through the relays, which is slower. Needs at least one relay.",
+      "on": "Other nodes see only your relay.",
+      "off": "Direct connections are back."
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "note": "Every option of the node. The other pages hold the ones most people need.",
+    "edit": "Edit",
+    "mode": {
+      "options": "Options",
+      "file": "Settings file"
+    },
+    "store": "Store folder",
+    "version": "Version",
+    "find": "Find an option",
+    "findPlaceholder": "relays, quota, rate",
+    "groupsLabel": "Option groups",
+    "noMatch": "No option has “{{words}}” in its name or description.",
+    "changed": "{{name}} is changed.",
+    "changedPill": "changed",
+    "restartPill": "after a restart",
+    "useDefault": "Use default",
+    "on": "On",
+    "off": "Off",
+    "notSet": "not set",
+    "listPlaceholder": "One per line",
+    "seconds": "seconds",
+    "default": {
+      "label": "Default: {{value}}",
+      "none": "none",
+      "on": "on",
+      "off": "off",
+      "zero": "0, no limit or none",
+      "seconds": "{{count}} s"
+    },
+    "groups": {
+      "network": "Network",
+      "storage": "Storage",
+      "licenses": "Licenses",
+      "sharing": "Sharing",
+      "serve": "Serving",
+      "web": "Web interface",
+      "audits": "Audits",
+      "healing": "Healing",
+      "blocklist": "Blocklist",
+      "reputation": "Reputation",
+      "search": "Search",
+      "cache": "Cache",
+      "ip_data": "IP data",
+      "bittorrent": "BitTorrent",
+      "sources": "Sources"
+    },
+    "file": {
+      "label": "Settings file",
+      "loading": "Loading the settings file",
+      "note": "Comments and layout are kept. The node checks the file before it is saved.",
+      "unchanged": "No changes.",
+      "checking": "Checking",
+      "accepted": "The node accepts this file.",
+      "refused": "The node would refuse this file",
+      "saved": "The settings file is saved.",
+      "discard": "Discard changes"
+    }
+  }
+}
