@@ -210,6 +210,14 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
   });
   assert!(read.is_err(), "the blocklist applies at once: {read:?}");
 
+  // Set back to the value the node started with, the option waits no more.
+  let started = fs::read_to_string(&config)?.replace("dht_per_range = 5\n", "");
+  fs::write(&config, started)?;
+  let reloaded = send(&Request::Reload {
+    config: config.clone(),
+  })?;
+  assert_eq!(reloaded, Reply::Reloaded(vec![]));
+
   assert_eq!(send(&Request::Restart)?, Reply::Restarting);
   tokio::time::timeout(Duration::from_secs(5), restarts.notified())
     .await

@@ -1,7 +1,7 @@
 import { create } from "zustand"
 
 interface GlobalState {
-  /** Changed options that wait until the node is restarted. */
+  /** Options whose value differs from the one the running node started with. */
   waitingForRestart: string[]
 
   wait: (options: string[]) => void
@@ -10,7 +10,6 @@ interface GlobalState {
 
 export const useGlobalStore = create<GlobalState>()((set) => ({
   waitingForRestart: [],
-  wait: (options) =>
-    set((state) => ({ waitingForRestart: [...new Set([...state.waitingForRestart, ...options])] })),
+  wait: (options) => set({ waitingForRestart: options }),
   clearWaiting: () => set({ waitingForRestart: [] }),
 }))

@@ -119,6 +119,10 @@ pub struct Node {
   indexed: Mutex<HashMap<CatalogId, index::Indexed>>,
   /// Replaced whole by [`Node::reload`], so each use sees one file.
   config: RwLock<Arc<NodeConfig>>,
+  /// The configuration the node started with, whose options in
+  /// [`Applies::Restart`](crate::Applies::Restart) it keeps until it
+  /// restarts.
+  started: Arc<NodeConfig>,
   /// Wakes the upkeep loop for a round before the next tick.
   changed: Arc<Notify>,
   /// Tells the program that runs the node that a command asked for a
@@ -279,6 +283,7 @@ impl Node {
       folder: folder.to_path_buf(),
       search: Arc::new(Mutex::new(search)),
       indexed: Mutex::new(HashMap::new()),
+      started: Arc::new(config.clone()),
       config: RwLock::new(Arc::new(config)),
       changed: Arc::new(Notify::new()),
       restart: Arc::new(Notify::new()),
@@ -365,13 +370,14 @@ impl Node {
   /// the blocklist and the publish folders take effect at once: sources
   /// and the BitTorrent client restart when their options change, and new
   /// seeds are joined. Returns the options in
-  /// [`Applies::Restart`](crate::Applies::Restart) that changed: they keep
-  /// the value the node started with until it restarts. A configuration
+  /// [`Applies::Restart`](crate::Applies::Restart) whose value differs
+  /// from the one the node started with, which it keeps until it restarts:
+  /// a value set back waits for nothing. A configuration
   /// the node cannot run with changes nothing.
   pub async fn reload(&self, config: NodeConfig) -> Result<Vec<String>, NodeError> {
     let current = self.config();
     let config = current.carry_pdf_reader(config);
-    let restart = current.restart_changes(&config)?;
+    let restart = self.started.restart_changes(&config)?;
     let serve = config.net_config([0; 32])?.serve;
     let shared_limit = config.shared_reads()?;
     let trusted = config.trusted_nodes()?;
