@@ -10,15 +10,15 @@ Run commands from the repository root.
 
 ## App
 
-`app/` holds the desktop app: the interface in `app/src` (Vite, React and Tailwind CSS) and the Tauri program around it in `app/src-tauri`, a Cargo workspace of its own, so that the node builds without webview libraries. `kimquy run` serves the same interface to browsers. Building it needs Node.js 22.12 or later, and on Linux the packages `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev` and `librsvg2-dev`. Run these commands in `app/`, after `npm ci`:
+`app/` holds the desktop app: the interface in `app/src` (Astro, React, TanStack Query and Tailwind CSS) and the Tauri program around it in `app/src-tauri`, a Cargo workspace of its own, so that the node builds without webview libraries. `kimquy run` serves the same interface to browsers. Building it needs Node.js 22.12 or later, and on Linux the packages `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev` and `librsvg2-dev`. Run these commands in `app/`, after `yarn install`:
 
-- `npm run dev` shows the interface in a browser with sample data. With `KIMQUY_WEB=http://127.0.0.1:8433` it talks to a node that has `web.listen`; sign in with `/#<token>` after the address of the development server.
-- `npx tauri dev` runs the desktop app and follows changes. `KIMQUY_STORE` and `KIMQUY_CONFIG` keep it away from your own node.
-- `npx tauri build` builds the installers.
+- `yarn dev` shows the interface in a browser with sample data. With `KIMQUY_WEB=http://127.0.0.1:8433` it talks to a node that has `web.listen`; sign in with `/#<token>` after the address of the development server.
+- `yarn tauri dev` runs the desktop app and follows changes. `KIMQUY_STORE` and `KIMQUY_CONFIG` keep it away from your own node.
+- `yarn tauri build` builds the installers.
 
 `scripts/test-app.sh` runs every check of both parts, as CI does.
 
-The pages call `kimquy-api` through one client, `app/src/api/client.ts`, in process in the desktop app and over HTTP in a browser. An operation the interface needs is a variant of `Call` in `crates/kimquy-api`, so both have it. Addresses are paths, such as `/catalog/<id>`, and `app/src/route.ts` reads them. Colors, type sizes and the height of controls are theme variables in `app/src/index.css`; corners are square.
+The interface follows the layout of the other ViGrise interfaces: a page per screen in `app/src/app/<screen>`, shared controls in `app/src/components`, and a folder per feature in `app/src/services/<feature>` with its types (`<feature>.type.ts`), calls (`<feature>.service.ts`), constants (`<feature>.constant.ts`) and TanStack Query hooks (`<feature>.hook.ts`); pages use the hooks and never call the node themselves. Every call goes through one client, `app/src/services/common/client.ts`, in process in the desktop app and over HTTP in a browser. An operation the interface needs is a variant of `Call` in `crates/kimquy-api`, so both have it. Each event of the node marks the loaded answers stale, so the pages follow it, and a changed option shows at once and goes back when the node refuses it. Text people read is in `app/src/i18n/locales/en-US.json`. Addresses are paths, such as `/catalog/<id>`, routed by React Router from `app/src/config/router.ts`; the one page `app/src/pages/index.astro` loads the app from a file, since the node and the desktop app admit no inline script. Colors, type sizes and the height of controls are theme variables in `app/src/styles/global.css`; corners are square. `yarn verify` runs ESLint, Prettier and the type check.
 
 ## Test network
 

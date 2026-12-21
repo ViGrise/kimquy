@@ -16,10 +16,11 @@ RUN cargo install cargo-chef --version 0.1.78 --locked
 # The web interface is the same on every architecture.
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
 WORKDIR /app
-COPY app/package.json app/package-lock.json ./
-RUN npm ci
+COPY app/package.json app/yarn.lock ./
+COPY app/scripts ./scripts
+RUN yarn install --frozen-lockfile
 COPY app ./
-RUN npm run build
+RUN yarn build
 
 FROM chef AS planner
 COPY . .

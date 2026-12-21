@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Debian package, the RPM package and the systemd-sysext image for one
 # Linux release binary. Needs nfpm and mksquashfs on PATH, and the web interface
-# that `npm run build` in app/ builds.
+# that `yarn build` in app/ builds.
 #
 # Usage: scripts/release/linux-packages.sh <binary> <arch> <version> <output-dir>
 #   arch: amd64 or arm64

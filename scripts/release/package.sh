@@ -3,7 +3,7 @@
 # configuration as
 # kimquy-<platform>.tar.gz, or kimquy-<platform>.zip for Windows binaries, and
 # copies the bare binary as kimquy-<platform> (.exe on Windows) beside it.
-# `npm run build` in app/ builds the web interface first.
+# `yarn build` in app/ builds the web interface first.
 #
 # Usage: scripts/release/package.sh <binary> <platform> <output-dir>
 set -euo pipefail

@@ -29,7 +29,7 @@ cd "$root/app"
 # The AppImage tools run as AppImages themselves, which needs no FUSE when they
 # unpack first.
 export APPIMAGE_EXTRACT_AND_RUN=1
-npm ci
+yarn install --frozen-lockfile
 target="$(cd src-tauri && cargo metadata --locked --no-deps --format-version 1 \
   | node -p 'JSON.parse(require("fs").readFileSync(0)).target_directory')"
 # Git Bash on Windows reads paths in its own form.
@@ -37,7 +37,7 @@ command -v cygpath >/dev/null && target="$(cygpath -u "$target")"
 bundle="$target/release/bundle"
 rm -rf "$bundle"
 # The workspace version is the one release version, so the app takes it here.
-npx tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
+yarn tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
   --config "{\"version\":\"$version\"}" -- --locked
 for folder in "${folders[@]}"; do
   ext="$folder"

@@ -14,11 +14,12 @@
 !scripts/testnet/
 !scripts/testnet/machine.sh
 !app/
-!app/index.html
+!app/astro.config.mjs
 !app/package.json
-!app/package-lock.json
+!app/yarn.lock
 !app/tsconfig.json
-!app/vite.config.ts
+!app/scripts/
+!app/scripts/**
 !app/public/
 !app/public/**
 !app/src/

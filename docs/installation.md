@@ -96,7 +96,7 @@ scripts/build.sh
 cargo run -p kimquy-cli -- --help
 ```
 
-`scripts/build.sh --release` builds the optimized binary. The command is `kimquy`, built from the `kimquy-cli` crate into the target folder of cargo, for example `target/release/kimquy`. `kimquy-src-vendor-<version>.tar.gz` of a release holds the source with every dependency and builds without a network: `scripts/build.sh --release --offline`. `npm ci` and `npm run build` in `app/` build the web interface into `app/dist`, the folder to name in `web.files`; this needs Node.js 22.12 or later. [Development](development.md) describes building the desktop app and the checks to run before you change code.
+`scripts/build.sh --release` builds the optimized binary. The command is `kimquy`, built from the `kimquy-cli` crate into the target folder of cargo, for example `target/release/kimquy`. `kimquy-src-vendor-<version>.tar.gz` of a release holds the source with every dependency and builds without a network: `scripts/build.sh --release --offline`. `yarn install` and `yarn build` in `app/` build the web interface into `app/dist`, the folder to name in `web.files`; this needs Node.js 22.12 or later. [Development](development.md) describes building the desktop app and the checks to run before you change code.
 
 ## Store folder and configuration file
 

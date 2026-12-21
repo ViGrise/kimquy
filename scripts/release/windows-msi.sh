@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds kimquy-windows-<arch>.msi from a Windows release binary with WiX. Runs
-# in Git Bash on Windows with the wix .NET tool on PATH, after `npm run build`
+# in Git Bash on Windows with the wix .NET tool on PATH, after `yarn build`
 # in app/ built the web interface.
 #
 # Usage: scripts/release/windows-msi.sh <binary> <arch> <version> <output-dir>

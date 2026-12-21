@@ -4,10 +4,10 @@
 # embeds the built interface.
 set -euo pipefail
 cd "$(dirname "$0")/../app"
-npm ci
-npm run check
-npm test
-npm run build
+yarn install --frozen-lockfile
+yarn verify
+yarn test
+yarn build
 cd src-tauri
 cargo fmt -- --check
 cargo test --locked

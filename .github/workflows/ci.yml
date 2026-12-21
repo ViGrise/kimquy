@@ -214,7 +214,7 @@ jobs:
       - name: Smoke test the binary
         run: scripts/test/smoke.sh "target/release/${{ matrix.binary }}"
       - name: Build the web interface
-        run: npm --prefix app ci && npm --prefix app run build
+        run: yarn --cwd app install --frozen-lockfile && yarn --cwd app build
       - name: Package
         run: scripts/release/package.sh "target/release/${{ matrix.binary }}" "${{ matrix.platform }}" dist
       - name: Install WiX
@@ -368,7 +368,7 @@ jobs:
         run: scripts/test/static-binary.sh "$RUNNER_TEMP/binary/kimquy"
       - name: Build the web interface
         if: startsWith(github.ref, 'refs/tags/v')
-        run: npm --prefix app ci && npm --prefix app run build
+        run: yarn --cwd app install --frozen-lockfile && yarn --cwd app build
       - name: Package the binary
         if: startsWith(github.ref, 'refs/tags/v')
         run: scripts/release/package.sh "$RUNNER_TEMP/binary/kimquy" "linux-${{ matrix.arch }}${{ matrix.build }}" dist
