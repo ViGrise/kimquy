@@ -6,6 +6,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kimquy_api::{Api, Host, NodeState, Places, Restart, http};
@@ -14,8 +15,12 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// A node that runs elsewhere, so settings wait for its restart.
-struct Elsewhere;
+/// A node that runs elsewhere, so the API asks its program to restart it.
+/// Counts how often it was asked to restart.
+#[derive(Default)]
+struct Elsewhere {
+  restarts: AtomicUsize,
+}
 
 impl Host for Elsewhere {
   fn state(&self) -> NodeState {
@@ -23,6 +28,7 @@ impl Host for Elsewhere {
   }
 
   fn restart(&self) -> Restart {
+    self.restarts.fetch_add(1, Ordering::Relaxed);
     Restart::Needed
   }
 }
@@ -56,7 +62,7 @@ fn send(
   ))
 }
 
-fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
+fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str) -> TestResult {
   // A page's address is a path of the interface, so loading it again works.
   let page = format!("{base}/catalog/{}", "0".repeat(64));
   let page = ureq::get(&page).call()?.into_body().read_to_string()?;
@@ -127,7 +133,7 @@ fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
   let before = fs::read_to_string(&places.config)?;
   assert!(!before.contains("peer_rate"), "{before}");
   // The running node takes a live option at once, and one it reads as it
-  // starts waits for the restart of the program that runs it.
+  // starts waits until someone restarts the node.
   let (_, changed) = ask(options(json!({ "serve.peer_rate": 1000 })))?;
   assert_eq!(changed, json!({ "effect": "live", "restart": [] }));
   let written = fs::read_to_string(&places.config)?;
@@ -136,6 +142,11 @@ fn check(places: &Places, work: &Path, base: &str, token: &str) -> TestResult {
   assert_eq!(
     changed,
     json!({ "effect": "restartNeeded", "restart": ["network.dht_per_range"] })
+  );
+  assert_eq!(
+    host.restarts.load(Ordering::Relaxed),
+    0,
+    "a change does not restart the node"
   );
   let (status, _) = ask(json!({ "method": "restart" }))?;
   assert_eq!(status, 200);
@@ -167,20 +178,22 @@ async fn a_browser_with_the_token_publishes_reads_and_changes_settings() -> Test
   };
   let interface = tempfile::tempdir()?;
   fs::write(interface.path().join("index.html"), "the interface")?;
+  let host = Arc::new(Elsewhere::default());
   let token = http::access_token(store.path())?;
   assert_eq!(http::access_token(store.path())?, token, "it is made once");
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
   let base = format!("http://{}", listener.local_addr()?);
   let router = http::router(
-    Api::new(places.clone(), Arc::new(Elsewhere)),
+    Api::new(places.clone(), Arc::clone(&host) as Arc<dyn Host>),
     &token,
     Some(interface.path().into()),
   );
   let serving = tokio::spawn(http::serve(listener, router, std::future::pending()));
 
   let folder = work.path().to_path_buf();
+  let checked_host = Arc::clone(&host);
   let checked = tokio::task::spawn_blocking(move || {
-    check(&places, &folder, &base, &token).map_err(|e| e.to_string())
+    check(&places, &checked_host, &folder, &base, &token).map_err(|e| e.to_string())
   })
   .await?;
   checked?;

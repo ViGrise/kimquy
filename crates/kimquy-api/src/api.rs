@@ -275,10 +275,10 @@ impl Api {
   }
 
   /// Has the node run with the configuration file as it is now: a running
-  /// node takes it at once, and restarts only for options it reads as it
-  /// starts. Answers how the change took effect: `live`, `restarting`, or
-  /// `restartNeeded` when another program runs the node, with the options
-  /// that wait for a restart.
+  /// node takes it at once, except the options it reads as it starts, which
+  /// wait until someone restarts it; a node that does not run is started.
+  /// Answers how the change took effect: `live`, `restarting` when the node
+  /// starts, or `restartNeeded`, with the options that wait for a restart.
   fn apply(&self) -> Result<Json, ApiError> {
     let reloaded = match ControlClient::connect(&self.places.store)? {
       Some(node) => match node.send(&Request::Reload {
@@ -292,7 +292,8 @@ impl Api {
     };
     let effect = match &reloaded {
       Some(restart) if restart.is_empty() => "live",
-      _ => match self.host.restart() {
+      Some(_) => "restartNeeded",
+      None => match self.host.restart() {
         Restart::Needed => "restartNeeded",
         Restart::Done => "restarting",
       },

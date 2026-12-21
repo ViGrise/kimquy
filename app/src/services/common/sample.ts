@@ -233,7 +233,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
           : option,
       )
       const restart = options.filter((o) => o.name in changed && !o.live).map((o) => o.name)
-      return { effect: restart.length ? "restarting" : "live", restart }
+      return { effect: restart.length ? "restartNeeded" : "live", restart }
     },
     restart: () => ({ effect: "restarting", restart: [] }),
     configText: () => ({

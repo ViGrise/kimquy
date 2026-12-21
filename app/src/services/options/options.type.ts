@@ -21,7 +21,7 @@ export interface Option {
 
 /** How a change of the configuration file took effect. */
 export interface Changed {
-  /** `live`: the running node uses it; `restarting`: the node restarts to use it; `restartNeeded`: the program that runs the node has to restart it. */
+  /** `live`: the running node uses it; `restarting`: the node starts with it; `restartNeeded`: it waits until the node is restarted. */
   effect: "live" | "restarting" | "restartNeeded"
   /** The changed options that wait for a restart. */
   restart: string[]

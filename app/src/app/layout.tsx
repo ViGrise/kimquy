@@ -84,7 +84,7 @@ function RestartBanner() {
   )
 }
 
-/** Names the options that wait for the program that runs the node to restart it. */
+/** Names the options that wait until the node is restarted, with a button that restarts it. */
 function WaitingBanner({ running }: { running: boolean }) {
   const { t } = useTranslation()
   const waiting = useGlobalStore((s) => s.waitingForRestart)

@@ -1,7 +1,7 @@
 import { create } from "zustand"
 
 interface GlobalState {
-  /** Changed options that wait for the program that runs the node to restart it. */
+  /** Changed options that wait until the node is restarted. */
   waitingForRestart: string[]
 
   wait: (options: string[]) => void

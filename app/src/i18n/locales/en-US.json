@@ -9,7 +9,7 @@
     "loadingSettings": "Loading the settings",
     "catalogById": "Catalog {{id}}",
     "change": {
-      "restarting": "{{done}} The node restarts to use it.",
+      "restarting": "{{done}} The node starts with it.",
       "restartNeeded": "{{done}} Restart the node to use it."
     },
     "ago": {
