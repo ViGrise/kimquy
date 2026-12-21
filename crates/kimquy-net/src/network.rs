@@ -15,12 +15,14 @@ use crate::limits::Limiter;
 use crate::peer::Peer;
 use crate::ratings::{MAX_ENCODED, RATINGS_ALPN, Ratings, encode_request};
 use crate::work::{MAX_OFFER, Offer, WORK_ALPN, WorkMessage};
-use crate::{FETCH_ALPN, NetConfig, NetError, Provider, bootstrap};
+use crate::{FETCH_ALPN, NetConfig, NetError, Provider, ServeLimits, bootstrap};
 
 /// A running node endpoint that serves its [`Provider`] and fetches from peers.
 pub struct Network {
   router: Router,
   dht: Dht,
+  limiter: Arc<Limiter>,
+  guard: Guard,
 }
 
 impl Network {
@@ -96,18 +98,30 @@ impl Network {
         FetchHandler {
           guard: guard.clone(),
           provider,
-          limiter,
+          limiter: Arc::clone(&limiter),
         },
       )
       .accept(
         DHT_ALPN,
         DhtHandler {
-          guard,
+          guard: guard.clone(),
           dht: dht.clone(),
         },
       )
       .spawn();
-    Ok(Self { router, dht })
+    Ok(Self {
+      router,
+      dht,
+      limiter,
+      guard,
+    })
+  }
+
+  /// Serves within `serve` from now on. Bytes already paced and bans
+  /// already given keep their time.
+  pub fn set_serve(&self, serve: ServeLimits) {
+    self.limiter.set(serve);
+    self.guard.set(serve.ban_time, serve.peer_requests);
   }
 
   /// The node's view of the DHT.

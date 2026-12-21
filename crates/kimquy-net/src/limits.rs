@@ -5,7 +5,7 @@
 //! ones that proved work ([`crate::work`]) go ahead of the ones that did not.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::work::{Offer, QUEUE_BITS};
@@ -80,7 +80,8 @@ fn idle(now: Instant) -> Rate {
 /// Paces responses to the [`ServeLimits`].
 #[derive(Debug)]
 pub(crate) struct Limiter {
-  limits: ServeLimits,
+  /// Replaced whole when the operator changes the limits of a running node.
+  limits: RwLock<ServeLimits>,
   total: Mutex<Rate>,
   readers: Mutex<Rate>,
   peers: Mutex<HashMap<[u8; 32], Rate>>,
@@ -95,7 +96,7 @@ impl Limiter {
   pub(crate) fn new(limits: ServeLimits) -> Self {
     let now = Instant::now();
     Self {
-      limits,
+      limits: RwLock::new(limits),
       total: Mutex::new(idle(now)),
       readers: Mutex::new(idle(now)),
       peers: Mutex::new(HashMap::new()),
@@ -103,6 +104,15 @@ impl Limiter {
       credits: Mutex::new(HashMap::new()),
       secret: iroh::SecretKey::generate().to_bytes(),
     }
+  }
+
+  fn limits(&self) -> ServeLimits {
+    *self.limits.read().unwrap_or_else(|p| p.into_inner())
+  }
+
+  /// Paces what goes out from now on to `limits`.
+  pub(crate) fn set(&self, limits: ServeLimits) {
+    *self.limits.write().unwrap_or_else(|p| p.into_inner()) = limits;
   }
 
   /// How long the readers' queue is.
@@ -128,13 +138,14 @@ impl Limiter {
   /// The work `peer` is asked for at `minute`, while readers queue: one bit
   /// more each time the queue doubles. `None` when its place costs nothing.
   pub(crate) fn offer(&self, peer: &[u8; 32], minute: u64) -> Option<Offer> {
+    let limits = self.limits();
     let queue = self.queue(Instant::now());
     let credit = self.credit(peer);
-    if self.limits.work_bits == 0 || queue < BUSY || credit.bytes > 0 {
+    if limits.work_bits == 0 || queue < BUSY || credit.bytes > 0 {
       return None;
     }
     let more = (queue.as_secs() / BUSY.as_secs()).ilog2().min(QUEUE_BITS);
-    let bits = self.limits.work_bits + more;
+    let bits = limits.work_bits + more;
     Some(Offer {
       challenge: self.challenge(peer, minute, bits, credit.proofs),
       minute,
@@ -177,33 +188,34 @@ impl Limiter {
   /// an audited holder.
   pub(crate) fn book(&self, peer: [u8; 32], holder: bool, bytes: usize) -> Instant {
     let now = Instant::now();
+    let limits = self.limits();
     let mut start = now;
-    if self.limits.upload_rate > 0 {
+    if limits.upload_rate > 0 {
       let mut total = self.total.lock().unwrap_or_else(|p| p.into_inner());
-      start = start.max(total.book(self.limits.upload_rate, bytes, now));
+      start = start.max(total.book(limits.upload_rate, bytes, now));
     }
     if holder {
       return start;
     }
-    if self.limits.reader_rate > 0 {
-      let queued = self.limits.work_bits > 0 && self.queue(now) >= BUSY;
+    if limits.reader_rate > 0 {
+      let queued = limits.work_bits > 0 && self.queue(now) >= BUSY;
       if queued && !self.spend(&peer, bytes) {
         // Readers without work wait in a queue of their own, so they take no
         // place from the others.
-        let rate = (self.limits.reader_rate / UNPAID_PART).max(1);
+        let rate = (limits.reader_rate / UNPAID_PART).max(1);
         let mut unpaid = self.unpaid.lock().unwrap_or_else(|p| p.into_inner());
         return start.max(unpaid.book(rate, bytes, now));
       }
       let mut readers = self.readers.lock().unwrap_or_else(|p| p.into_inner());
-      start = start.max(readers.book(self.limits.reader_rate, bytes, now));
+      start = start.max(readers.book(limits.reader_rate, bytes, now));
     }
-    if self.limits.peer_rate > 0 {
+    if limits.peer_rate > 0 {
       let mut peers = self.peers.lock().unwrap_or_else(|p| p.into_inner());
       if peers.len() >= PEERS_KEPT {
         peers.retain(|_, rate| rate.next > now);
       }
       let rate = peers.entry(peer).or_insert_with(|| idle(now));
-      start = start.max(rate.book(self.limits.peer_rate, bytes, now));
+      start = start.max(rate.book(limits.peer_rate, bytes, now));
     }
     start
   }

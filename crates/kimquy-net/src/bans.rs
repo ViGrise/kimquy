@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -109,16 +110,20 @@ struct State {
 /// Who is turned away, and what brings others closer to it.
 #[derive(Debug)]
 struct Bans {
-  /// `serve.ban_time`; zero bans nobody.
-  time: Duration,
+  /// `serve.ban_time` in seconds; zero bans nobody.
+  time: AtomicU64,
   /// `serve.peer_requests`; 0 for no limit.
-  requests: u64,
+  requests: AtomicU64,
   state: Mutex<State>,
 }
 
 impl Bans {
   fn state(&self) -> std::sync::MutexGuard<'_, State> {
     self.state.lock().unwrap_or_else(|p| p.into_inner())
+  }
+
+  fn time(&self) -> Duration {
+    Duration::from_secs(self.time.load(Ordering::Relaxed))
   }
 
   fn banned(&self, origins: &[Origin], now: Instant) -> bool {
@@ -129,27 +134,29 @@ impl Bans {
   }
 
   fn malformed(&self, origins: &[Origin], now: Instant) {
-    if self.time.is_zero() {
+    let time = self.time();
+    if time.is_zero() {
       return;
     }
     let state = &mut *self.state();
     for origin in origins {
-      if count(&mut state.malformed, *origin, self.time, now) >= MALFORMED_BEFORE_BAN {
+      if count(&mut state.malformed, *origin, time, now) >= MALFORMED_BEFORE_BAN {
         state.malformed.remove(origin);
-        ban(&mut state.banned, *origin, now, self.time);
+        ban(&mut state.banned, *origin, now, time);
       }
     }
   }
 
   fn request(&self, origins: &[Origin], now: Instant) {
-    if self.time.is_zero() || self.requests == 0 {
+    let (time, requests) = (self.time(), self.requests.load(Ordering::Relaxed));
+    if time.is_zero() || requests == 0 {
       return;
     }
     let state = &mut *self.state();
     for origin in origins {
-      if count(&mut state.requests, *origin, REQUEST_WINDOW, now) > self.requests {
+      if count(&mut state.requests, *origin, REQUEST_WINDOW, now) > requests {
         state.requests.remove(origin);
-        ban(&mut state.banned, *origin, now, self.time);
+        ban(&mut state.banned, *origin, now, time);
       }
     }
   }
@@ -171,12 +178,19 @@ impl Guard {
   pub(crate) fn new(ban_time: u64, peer_requests: u64, provider: Arc<dyn Provider>) -> Self {
     Self {
       bans: Arc::new(Bans {
-        time: Duration::from_secs(ban_time),
-        requests: peer_requests,
+        time: AtomicU64::new(ban_time),
+        requests: AtomicU64::new(peer_requests),
         state: Mutex::default(),
       }),
       provider,
     }
+  }
+
+  /// Bans from now on for `ban_time` seconds, and after `peer_requests` in
+  /// a minute. Bans already given keep their end.
+  pub(crate) fn set(&self, ban_time: u64, peer_requests: u64) {
+    self.bans.time.store(ban_time, Ordering::Relaxed);
+    self.bans.requests.store(peer_requests, Ordering::Relaxed);
   }
 
   /// Refuses connections of banned peers before the handshake.
@@ -234,7 +248,8 @@ impl Visitor {
     let streams = self.connection.accept_bi().await.ok()?;
     let (bans, now) = (&self.guard.bans, Instant::now());
     let origins = self.origins();
-    if bans.requests > 0 && !self.guard.provider.audited_holder(&self.key()) {
+    if bans.requests.load(Ordering::Relaxed) > 0 && !self.guard.provider.audited_holder(&self.key())
+    {
       bans.request(&origins, now);
     }
     if bans.banned(&origins, now) {
@@ -266,8 +281,8 @@ mod tests {
 
   fn bans(requests: u64) -> Bans {
     Bans {
-      time: Duration::from_secs(600),
-      requests,
+      time: AtomicU64::new(600),
+      requests: AtomicU64::new(requests),
       state: Mutex::default(),
     }
   }
