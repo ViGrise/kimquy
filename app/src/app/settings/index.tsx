@@ -94,7 +94,7 @@ export default function SettingsPage() {
             <div
               role='tablist'
               aria-label={t("settings.groupsLabel")}
-              className='mb-3 flex overflow-x-auto border-b border-line'
+              className='mb-3 flex flex-wrap border-b border-line'
             >
               {groups.map((group) => (
                 <button
