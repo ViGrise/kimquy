@@ -197,6 +197,11 @@ impl NodeConfig {
         read_options(&mut config.global, "", one, TableKind::Global)?;
       }
     }
+    if config.relay_only()? && config.list("network.relays")?.is_empty() {
+      return Err(config_error(
+        "network.address = \"relay-only\" reaches other nodes only through relays, and network.relays names none (its default, the relays of the public network, applies only while network.public_network is on): name a relay in network.relays, or set network.address = \"public\"".into(),
+      ));
+    }
     config.net_config([0; 32])?.validate()?;
     config.check_plugins()?;
     config.blocklist_local()?;
