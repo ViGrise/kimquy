@@ -329,6 +329,31 @@ pub enum CatalogCommand {
     /// The catalog, as 64 hexadecimal digits.
     catalog: CatalogId,
   },
+  /// Asks to own a catalog that another node owns. Writes a request to a file
+  /// for its owner and prints the KeyID of this node's new key. Send the owner
+  /// the file, and tell them the KeyID another way, such as by telephone.
+  RequestOwner {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// New file for the request. It holds no secret.
+    #[arg(long)]
+    out: PathBuf,
+  },
+  /// Hands a catalog this node owns to the node that made a request with
+  /// kimquy catalog request-owner. What it lists stays; this node can no
+  /// longer publish in it. The recovery key does not change: whoever has it
+  /// can still take the catalog.
+  Transfer {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// The file of the request.
+    #[arg(long)]
+    to: PathBuf,
+    /// The KeyID the new owner told you, as kimquy catalog request-owner
+    /// printed it.
+    #[arg(long)]
+    key: KeyId,
+  },
   /// Takes a catalog back with its recovery key after the owner key was lost
   /// or stolen. It continues from the version this node holds, with a new
   /// owner key on this node; what a stolen key signs after that version no

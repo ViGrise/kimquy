@@ -1,4 +1,4 @@
-//! Format test vectors: the exact bytes of a genesis, header, reset, record,
+//! Format test vectors: the exact bytes of a genesis, header, reset, owner request, record,
 //! directory entry, block entry, tombstone, branch root and catalog head built from fixed keys, and the tree roots of a
 //! fixed branch. A failure means the on-wire format changed, which needs a
 //! format version bump. ML-DSA signatures differ each time, so signed structures
@@ -15,7 +15,8 @@ use common::{genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::MemoryNodes;
 use kimquy_catalog::{
   BlockEntry, Branch, BranchRoot, CatalogHead, DirectoryEntry, Entry, Genesis, Header, HeaderChain,
-  Jurisdictions, License, PublicKey, PublisherParams, RemovalReason, Reset, Successor,
+  Jurisdictions, License, OwnerRequest, PublicKey, PublisherParams, RemovalReason, Reset,
+  Successor,
 };
 use kimquy_content::cbor::decode_canonical;
 use kimquy_erasure::CodingParams;
@@ -48,6 +49,8 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     PublicKey::of(&key("vector-recovery-2")).id(),
     1_900_000_000,
   )?;
+
+  let owner_request = OwnerRequest::sign(&key("vector-owner-2"), id, 1)?;
 
   let mut public_domain = record(1, 1_800_000_100);
   public_domain.license = License::PublicDomain {
@@ -115,6 +118,7 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     "genesis": hex(&genesis.encode()?),
     "header": hex(&header.encode()?),
     "reset": hex(&reset.encode()?),
+    "owner_request": hex(&owner_request.encode()?),
     "record": hex(&public_domain.encode()?),
     "tombstone": hex(&removed.encode()?),
     "branch_root": hex(&root.encode()?),
@@ -177,6 +181,10 @@ fn the_signatures_of_the_vectors_hold() -> Result<(), Box<dyn Error>> {
   chain.headers.push(taken_back.sign(&key("vector-owner-3"))?);
   assert_eq!(chain.verify()?.epoch, 1);
 
+  let request = OwnerRequest::decode(&bytes(&vectors, "owner_request")?)?;
+  assert_eq!(request.catalog, verified.id);
+  assert_eq!(request.successor.key.id(), verified.owner);
+
   let (_, roots) = CatalogHead::decode(&bytes(&vectors, "catalog_head")?)?.verify()?;
   assert_eq!(roots.len(), 1);
   BranchRoot::decode(&bytes(&vectors, "branch_root")?)?.verify_signature()?;
@@ -192,7 +200,13 @@ fn catalog_vectors_match() -> Result<(), Box<dyn Error>> {
   let expected: Value = serde_json::from_str(&fs::read_to_string(path())?)?;
   let actual = actual()?;
   let shown = || serde_json::to_string_pretty(&actual).unwrap_or_default();
-  for name in ["catalog_head", "header", "reset", "branch_root"] {
+  for name in [
+    "catalog_head",
+    "header",
+    "reset",
+    "owner_request",
+    "branch_root",
+  ] {
     assert_eq!(
       unsigned(&bytes(&actual, name)?)?,
       unsigned(&bytes(&expected, name)?)?,

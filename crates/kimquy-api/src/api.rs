@@ -262,6 +262,25 @@ impl Api {
       Call::RotateOwner { catalog } => self.sign(Request::RotateOwner {
         catalog: catalog_id(&catalog)?,
       }),
+      Call::RequestOwner { catalog, out } => {
+        let request = Request::RequestOwner {
+          catalog: catalog_id(&catalog)?,
+          out: path(&out)?,
+        };
+        match self.ask(&request)? {
+          Reply::Key(key) => Ok(json!({ "key": key.to_string() })),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::TransferOwner {
+        catalog,
+        request,
+        key,
+      } => self.sign(Request::TransferOwner {
+        catalog: catalog_id(&catalog)?,
+        request: path(&request)?,
+        key: key_id(&key)?,
+      }),
       Call::RecoverCatalog {
         catalog,
         recovery,

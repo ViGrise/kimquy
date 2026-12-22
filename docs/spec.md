@@ -95,6 +95,10 @@ A reset (closed map, at most 8 KiB) replaces a lost or stolen owner key. Fields:
 
 A verifier applies resets in epoch order, each checked against the recovery KeyID in effect, then headers in `seq` order. Each header must be signed by the owner key in effect; a header that names a successor hands ownership to that key from the next version on, and only when the successor's signature checks. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins.
 
+### Owner request
+
+A node that takes a catalog over gives its owner a file with an owner request (closed map, at most 8 KiB): `format`, `catalog`, `seq` (the header version that hands the catalog over), `key` (the public key of the next owner) and `signature`, the signature a `successor` carries. The owner's node checks the signature and that `seq` is one more than the version of the current header, and signs a header of that version with `key` and `signature` as its `successor`. The request is sent by the people involved, and no protocol carries it. Vector: `owner_request` in `tests/vectors/catalog-v2.json`.
+
 ### Entries
 
 Every catalog kind keeps entries keyed by 32 bytes:

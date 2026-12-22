@@ -99,12 +99,12 @@ fn update_header(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  change: impl FnOnce(&mut Header, &[BranchRoot]) -> Result<(), NodeError>,
+  change: impl FnOnce(&mut Header, &KeyId, &[BranchRoot]) -> Result<(), NodeError>,
 ) -> Result<(), NodeError> {
   let (head, verified, roots) = verified_head(catalogs, catalog)?;
   let owner = owner_key(store, &verified)?;
   let mut header = verified.header.clone();
-  change(&mut header, &roots)?;
+  change(&mut header, &verified.owner, &roots)?;
   header.seq += 1;
   header.time = now().max(header.time);
   header.successor = None;
@@ -126,7 +126,7 @@ pub(crate) fn edit(
   catalog: CatalogId,
   edit: CatalogEdit,
 ) -> Result<(), NodeError> {
-  update_header(store, catalogs, catalog, |header, _| {
+  update_header(store, catalogs, catalog, |header, _, _| {
     let optional = |text: String| Some(text).filter(|text| !text.trim().is_empty());
     if let Some(name) = edit.name {
       header.name = name;
@@ -182,7 +182,7 @@ pub(crate) fn add_signer(
   key: KeyId,
   label: String,
 ) -> Result<(), NodeError> {
-  update_header(store, catalogs, catalog, |header, _| {
+  update_header(store, catalogs, catalog, |header, _, _| {
     if header.signer(&key).is_some() {
       return Err(NodeError::Refused(format!(
         "{key} is a signer of this catalog already"
@@ -205,13 +205,13 @@ pub(crate) fn revoke_signer(
   key: KeyId,
   discard: bool,
 ) -> Result<(), NodeError> {
-  update_header(store, catalogs, catalog, |header, roots| {
+  update_header(store, catalogs, catalog, |header, owner, roots| {
     if header.signer(&key).is_none() {
       return Err(NodeError::Refused(format!(
         "{key} is not a signer of this catalog"
       )));
     }
-    if key == header.owner.id() {
+    if key == *owner {
       return Err(NodeError::Refused(
         "the owner key cannot be revoked; kimquy catalog rotate-owner replaces it".into(),
       ));

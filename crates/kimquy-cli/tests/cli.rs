@@ -494,6 +494,35 @@ fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
   run(&store, &["signer", "revoke", &catalog, &key])?;
   assert!(!run(&store, &["catalog", "show", &catalog])?.contains(&key));
 
+  // Asking to own a catalog needs a node that knows it, and its owner needs no request.
+  let request = home.path().join("owner.request");
+  let ask = [
+    "catalog",
+    "request-owner",
+    &catalog,
+    "--out",
+    request.to_str().ok_or("path")?,
+  ];
+  assert!(run(&other, &ask).is_err());
+  assert!(run(&store, &ask).is_err());
+  assert!(!request.exists());
+  let reading_room = home.path().join("reading-room");
+  let heads = |store: &Path| store.join("catalogs");
+  copy_folder(&heads(&store), &heads(&reading_room))?;
+  let key = run(&reading_room, &ask)?;
+  let transfer = [
+    "catalog",
+    "transfer",
+    &catalog,
+    "--to",
+    request.to_str().ok_or("path")?,
+    "--key",
+    &key,
+  ];
+  run(&store, &transfer)?;
+  assert!(run(&store, &contact).is_err());
+  assert!(run(&store, &["catalog", "show", &catalog])?.contains(&key));
+
   let directory = create("directory")?;
   run(&store, &["directory", "add", &directory, &catalog])?;
   let listed = ["catalog", "list", "--directory", &directory];
@@ -508,5 +537,19 @@ fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
   let known = run(&store, &["catalog", "list"])?;
   assert!(known.contains("1 blocked"), "{known}");
   run(&store, &["blocklist", "remove", &blocklist, &file])?;
+  Ok(())
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+  fs::create_dir_all(to)?;
+  for entry in fs::read_dir(from)? {
+    let entry = entry?;
+    let to = to.join(entry.file_name());
+    if entry.file_type()?.is_dir() {
+      copy_folder(&entry.path(), &to)?;
+    } else {
+      fs::copy(entry.path(), to)?;
+    }
+  }
   Ok(())
 }

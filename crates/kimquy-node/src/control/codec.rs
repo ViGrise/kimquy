@@ -133,6 +133,19 @@ pub(super) fn encode_request(
       .bytes("catalog", &blocklist.0)
       .bytes("content", &content.0),
     Request::RotateOwner { catalog } => map.text("op", "rotate-owner").bytes("catalog", &catalog.0),
+    Request::RequestOwner { catalog, out } => map
+      .text("op", "request-owner")
+      .bytes("catalog", &catalog.0)
+      .text("out", path_text(out)?),
+    Request::TransferOwner {
+      catalog,
+      request,
+      key,
+    } => map
+      .text("op", "transfer-owner")
+      .bytes("catalog", &catalog.0)
+      .text("request", path_text(request)?)
+      .bytes("key", &key.0),
     Request::RecoverCatalog {
       catalog,
       recovery,
@@ -285,6 +298,15 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     },
     "rotate-owner" => Request::RotateOwner {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
+    "request-owner" => Request::RequestOwner {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      out: absolute(fields.text("out").map_err(cbor)?)?,
+    },
+    "transfer-owner" => Request::TransferOwner {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      request: absolute(fields.text("request").map_err(cbor)?)?,
+      key: KeyId(fields.hash("key").map_err(cbor)?),
     },
     "recover-catalog" => Request::RecoverCatalog {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),

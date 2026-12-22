@@ -120,6 +120,23 @@ pub enum Call {
     /// The catalog.
     catalog: String,
   },
+  /// Asks to own a catalog that another node owns. Answers with the key that
+  /// asks, for its owner to compare.
+  RequestOwner {
+    /// The catalog.
+    catalog: String,
+    /// New file for the request, on the node's machine.
+    out: String,
+  },
+  /// Hands a catalog this node owns to the node that made a request.
+  TransferOwner {
+    /// The catalog.
+    catalog: String,
+    /// The file of the request, on the node's machine.
+    request: String,
+    /// The KeyID the new owner told.
+    key: String,
+  },
   /// Takes a catalog back with its recovery key.
   RecoverCatalog {
     /// The catalog.

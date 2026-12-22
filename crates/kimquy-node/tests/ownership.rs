@@ -3,11 +3,11 @@
 
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use kimquy_catalog::{CatalogId, License, Record, SECRET_KEY_LEN};
+use kimquy_catalog::{CatalogId, KeyId, License, PublisherParams, Record, SECRET_KEY_LEN};
 use kimquy_content::ContentId;
-use kimquy_node::{FileInfo, Node, NodeConfig, NodeError};
+use kimquy_node::{CatalogEdit, FileInfo, Node, NodeConfig, NodeError};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -219,5 +219,147 @@ async fn a_node_starts_with_a_head_it_cannot_read_and_fetches_it_again() -> Test
   assert_eq!(seen(&follower, catalog)?, (0, 0));
   follower.shutdown().await?;
   publisher.shutdown().await?;
+  Ok(())
+}
+
+fn write(folder: &Path, name: &str) -> Result<PathBuf, Box<dyn Error>> {
+  let path = folder.join(name);
+  fs::write(&path, format!("{name}\n").repeat(200))?;
+  Ok(path)
+}
+
+/// A node that follows `catalog` with space, through `seed`.
+async fn holder(store: &Path, seed: &Node, catalog: CatalogId) -> Result<Node, Box<dyn Error>> {
+  let config = format!(
+    "seeds = [\"{}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n",
+    seed.network().invite()?
+  );
+  node(store, &config).await
+}
+
+fn owner_of(node: &Node, catalog: CatalogId) -> Result<KeyId, Box<dyn Error>> {
+  let head = node.catalogs().head(&catalog)?.ok_or("no head")?;
+  Ok(head.verify()?.0.owner)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let stores = [tempfile::tempdir()?, tempfile::tempdir()?];
+  let old = node(stores[0].path(), "").await?;
+  let catalog = old.publisher().create_catalog(
+    "Thư viện",
+    "old@example.org",
+    PublisherParams::default(),
+    &work.path().join("recovery.key"),
+  )?;
+  publish(&old, catalog, &write(work.path(), "one.txt")?)?;
+  old.upkeep().await?;
+  let new = holder(stores[1].path(), &old, catalog).await?;
+  new.upkeep().await?;
+
+  let early = work.path().join("early.request");
+  let key = new.publisher().request_owner(catalog, &early)?;
+  // The catalog changes after the request, so the new owner asks again.
+  let edit = |contact: &str| CatalogEdit {
+    contact: Some(contact.into()),
+    ..CatalogEdit::default()
+  };
+  old
+    .publisher()
+    .edit_catalog(catalog, edit("office@example.org"))?;
+  assert!(
+    old
+      .publisher()
+      .transfer_owner(catalog, &early, key)
+      .is_err()
+  );
+  old.upkeep().await?;
+  new.upkeep().await?;
+  let request = work.path().join("request");
+  assert_eq!(new.publisher().request_owner(catalog, &request)?, key);
+  // Asking gives nothing yet, and a request of another key is refused.
+  assert!(
+    new
+      .publisher()
+      .edit_catalog(catalog, edit("new@example.org"))
+      .is_err()
+  );
+  assert!(
+    old
+      .publisher()
+      .transfer_owner(catalog, &request, KeyId([7; 32]))
+      .is_err()
+  );
+  assert_ne!(owner_of(&old, catalog)?, key);
+
+  old.publisher().transfer_owner(catalog, &request, key)?;
+  assert!(matches!(
+    publish(&old, catalog, &write(work.path(), "late.txt")?),
+    Err(NodeError::Refused(_))
+  ));
+  old.upkeep().await?;
+  new.upkeep().await?;
+  assert_eq!(owner_of(&new, catalog)?, key);
+  // The owner key cannot be revoked, also before it signed a header.
+  assert!(new.publisher().revoke_signer(catalog, key, false).is_err());
+  new
+    .publisher()
+    .edit_catalog(catalog, edit("new@example.org"))?;
+  let two = publish(&new, catalog, &write(work.path(), "two.txt")?)?;
+  assert_eq!(seen(&new, catalog)?, (2, 0));
+
+  // The former owner follows the catalog as any other node.
+  let seed = new.network().invite()?;
+  old.shutdown().await?;
+  new.upkeep().await?;
+  let old = node(
+    stores[0].path(),
+    &format!("seeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"),
+  )
+  .await?;
+  old.upkeep().await?;
+  assert_eq!(owner_of(&old, catalog)?, key);
+  assert_eq!(seen(&old, catalog)?, (2, 0));
+  let copy = work.path().join("copy.txt");
+  old.read(two, &copy).await?;
+  assert_eq!(fs::read(copy)?, fs::read(work.path().join("two.txt"))?);
+  for node in [old, new] {
+    node.shutdown().await?;
+  }
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_node_takes_a_catalog_over_with_its_recovery_key() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let stores = [tempfile::tempdir()?, tempfile::tempdir()?];
+  let old = node(stores[0].path(), "").await?;
+  let recovery = work.path().join("recovery.key");
+  let catalog = old.publisher().create_catalog(
+    "Thư viện",
+    "old@example.org",
+    PublisherParams::default(),
+    &recovery,
+  )?;
+  publish(&old, catalog, &write(work.path(), "one.txt")?)?;
+  old.upkeep().await?;
+  let new = holder(stores[1].path(), &old, catalog).await?;
+  new.upkeep().await?;
+
+  let next = work.path().join("next.key");
+  new.publisher().recover_catalog(catalog, &recovery, &next)?;
+  publish(&new, catalog, &write(work.path(), "two.txt")?)?;
+  assert_eq!(seen(&new, catalog)?, (2, 1));
+  let head = new.catalogs().head(&catalog)?.ok_or("no head")?;
+  old.catalogs().merge_head(&head)?;
+  assert_eq!(owner_of(&old, catalog)?, owner_of(&new, catalog)?);
+  assert!(matches!(
+    publish(&old, catalog, &write(work.path(), "late.txt")?),
+    Err(NodeError::Refused(_))
+  ));
+  for node in [old, new] {
+    node.shutdown().await?;
+  }
   Ok(())
 }

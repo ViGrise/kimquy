@@ -2,7 +2,7 @@
 
 mod owner;
 
-pub use owner::{Genesis, Reset, Successor};
+pub use owner::{Genesis, OwnerRequest, Reset, Successor};
 
 use ciborium::Value;
 use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};

@@ -11,6 +11,7 @@ use crate::{CATALOG_FORMAT, CatalogError, CatalogId, KeyId, PublicKey, SigningKe
 const SUCCESSOR_DOMAIN: &str = "kimquy-catalog-successor-v2";
 const RESET_DOMAIN: &str = "kimquy-catalog-reset-v2";
 const MAX_RESET: usize = 8192;
+const MAX_OWNER_REQUEST: usize = 8192;
 
 /// The first owner key and the first recovery key of a catalog, named by their
 /// hashes. Its own hash is the [`CatalogId`], so a stolen owner key cannot name
@@ -77,6 +78,61 @@ impl Successor {
       successor_claim(catalog, seq),
       &self.signature,
     )
+  }
+}
+
+/// A key that asks to own a catalog: its holder accepts the catalog from
+/// header version `seq` on, and gives this to the owner, who names the key as
+/// successor in that version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerRequest {
+  /// The catalog.
+  pub catalog: CatalogId,
+  /// The header version that hands the catalog over.
+  pub seq: u64,
+  /// The key, which signed that it accepts.
+  pub successor: Successor,
+}
+
+impl OwnerRequest {
+  /// Accepts ownership of `catalog` from header version `seq` on.
+  pub fn sign(next: &SigningKey, catalog: CatalogId, seq: u64) -> Result<Self, CatalogError> {
+    Ok(Self {
+      catalog,
+      seq,
+      successor: Successor::sign(next, catalog, seq)?,
+    })
+  }
+
+  /// Encodes the request.
+  pub fn encode(&self) -> Result<Vec<u8>, CatalogError> {
+    let map = MapBuilder::new()
+      .uint("format", CATALOG_FORMAT)
+      .bytes("catalog", &self.catalog.0)
+      .uint("seq", self.seq)
+      .bytes("key", self.successor.key.as_bytes())
+      .bytes("signature", &self.successor.signature);
+    Ok(canonical_bytes(map.build())?)
+  }
+
+  /// Decodes a request and checks its signature.
+  pub fn decode(bytes: &[u8]) -> Result<Self, CatalogError> {
+    ensure(bytes.len() <= MAX_OWNER_REQUEST, || {
+      "owner request is too large".into()
+    })?;
+    let mut fields = Fields::new(decode_canonical(bytes)?)?;
+    check_format(&mut fields)?;
+    let request = Self {
+      catalog: CatalogId(fields.hash("catalog")?),
+      seq: fields.uint("seq")?,
+      successor: Successor {
+        key: PublicKey::take(&mut fields, "key")?,
+        signature: fields.bytes("signature")?,
+      },
+    };
+    closed(fields, "owner request")?;
+    request.successor.verify(request.catalog, request.seq)?;
+    Ok(request)
   }
 }
 

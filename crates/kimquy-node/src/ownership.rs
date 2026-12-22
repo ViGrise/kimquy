@@ -6,8 +6,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use kimquy_catalog::{
-  BranchRoot, CatalogHead, CatalogId, CatalogKind, Genesis, Header, HeaderChain, PublicKey,
-  PublisherParams, Reset, SECRET_KEY_LEN, Signer, SigningKey, Successor, VerifiedCatalog,
+  BranchRoot, CatalogHead, CatalogId, CatalogKind, Genesis, Header, HeaderChain, KeyId,
+  OwnerRequest, PublicKey, PublisherParams, Reset, Revoked, SECRET_KEY_LEN, Signer, SigningKey,
+  Successor, VerifiedCatalog,
 };
 
 use crate::publish::now;
@@ -194,6 +195,103 @@ pub(crate) fn rotate(
     &next,
     Change::Handoff(Box::new(handoff.sign(&owner)?)),
   )
+}
+
+/// Asks to own `catalog`: writes to the new file `out` what its owner needs
+/// to hand it over, and returns the KeyID of the key that asks, which waits in
+/// `store`. The request holds for the next version of the header.
+pub(crate) fn request(
+  store: &Path,
+  catalogs: &Catalogs,
+  catalog: CatalogId,
+  out: &Path,
+) -> Result<KeyId, NodeError> {
+  let (_, verified, _) = verified_head(catalogs, catalog)?;
+  if let Some(found) = find_key(store, &verified)?
+    && PublicKey::of(&found.key).id() == verified.owner
+  {
+    return Err(NodeError::Refused(format!(
+      "this node owns catalog {catalog} already"
+    )));
+  }
+  let waiting = next_key_path(store, &catalog);
+  // The key is on disk before a request names it, since the owner may hand the
+  // catalog to it at once.
+  if !waiting.exists() {
+    write_secret(&waiting, &SigningKey::generate()?.to_bytes())?;
+  }
+  let key = read_key(&waiting)?;
+  let request = OwnerRequest::sign(&key, catalog, verified.header.seq + 1)?;
+  let mut file = fs::OpenOptions::new()
+    .write(true)
+    .create_new(true)
+    .open(out)?;
+  file.write_all(&request.encode()?)?;
+  Ok(request.successor.key.id())
+}
+
+/// Hands `catalog` to the node that made the request in the file `request`,
+/// whose key must be `key`. One header names the new owner, lets it publish
+/// and stops the key of this node, whose files stay.
+pub(crate) fn transfer(
+  store: &Path,
+  catalogs: &Catalogs,
+  catalog: CatalogId,
+  request: &Path,
+  key: KeyId,
+) -> Result<(), NodeError> {
+  let (head, verified, roots) = verified_head(catalogs, catalog)?;
+  let owner = owner_key(store, &verified)?;
+  let request = OwnerRequest::decode(&fs::read(request)?)?;
+  if request.catalog != catalog {
+    return Err(NodeError::Refused(format!(
+      "the request is for catalog {}",
+      request.catalog
+    )));
+  }
+  let asked = request.successor.key.id();
+  if asked != key {
+    return Err(NodeError::Refused(format!(
+      "the request is of the key {asked}, not {key}: compare it with the person who takes the catalog"
+    )));
+  }
+  let seq = verified.header.seq + 1;
+  if request.seq != seq {
+    return Err(NodeError::Refused(
+      "the catalog changed since the request was made; once the other node has the current version, it makes a new one".into(),
+    ));
+  }
+  let mut handoff = verified.header.clone();
+  handoff.seq = seq;
+  handoff.time = now().max(handoff.time);
+  handoff
+    .signers
+    .retain(|signer| signer.key != verified.owner);
+  handoff.signers.insert(
+    0,
+    Signer {
+      key: asked,
+      label: OWNER_LABEL.into(),
+    },
+  );
+  handoff.revoked.push(Revoked {
+    key: verified.owner,
+    last_seq: roots
+      .iter()
+      .find(|root| root.signer.id() == verified.owner)
+      .map_or(0, |root| root.seq),
+  });
+  handoff.successor = Some(request.successor);
+  let mut headers = head.headers;
+  headers.push(handoff.sign(&owner)?);
+  let after = HeaderChain {
+    genesis: head.genesis.clone(),
+    headers,
+    resets: head.resets,
+  }
+  .verify()?;
+  catalogs.merge_head(&CatalogHead::new(&after, head.genesis, &roots))?;
+  Ok(())
 }
 
 /// Takes `catalog` back with the recovery key in the file `recovery`: a new

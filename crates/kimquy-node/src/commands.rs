@@ -124,6 +124,16 @@ impl Commands {
       Request::RotateOwner { catalog } => publisher
         .rotate_owner(catalog)
         .map(|()| Reply::Catalog(catalog)),
+      Request::RequestOwner { catalog, out } => {
+        publisher.request_owner(catalog, &out).map(Reply::Key)
+      }
+      Request::TransferOwner {
+        catalog,
+        request,
+        key,
+      } => publisher
+        .transfer_owner(catalog, &request, key)
+        .map(|()| Reply::Catalog(catalog)),
       Request::RecoverCatalog {
         catalog,
         recovery,

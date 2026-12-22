@@ -97,6 +97,33 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       eprintln!("catalog {catalog} has a new owner key");
       Ok(())
     }
+    CatalogCommand::RequestOwner { catalog, out } => {
+      let request = Request::RequestOwner {
+        catalog,
+        out: absolute(&out)?,
+      };
+      let Reply::Key(key) = change(store, config_path, request)? else {
+        return Err("the node sent no key".into());
+      };
+      println!("{key}");
+      eprintln!(
+        "send {} to the owner, and tell them this KeyID another way, such as by telephone",
+        out.display()
+      );
+      Ok(())
+    }
+    CatalogCommand::Transfer { catalog, to, key } => {
+      let request = Request::TransferOwner {
+        catalog,
+        request: absolute(&to)?,
+        key,
+      };
+      change(store, config_path, request)?;
+      eprintln!(
+        "catalog {catalog} belongs to {key}\ngive the new owner the recovery key and keep no copy: whoever has it can take the catalog\nto keep serving its files, follow it with space: kimquy catalog follow {catalog}"
+      );
+      Ok(())
+    }
     CatalogCommand::Recover {
       catalog,
       recovery_key,

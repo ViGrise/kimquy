@@ -34,13 +34,27 @@ on_change = "keep"
 
 ### Creating a catalog and the recovery key
 
-`kimquy catalog create` creates a catalog of files, or with `--kind` a [directory](catalogs.md#finding-catalogs) or a [blocklist](catalogs.md#removal-and-complaints). It writes the recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does. The Publishing page and each catalog's page in the desktop app and the web interface offer everything in this section and the two after it.
+`kimquy catalog create` creates a catalog of files, or with `--kind` a [directory](catalogs.md#finding-catalogs) or a [blocklist](catalogs.md#removal-and-complaints). It writes the recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does. The Publishing page and each catalog's page in the desktop app and the web interface offer everything in this section and the three after it.
 
 - **Changing what a catalog says:** `kimquy catalog edit <catalog>` changes its name, contact address, description, home page, languages, and the coding, healing threshold and audits of files published from then on. What is not given stays. `kimquy catalog show <catalog>` prints them with the signers.
 - **A planned change of the owner key**, such as when people who could read it leave: `kimquy catalog rotate-owner <catalog>` hands the catalog to a new key on the same node.
 - **An owner key that is lost or stolen:** `kimquy catalog recover <catalog> --recovery-key <file> --new-recovery-key-out <file>` takes the catalog back on any node that knows it. The new owner key on that node takes the place of the old one, and the other signers stay. The recovery key works once, so the next one goes to a new file, to move offline.
 
+- **A new owner on another node**, such as when the owner stops looking after the catalog: see [handing a catalog over](#handing-a-catalog-over).
+
 A recovered catalog continues from the version the node's store holds. After a theft, run the command with the node stopped, on a store or a backup of it that has not received what the thief signed; everything the stolen key signs after that version then stops counting. On a store that has received it, the catalog keeps the thief's list of files and signers, which the publisher then corrects.
+
+### Handing a catalog over
+
+A catalog keeps its CatalogID, its files and its other signers when it goes to another node, so its followers change nothing. To let someone publish without giving the catalog away, [add a signer](#publishing-from-several-nodes) instead.
+
+1. The new owner's node follows the catalog, with space for its files. `kimquy catalog request-owner <catalog> --out <file>` on it makes the next owner key, which stays there, writes a request to the file and prints the key's KeyID.
+2. The new owner sends the file, which holds no secret, and tells the KeyID another way, such as by telephone, so nobody can put a request of their own in its place.
+3. The owner runs `kimquy catalog transfer <catalog> --to <file> --key <key-id>`. The node of the former owner can no longer publish in the catalog, and what it published stays. A request holds for the version of the catalog that the new owner's node knew: when the catalog's details or signers changed since, the new owner makes another.
+4. The former owner gives the new one the recovery key and keeps no copy. The new owner may spend it with `kimquy catalog recover` to get one that only they have seen, and changes the contact address with `kimquy catalog edit`.
+5. The former owner's node follows the catalog with space until enough other nodes hold it: without that it no longer serves the files it published.
+
+**The recovery key outranks the owner key.** Whoever has a copy of it can take the catalog, also after a transfer. Spending it does not end that: the commands refuse a spent key, but of two resets of the same epoch nodes follow the later one, so a copy can still sign one ([specification](spec.md#reset)). Take over a catalog from someone you trust to have destroyed their copies; otherwise create a new catalog and publish its files there. When the owner cannot run the transfer, the recovery key alone also hands the catalog over: `kimquy catalog recover` on the new owner's node.
 
 ### Publishing from several nodes
 

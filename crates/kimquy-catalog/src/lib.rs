@@ -29,7 +29,7 @@ pub use chain::{HeaderChain, VerifiedCatalog};
 pub use directory::{BlockEntry, DirectoryEntry};
 pub use entry::Entry;
 pub use head::{CatalogHead, MAX_HEAD};
-pub use header::{CatalogKind, Genesis, Header, Reset, Revoked, Signer, Successor};
+pub use header::{CatalogKind, Genesis, Header, OwnerRequest, Reset, Revoked, Signer, Successor};
 pub use keys::{CatalogId, KeyId, PUBLIC_KEY_LEN, PublicKey, SECRET_KEY_LEN, SigningKey};
 pub use license::{Jurisdictions, License};
 pub use merge::{MergedView, Visible};
