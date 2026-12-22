@@ -35,11 +35,20 @@ impl Space {
 
   /// Takes `bytes` when they fit.
   pub(super) fn take(&self, bytes: u64) -> bool {
-    let add = |used: u64| Some(used.checked_add(bytes)?).filter(|sum| *sum <= self.quota);
-    let taken = self
-      .used
-      .fetch_update(Ordering::Relaxed, Ordering::Relaxed, add);
-    taken.is_ok()
+    let mut used = self.used.load(Ordering::Relaxed);
+    loop {
+      let Some(sum) = used.checked_add(bytes).filter(|sum| *sum <= self.quota) else {
+        return false;
+      };
+      let swapped =
+        self
+          .used
+          .compare_exchange_weak(used, sum, Ordering::Relaxed, Ordering::Relaxed);
+      match swapped {
+        Ok(_) => return true,
+        Err(current) => used = current,
+      }
+    }
   }
 
   /// Gives back `bytes` that were taken for something not kept.
