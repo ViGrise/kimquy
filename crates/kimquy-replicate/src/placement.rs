@@ -16,6 +16,8 @@
 //! highest-scoring holder that holds no shard of the group yet and keeps
 //! within the diversity limits; equal scores go to the higher NodeID.
 
+use std::collections::HashMap;
+
 /// Derive-key context of placement draws.
 const CONTEXT: &str = "kimquy-placement-v1";
 /// Fractional bits of [`neg_log2`].
@@ -91,9 +93,8 @@ pub fn draw(node: &[u8; 32], content: &[u8; 32], group: u32, index: u16) -> u64 
   u64::from_le_bytes(first)
 }
 
-/// Places the `shards` shards of group `group` of `content` on `holders`.
-/// Entry `i` is the index in `holders` of shard `i`'s holder, or `None` when
-/// no holder can take it within the limits.
+/// Places the `shards` shards of group `group` of `content` on `holders`; see
+/// [`Placement::place`].
 pub fn place_group(
   holders: &[Holder],
   content: &[u8; 32],
@@ -101,53 +102,128 @@ pub fn place_group(
   shards: u16,
   limits: Limits,
 ) -> Vec<Option<usize>> {
-  let country_cap = cap(usize::from(shards), limits.max_share_per_country);
-  let network_cap = cap(usize::from(shards), limits.max_share_per_network);
-  let mut taken = vec![false; holders.len()];
-  let mut placed = Vec::with_capacity(usize::from(shards));
-  for index in 0..shards {
-    let within = |holder: &Holder| {
-      let count = |pick: &dyn Fn(&Holder) -> Option<&String>, value: &String| {
-        placed
-          .iter()
-          .flatten()
-          .filter(|&&i: &&usize| pick(&holders[i]) == Some(value))
-          .count()
-      };
-      holder
-        .country
-        .as_ref()
-        .is_none_or(|c| count(&|h| h.country.as_ref(), c) < country_cap)
-        && holder
-          .network
-          .as_ref()
-          .is_none_or(|n| count(&|h| h.network.as_ref(), n) < network_cap)
-    };
-    let mut best: Option<(usize, u64)> = None;
-    for (i, holder) in holders.iter().enumerate() {
-      if taken[i] || holder.capacity == 0 || !within(holder) {
-        continue;
-      }
-      let length = neg_log2(draw(&holder.node, content, group, index));
-      let better = match best {
-        None => true,
-        Some((b, best_length)) => {
-          // capacity / length > best capacity / best length, without division.
-          let ours = u128::from(holder.capacity) * u128::from(best_length);
-          let theirs = u128::from(holders[b].capacity) * u128::from(length);
-          ours > theirs || (ours == theirs && holder.node > holders[b].node)
-        }
-      };
-      if better {
-        best = Some((i, length));
-      }
+  Placement::new(holders, limits).place(content, group, shards)
+}
+
+/// How far a length estimated in floating point may be off, in units of
+/// [`neg_log2`] before scaling. The fixed-point result is within 1e-8 of the
+/// logarithm, and so is the estimate.
+const ESTIMATE_ERROR: f64 = 1e-6;
+
+/// The holders of a catalog, ready to place many groups.
+#[derive(Debug, Clone)]
+pub struct Placement {
+  candidates: Vec<Candidate>,
+  limits: Limits,
+  countries: usize,
+  networks: usize,
+}
+
+/// A holder with capacity.
+#[derive(Debug, Clone)]
+struct Candidate {
+  /// Its index among the holders.
+  index: usize,
+  node: [u8; 32],
+  capacity: u64,
+  /// Numbers that stand for its country and network.
+  country: Option<usize>,
+  network: Option<usize>,
+}
+
+impl Placement {
+  /// Placement on `holders` within `limits`.
+  pub fn new(holders: &[Holder], limits: Limits) -> Self {
+    let (mut countries, mut networks) = (HashMap::new(), HashMap::new());
+    let candidates = holders
+      .iter()
+      .enumerate()
+      .filter(|(_, holder)| holder.capacity > 0)
+      .map(|(index, holder)| Candidate {
+        index,
+        node: holder.node,
+        capacity: holder.capacity,
+        country: holder.country.as_ref().map(|c| number(&mut countries, c)),
+        network: holder.network.as_ref().map(|n| number(&mut networks, n)),
+      })
+      .collect();
+    Self {
+      candidates,
+      limits,
+      countries: countries.len(),
+      networks: networks.len(),
     }
-    if let Some((i, _)) = best {
-      taken[i] = true;
-    }
-    placed.push(best.map(|(i, _)| i));
   }
-  placed
+
+  /// Places the `shards` shards of group `group` of `content`. Entry `i` is
+  /// the index among the holders of shard `i`'s holder, or `None` when no
+  /// holder can take it within the limits.
+  pub fn place(&self, content: &[u8; 32], group: u32, shards: u16) -> Vec<Option<usize>> {
+    let country_cap = cap(usize::from(shards), self.limits.max_share_per_country);
+    let network_cap = cap(usize::from(shards), self.limits.max_share_per_network);
+    let mut in_country = vec![0; self.countries];
+    let mut in_network = vec![0; self.networks];
+    let mut free: Vec<&Candidate> = self.candidates.iter().collect();
+    let mut placed = Vec::with_capacity(usize::from(shards));
+    for index in 0..shards {
+      // The position in `free` of the best holder so far, and its length.
+      let mut best: Option<(usize, u64)> = None;
+      for (at, holder) in free.iter().enumerate() {
+        if holder.country.is_some_and(|c| in_country[c] >= country_cap)
+          || holder.network.is_some_and(|n| in_network[n] >= network_cap)
+        {
+          continue;
+        }
+        let draw = draw(&holder.node, content, group, index);
+        let better = match best {
+          None => Some(neg_log2(draw)),
+          Some((b, best_length)) => {
+            let best = free[b];
+            // Most draws lose by far, which an estimate shows without the
+            // exact logarithm; close ones are decided exactly.
+            if surely_beats(best.capacity, best_length, holder.capacity, draw) {
+              continue;
+            }
+            // capacity / length > best capacity / best length, without division.
+            let length = neg_log2(draw);
+            let ours = u128::from(holder.capacity) * u128::from(best_length);
+            let theirs = u128::from(best.capacity) * u128::from(length);
+            (ours > theirs || (ours == theirs && holder.node > best.node)).then_some(length)
+          }
+        };
+        if let Some(length) = better {
+          best = Some((at, length));
+        }
+      }
+      placed.push(best.map(|(at, _)| {
+        let holder = free.swap_remove(at);
+        if let Some(country) = holder.country {
+          in_country[country] += 1;
+        }
+        if let Some(network) = holder.network {
+          in_network[network] += 1;
+        }
+        holder.index
+      }));
+    }
+    placed
+  }
+}
+
+/// The number that stands for `name`, the next one for a name not seen yet.
+fn number<'a>(numbers: &mut HashMap<&'a str, usize>, name: &'a str) -> usize {
+  let next = numbers.len();
+  *numbers.entry(name).or_insert(next)
+}
+
+/// Whether the best holder so far, with `best_length`, scores higher than a
+/// holder of `capacity` with `draw` whatever the rounding of the estimate.
+fn surely_beats(best_capacity: u64, best_length: u64, capacity: u64, draw: u64) -> bool {
+  let scale = (1u64 << FRACTION_BITS) as f64;
+  let least = 64.0 - (draw.max(1) as f64).log2() - ESTIMATE_ERROR;
+  let bar = best_length as f64 / scale + ESTIMATE_ERROR;
+  // The products are rounded by a few parts in 2^53, far below 1e-9.
+  capacity as f64 * bar * (1.0 + 1e-9) < best_capacity as f64 * least
 }
 
 #[cfg(test)]
