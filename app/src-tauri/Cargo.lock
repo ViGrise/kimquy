@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-api"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "kimquy-catalog",
  "kimquy-content",
@@ -3649,7 +3649,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-bittorrent"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "kimquy-content",
@@ -3661,7 +3661,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-catalog"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-content"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bao",
  "blake3",
@@ -3686,7 +3686,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-erasure"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "blake3",
  "ciborium",
@@ -3697,7 +3697,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-net"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "blake3",
  "ciborium",
@@ -3712,7 +3712,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-node"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "blake3",
  "ciborium",
@@ -3741,7 +3741,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-replicate"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "blake3",
  "ciborium",
@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-search"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "kimquy-catalog",
  "kimquy-content",
@@ -3764,7 +3764,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-sources"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bao-tree",
  "blake3",
@@ -3780,7 +3780,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-store"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "blake3",
  "kimquy-content",
@@ -3791,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "kimquy-wire"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
