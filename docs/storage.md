@@ -20,7 +20,7 @@ Each group is Reed-Solomon coded into data and parity shards; the catalog sets t
 
 ## Layout record
 
-Per ContentID, the codec, the stored stream length, the coding parameters and the BLAKE3 hash of every shard of every group. `LayoutID = BLAKE3(layout record)`, and the catalog record signed by the publisher carries both ContentID and LayoutID. Every shard, parity shards included, is verified against the layout before it is used or stored, and audits check shards against it. A reader that has read a whole file also checks the decompressed bytes against the ContentID, which catches a layout that does not match its file.
+Per ContentID, the codec, the stored stream length, the coding parameters and the BLAKE3 hash of every shard of every group. `LayoutID = BLAKE3(layout record)`, and the catalog record signed by the publisher carries both ContentID and LayoutID. Every shard, parity shards included, is verified against the layout before it is used or stored, and audits check shards against it. A record takes about 1.3 KB for each 10 MiB of the stored stream at the default coding; a node keeps the records it used last in memory, up to 128 MiB, and reads the others from the store folder when it needs them. A reader that has read a whole file also checks the decompressed bytes against the ContentID, which catches a layout that does not match its file.
 
 ## Whole files on a node
 

@@ -6,6 +6,7 @@
 
 mod compressed;
 mod error;
+mod layouts;
 mod pack;
 mod reindex;
 mod sink;
@@ -19,11 +20,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN, replace_file};
-use kimquy_erasure::{LayoutId, LayoutRecord, ShardId};
+use kimquy_erasure::{LayoutId, LayoutRecord, LayoutShape, ShardId};
 use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
 use compressed::CompressedFrames;
 pub use error::StoreError;
+pub use layouts::LayoutCache;
 use pack::{ENTRY_HEADER, PackLocation, Packs};
 pub use reindex::ReindexReport;
 pub use sink::StoreSink;
@@ -45,7 +47,9 @@ pub struct Store {
   root: PathBuf,
   db: Database,
   packs: Mutex<Packs>,
-  layouts: Mutex<HashMap<ContentId, Arc<LayoutRecord>>>,
+  layouts: Mutex<LayoutCache<ContentId>>,
+  /// The sizes of every file whose layout was read.
+  shapes: Mutex<HashMap<ContentId, LayoutShape>>,
   compressed: CompressedFrames,
 }
 
@@ -66,7 +70,8 @@ impl Store {
       root: root.to_path_buf(),
       db,
       packs: Mutex::new(Packs::open(root.join("packs"))?),
-      layouts: Mutex::new(HashMap::new()),
+      layouts: Mutex::default(),
+      shapes: Mutex::default(),
       compressed: CompressedFrames::new(),
     };
     if rebuild {
@@ -110,22 +115,31 @@ impl Store {
     }
     replace_file(&self.layout_path(&id.0), &layout.encode()?)?;
     txn.commit()?;
-    self.cache().insert(content, Arc::new(layout.clone()));
+    self.remember(content, Arc::new(layout.clone()));
     Ok(id)
   }
 
   /// The layout the store holds for a file.
   pub fn layout(&self, content: ContentId) -> Result<Option<Arc<LayoutRecord>>, StoreError> {
     if let Some(layout) = self.cache().get(&content) {
-      return Ok(Some(layout.clone()));
+      return Ok(Some(layout));
     }
     let txn = self.db.begin_read()?;
     let Some(id) = txn.open_table(LAYOUTS)?.get(content.0)?.map(|v| v.value()) else {
       return Ok(None);
     };
     let layout = Arc::new(LayoutRecord::decode(&fs::read(self.layout_path(&id))?)?);
-    self.cache().insert(content, layout.clone());
+    self.remember(content, layout.clone());
     Ok(Some(layout))
+  }
+
+  /// The sizes of a file whose layout the store holds, which it keeps in
+  /// memory once read.
+  pub fn shape(&self, content: ContentId) -> Result<Option<LayoutShape>, StoreError> {
+    if let Some(shape) = self.shapes().get(&content) {
+      return Ok(Some(*shape));
+    }
+    Ok(self.layout(content)?.map(|layout| layout.shape()))
   }
 
   /// Keeps `shard` as shard `id` on behalf of `owner`. When the store holds
@@ -321,6 +335,7 @@ impl Store {
     }
     if last_owner_gone {
       self.cache().remove(&content);
+      self.shapes().remove(&content);
       remove_if_present(&self.owners_path(content))?;
       if let Some(id) = layout_id {
         remove_if_present(&self.layout_path(&id))?;
@@ -432,7 +447,19 @@ impl Store {
     Ok(linked)
   }
 
-  fn cache(&self) -> MutexGuard<'_, HashMap<ContentId, Arc<LayoutRecord>>> {
+  fn remember(&self, content: ContentId, layout: Arc<LayoutRecord>) {
+    self.shapes().insert(content, layout.shape());
+    self.cache().insert(content, layout);
+  }
+
+  fn shapes(&self) -> MutexGuard<'_, HashMap<ContentId, LayoutShape>> {
+    self
+      .shapes
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  fn cache(&self) -> MutexGuard<'_, LayoutCache<ContentId>> {
     self
       .layouts
       .lock()

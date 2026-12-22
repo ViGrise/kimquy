@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read};
 use std::path::Path;
 
-use kimquy_content::{Codec, CodecChoice, CompressionOptions, group_ranges, temporary_in};
+use kimquy_content::{Codec, CodecChoice, CompressionOptions, group_range, temporary_in};
 use kimquy_erasure::{EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file, encode_group};
 
 use crate::{Source, SourceError};
@@ -24,8 +24,7 @@ pub fn group_shards(
   scratch: &Path,
 ) -> Result<Vec<Vec<u8>>, SourceError> {
   let params = layout.params();
-  let range = group_ranges(layout.stored_len(), params.data())
-    .nth(group)
+  let range = group_range(layout.stored_len(), params.data(), group as u64)
     .ok_or_else(|| SourceError::Unavailable(format!("the file has no group {group}")))?;
   let shards = if matches!(layout.codec(), Codec::None) && source.supports_ranges() {
     let mut bytes = Vec::with_capacity((range.end - range.start) as usize);

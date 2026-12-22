@@ -25,7 +25,7 @@ pub use compression::{
 };
 pub use content_id::{ContentId, read_hex, write_hex};
 pub use frames::{FrameTable, compress_stored_frame, read_stored_range};
-pub use groups::{group_ranges, group_size};
+pub use groups::{group_count, group_range, group_ranges, group_size};
 pub use reader::OriginalReader;
 pub use replace::{TEMPORARY_EXTENSION, replace_file, replace_file_synced, temporary_in};
 

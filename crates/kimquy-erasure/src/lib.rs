@@ -16,7 +16,7 @@ pub use file::{
   EncodeOptions, EncodedFile, ShardId, ShardSink, ShardSource, decode_file, encode_file,
 };
 pub use group::{GroupDecoder, GroupEncoder, encode_group, reconstruct_group, shard_size};
-pub use layout::{LAYOUT_FORMAT, LayoutId, LayoutRecord};
+pub use layout::{LAYOUT_FORMAT, LayoutId, LayoutRecord, LayoutShape};
 pub use params::{CodingParams, CodingParamsError};
 
 use kimquy_content::cbor::CborError;

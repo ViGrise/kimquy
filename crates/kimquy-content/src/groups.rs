@@ -12,8 +12,22 @@ pub fn group_size(data_shards: usize) -> u64 {
 /// Byte ranges of the groups of a stored stream of `stored_len` bytes. Every
 /// group but the last is full; an empty stream has no groups.
 pub fn group_ranges(stored_len: u64, data_shards: usize) -> impl Iterator<Item = Range<u64>> {
+  (0..group_count(stored_len, data_shards))
+    .filter_map(move |group| group_range(stored_len, data_shards, group))
+}
+
+/// Number of groups of a stored stream of `stored_len` bytes.
+pub fn group_count(stored_len: u64, data_shards: usize) -> u64 {
+  stored_len.div_ceil(group_size(data_shards).max(1))
+}
+
+/// Byte range of group `group`, if the stream has it.
+pub fn group_range(stored_len: u64, data_shards: usize, group: u64) -> Option<Range<u64>> {
   let size = group_size(data_shards).max(1);
-  (0..stored_len.div_ceil(size)).map(move |g| g * size..((g + 1) * size).min(stored_len))
+  let start = group
+    .checked_mul(size)
+    .filter(|start| *start < stored_len)?;
+  Some(start..start.saturating_add(size).min(stored_len))
 }
 
 #[cfg(test)]
@@ -29,5 +43,7 @@ mod tests {
       vec![0..full, full..2 * full, 2 * full..2 * full + 5]
     );
     assert_eq!(group_ranges(0, 10).count(), 0);
+    assert_eq!(group_range(2 * full + 5, 10, 3), None);
+    assert_eq!(group_range(2 * full, 10, 2), None);
   }
 }

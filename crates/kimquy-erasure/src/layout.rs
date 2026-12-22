@@ -8,9 +8,9 @@ use std::fmt;
 
 use ciborium::Value;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
-use kimquy_content::{BLOCK_SIZE, Codec, ContentId, HASH_LEN, group_ranges, write_hex};
+use kimquy_content::{BLOCK_SIZE, Codec, ContentId, HASH_LEN, group_count, group_range, write_hex};
 
-use crate::{CodingParams, ErasureError};
+use crate::{CodingParams, ErasureError, shard_size};
 
 /// Version of the layout record format. Bump it with every change to the format.
 pub const LAYOUT_FORMAT: u64 = 1;
@@ -30,6 +30,36 @@ impl fmt::Debug for LayoutId {
     write!(f, "LayoutId(")?;
     write_hex(f, &self.0)?;
     write!(f, ")")
+  }
+}
+
+/// The sizes a layout record gives: how many groups a file has and how long
+/// they and their shards are. It takes a few bytes however long the file is,
+/// where the record holds a hash for every shard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutShape {
+  /// Length of the original file.
+  pub original_len: u64,
+  /// Length of the stored stream.
+  pub stored_len: u64,
+  /// Coding parameters of every group.
+  pub params: CodingParams,
+}
+
+impl LayoutShape {
+  /// Number of groups.
+  pub fn group_count(&self) -> usize {
+    group_count(self.stored_len, self.params.data()) as usize
+  }
+
+  /// Length of group `group` of the stored stream.
+  pub fn group_len(&self, group: usize) -> Option<u64> {
+    group_range(self.stored_len, self.params.data(), group as u64).map(|r| r.end - r.start)
+  }
+
+  /// Length of each shard of group `group`.
+  pub fn shard_len(&self, group: usize) -> Option<u64> {
+    Some(shard_size(self.group_len(group)?, self.params) as u64)
   }
 }
 
@@ -100,16 +130,23 @@ impl LayoutRecord {
     self.params
   }
 
+  /// Its sizes, without the shard hashes.
+  pub fn shape(&self) -> LayoutShape {
+    LayoutShape {
+      original_len: self.original_len,
+      stored_len: self.stored_len,
+      params: self.params,
+    }
+  }
+
   /// Number of groups.
   pub fn group_count(&self) -> usize {
-    group_ranges(self.stored_len, self.params.data()).count()
+    self.shape().group_count()
   }
 
   /// Length of group `group` of the stored stream.
   pub fn group_len(&self, group: usize) -> Option<u64> {
-    group_ranges(self.stored_len, self.params.data())
-      .nth(group)
-      .map(|r| r.end - r.start)
+    self.shape().group_len(group)
   }
 
   /// BLAKE3 hash of shard `index` of group `group`.

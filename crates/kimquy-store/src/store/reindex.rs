@@ -42,6 +42,7 @@ impl Store {
   pub fn reindex(&self) -> Result<ReindexReport, StoreError> {
     let mut report = ReindexReport::default();
     self.cache().clear();
+    self.shapes().clear();
     let layouts = self.read_layouts(&mut report)?;
     let owners = self.read_owners(&layouts)?;
     let files = self.scan_shard_files()?;

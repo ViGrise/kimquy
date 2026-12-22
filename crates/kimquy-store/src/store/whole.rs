@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use kimquy_content::{
   Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, compress_stored_frame,
-  group_ranges, prepare_stored_stream, read_stored_range, temporary_in,
+  group_range, prepare_stored_stream, read_stored_range, temporary_in,
 };
 use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId, shard_size};
 use redb::{ReadableDatabase, ReadableTable};
@@ -181,9 +181,8 @@ impl Store {
     let expected = *layout
       .shard_hash(id.group as usize, usize::from(id.index))
       .ok_or_else(corrupt)?;
-    let range = group_ranges(layout.stored_len(), layout.params().data())
-      .nth(id.group as usize)
-      .ok_or_else(corrupt)?;
+    let data = layout.params().data();
+    let range = group_range(layout.stored_len(), data, u64::from(id.group)).ok_or_else(corrupt)?;
     let frames = self.frames(id.content_id)?;
     let (path, codec) = (&entry.path, layout.codec());
     let read = |range| {
