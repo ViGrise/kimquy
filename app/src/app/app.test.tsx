@@ -245,6 +245,45 @@ test("a follower cannot change a catalog, and may ask to publish in it", async (
   expect(sent(asked, "signerKey")).toEqual({ catalog: "01".repeat(32) })
 })
 
+test("a catalog goes to a new owner only with its request and its key", async () => {
+  const [client, asked] = recording({ desktop: false })
+  show(client, `/catalog/${OWN}`)
+  fireEvent.click(await screen.findByRole("button", { name: "Hand it over" }))
+  const dialog = within(screen.getByRole("dialog"))
+  const submit = dialog.getByRole("button", { name: "Hand it over" }) as HTMLButtonElement
+  fireEvent.change(dialog.getByLabelText("Request of the new owner"), {
+    target: { value: "/tmp/owner.request" },
+  })
+  expect(submit.disabled).toBe(true)
+  fireEvent.change(dialog.getByLabelText("Key the new owner told you"), {
+    target: { value: "ab".repeat(32) },
+  })
+  fireEvent.click(submit)
+  await waitFor(() =>
+    expect(sent(asked, "transferOwner")).toEqual({
+      catalog: OWN,
+      request: "/tmp/owner.request",
+      key: "ab".repeat(32),
+    }),
+  )
+})
+
+test("asking to own a catalog shows the key its owner compares", async () => {
+  const [client, asked] = recording({ desktop: false })
+  show(client, `/catalog/${"01".repeat(32)}`)
+  fireEvent.click(await screen.findByRole("button", { name: "Ask to own it" }))
+  const dialog = within(screen.getByRole("dialog"))
+  fireEvent.change(dialog.getByLabelText("Where to write the request"), {
+    target: { value: "/tmp/owner.request" },
+  })
+  fireEvent.click(dialog.getByRole("button", { name: "Write the request" }))
+  expect(await screen.findByText("3f".repeat(32))).toBeTruthy()
+  expect(sent(asked, "requestOwner")).toEqual({
+    catalog: "01".repeat(32),
+    out: "/tmp/owner.request",
+  })
+})
+
 test("a directory lists a catalog by its ID", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${DIRECTORY}`)

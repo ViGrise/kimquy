@@ -25,5 +25,12 @@ export const listEntries = (
   catalog: string,
 ): Promise<{ total: number; entries: Entry[] }> => client.call("entries", { catalog })
 
+/** Writes a request for the owner of a catalog; answers with the key that asks. */
+export const requestOwner = (
+  client: Client,
+  catalog: string,
+  out: string,
+): Promise<{ key: string }> => client.call("requestOwner", { catalog, out })
+
 export const signerKey = (client: Client, catalog: string): Promise<{ key: string }> =>
   client.call("signerKey", { catalog })

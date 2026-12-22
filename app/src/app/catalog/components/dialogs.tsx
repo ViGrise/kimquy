@@ -14,7 +14,7 @@ import {
 } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
 import { REASONS } from "@/services/catalogs/catalogs.constant"
-import { useSign, useSignerKey } from "@/services/catalogs/catalogs.hook"
+import { useRequestOwner, useSign, useSignerKey } from "@/services/catalogs/catalogs.hook"
 import type { Details, Reason, Signer, StoredFile } from "@/services/catalogs/catalogs.type"
 import { fileName } from "@/utils/format"
 import { readId } from "@/utils/id"
@@ -236,6 +236,101 @@ export function RotateDialog({ catalog, close }: { catalog: string; close: () =>
       action={() => sign("rotateOwner", { catalog }, t("catalog.rotate.done"))}
     >
       <p>{t("catalog.rotate.text")}</p>
+    </SignDialog>
+  )
+}
+
+/** Writes a request to own a catalog and shows the key its owner compares. */
+export function RequestOwnerDialog({
+  catalog,
+  name,
+  close,
+}: {
+  catalog: string
+  name: string
+  close: () => void
+}) {
+  const { t } = useTranslation()
+  const copy = useCopy()
+  const { mutate, data, error, isPending } = useRequestOwner(catalog)
+  const [out, setOut] = useState("")
+  return (
+    <Modal title={t("catalog.requestOwner.title")} close={close}>
+      <div className='flex flex-col gap-3'>
+        <p>{t("catalog.requestOwner.text")}</p>
+        {error && <Problem>{error.message}</Problem>}
+        {data ? (
+          <>
+            <p>{t("catalog.requestOwner.tell")}</p>
+            <code className='bg-paper p-2.5 break-all'>{data.key}</code>
+            <div className='flex justify-end'>
+              <Button look='main' onClick={() => copy(data.key, t("catalog.askToPublish.copied"))}>
+                {t("catalog.askToPublish.copy")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <PathField
+              label={t("catalog.requestOwner.out")}
+              kind='new'
+              name={t("catalog.requestOwner.outName", { name })}
+              value={out}
+              change={setOut}
+            />
+            <div className='flex justify-end gap-2'>
+              <Button onClick={close}>{t("common.cancel")}</Button>
+              <Button
+                look='main'
+                disabled={!out.trim() || isPending}
+                onClick={() => mutate(out.trim())}
+              >
+                {t("catalog.requestOwner.submit")}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Hands a catalog to the node that asked to own it. */
+export function TransferDialog({ catalog, close }: { catalog: string; close: () => void }) {
+  const { t } = useTranslation()
+  const sign = useSign()
+  const [request, setRequest] = useState("")
+  const [typed, setTyped] = useState("")
+  const key = readId(typed)
+  return (
+    <SignDialog
+      title={t("catalog.transfer.title")}
+      close={close}
+      look='danger'
+      submit={t("catalog.transfer.submit")}
+      disabled={!request.trim() || !key}
+      action={() =>
+        sign(
+          "transferOwner",
+          { catalog, request: request.trim(), key: key ?? "" },
+          t("catalog.transfer.done"),
+        )
+      }
+    >
+      <p>{t("catalog.transfer.text")}</p>
+      <PathField
+        label={t("catalog.transfer.request")}
+        kind='file'
+        value={request}
+        change={setRequest}
+      />
+      <Field
+        label={t("catalog.transfer.key")}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        note={typed.trim() && !key ? t("common.follow.idInvalid") : t("catalog.transfer.keyNote")}
+      />
+      <p className='text-sm text-warn-ink'>{t("catalog.transfer.recovery")}</p>
     </SignDialog>
   )
 }

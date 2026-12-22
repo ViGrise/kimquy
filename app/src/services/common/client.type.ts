@@ -40,6 +40,7 @@ export interface Calls extends SignedCalls {
   details: [{ catalog: string }, Details]
   entries: [{ catalog: string }, { total: number; entries: Entry[] }]
   signerKey: [{ catalog: string }, { key: string }]
+  requestOwner: [{ catalog: string; out: string }, { key: string }]
   createCatalog: [NewCatalog, { id: string }]
   publishFile: [NewFile, { content: string }]
   folders: [undefined, Folder[]]

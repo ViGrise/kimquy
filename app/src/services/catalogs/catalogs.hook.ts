@@ -9,6 +9,7 @@ import {
   listFiles,
   listListed,
   readDetails,
+  requestOwner,
   signerKey,
   unfollowCatalog,
 } from "./catalogs.service"
@@ -89,6 +90,12 @@ export function useEntries(catalog: string) {
     queryKey: CATALOGS_QUERY_KEY.ENTRIES(catalog),
     queryFn: () => listEntries(client, catalog),
   })
+}
+
+/** Asks to own a catalog: writes the request to a new file and answers with the key that asks. */
+export function useRequestOwner(catalog: string) {
+  const client = useClient()
+  return useMutation({ mutationFn: (out: string) => requestOwner(client, catalog, out) })
 }
 
 /** Makes or reads the key this node publishes with in a catalog. */

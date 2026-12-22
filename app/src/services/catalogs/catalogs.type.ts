@@ -74,6 +74,7 @@ export interface SignedChanges {
   addSigner: { catalog: string; key: string; label: string }
   revokeSigner: { catalog: string; key: string; discard: boolean }
   rotateOwner: { catalog: string }
+  transferOwner: { catalog: string; request: string; key: string }
   recoverCatalog: { catalog: string; recovery: string; recoveryOut: string }
   listCatalog: { directory: string; catalog: string; name?: string; description?: string }
   unlistCatalog: { directory: string; catalog: string }

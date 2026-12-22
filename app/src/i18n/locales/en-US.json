@@ -311,6 +311,8 @@
       "none": "None",
       "edit": "Edit",
       "rotate": "New owner key",
+      "transfer": "Hand it over",
+      "request": "Ask to own it",
       "recover": "Take back with the recovery key",
       "askToPublish": "Ask to publish in it",
       "signers": "Who publishes in it",
@@ -353,6 +355,24 @@
       "text": "Do this when someone who could read the old key leaves. The catalog keeps its ID and its files, and the recovery key still works.",
       "submit": "Make a new key",
       "done": "The catalog has a new owner key."
+    },
+    "requestOwner": {
+      "title": "Ask to own the catalog",
+      "text": "This writes a request to a file. Send the file to the owner, who hands the catalog over with it. The file holds no secret.",
+      "out": "Where to write the request",
+      "outName": "{{name}} owner.request",
+      "submit": "Write the request",
+      "tell": "The request is written. Tell the owner this key another way, such as by telephone, so they know the request is yours."
+    },
+    "transfer": {
+      "title": "Hand the catalog to a new owner?",
+      "text": "On the new owner’s computer, open this catalog in Kimquy, choose Ask to own it, and get its request here. The catalog keeps its ID and its files. This node can no longer change it.",
+      "request": "Request of the new owner",
+      "key": "Key the new owner told you",
+      "keyNote": "Compare it by telephone or in person, not in the message that brought the request.",
+      "recovery": "The recovery key stays the same. Give it to the new owner and keep no copy: whoever has it can take the catalog.",
+      "submit": "Hand it over",
+      "done": "The catalog has a new owner. Give it space here to keep serving its files."
     },
     "recover": {
       "title": "Take the catalog back",
