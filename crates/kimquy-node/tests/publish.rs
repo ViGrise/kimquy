@@ -35,7 +35,7 @@ async fn a_published_file_is_listed_and_read_on_a_subscriber() -> TestResult {
     Default::default(),
     &recovery,
   )?;
-  assert_eq!(fs::read(&recovery)?.len(), 32);
+  assert_eq!(fs::read(&recovery)?.len(), kimquy_catalog::SECRET_KEY_LEN);
   assert!(
     publisher
       .publisher()

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::tree::Key;
-use crate::{Branch, Entry, PublicKey, Record};
+use crate::{Branch, Entry, KeyId, Record};
 
 /// An entry in the merged view and the signer whose version won.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,7 +11,7 @@ pub struct Visible<E: Entry = Record> {
   /// The winning entry.
   pub entry: E,
   /// The signer of the branch that holds it.
-  pub signer: PublicKey,
+  pub signer: KeyId,
 }
 
 /// What a catalog lists: files, catalogs or blocked ContentIDs, by key.
@@ -32,7 +32,7 @@ impl<E: Entry> Default for MergedView<E> {
 
 impl<E: Entry> MergedView<E> {
   /// Merges the current branches of a catalog.
-  pub fn new<'a>(branches: impl IntoIterator<Item = (PublicKey, &'a Branch<E>)>) -> Self
+  pub fn new<'a>(branches: impl IntoIterator<Item = (KeyId, &'a Branch<E>)>) -> Self
   where
     E: 'a,
   {

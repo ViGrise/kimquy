@@ -43,6 +43,28 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       );
       Ok(())
     }
+    CatalogCommand::RotateOwner { catalog } => {
+      change(store, config_path, Request::RotateOwner { catalog })?;
+      eprintln!("catalog {catalog} has a new owner key");
+      Ok(())
+    }
+    CatalogCommand::Recover {
+      catalog,
+      recovery_key,
+      new_recovery_key_out,
+    } => {
+      let request = Request::RecoverCatalog {
+        catalog,
+        recovery: absolute(&recovery_key)?,
+        next_recovery_out: absolute(&new_recovery_key_out)?,
+      };
+      change(store, config_path, request)?;
+      eprintln!(
+        "catalog {catalog} has a new owner key; the old recovery key is spent, and the next one is in {}; move it offline",
+        new_recovery_key_out.display()
+      );
+      Ok(())
+    }
     CatalogCommand::List {
       directory: Some(directory),
     } => {
@@ -67,6 +89,9 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     CatalogCommand::List { directory: None } => {
       for id in catalogs.known().map_err(error)? {
         let Some(head) = catalogs.head(&id).map_err(error)? else {
+          println!(
+            "{id}  (its head cannot be read; a running node that follows it fetches it again)"
+          );
           continue;
         };
         let header = match head.verify() {

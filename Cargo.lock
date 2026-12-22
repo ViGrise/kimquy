@@ -2934,6 +2934,7 @@ dependencies = [
 name = "kimquy-catalog"
 version = "1.1.0"
 dependencies = [
+ "aws-lc-rs",
  "blake3",
  "ciborium",
  "ed25519-dalek",

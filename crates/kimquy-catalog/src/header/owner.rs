@@ -1,27 +1,26 @@
 //! Ownership items of a catalog: the genesis, owner handoffs and recovery resets.
 
 use ciborium::Value;
-use kimquy_content::HASH_LEN;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
 
 use super::{check_format, closed};
 use crate::ensure;
 use crate::keys::sign;
-use crate::{CATALOG_FORMAT, CatalogError, CatalogId, PublicKey, SigningKey};
+use crate::{CATALOG_FORMAT, CatalogError, CatalogId, KeyId, PublicKey, SigningKey};
 
-const SUCCESSOR_DOMAIN: &str = "kimquy-catalog-successor-v1";
-const RESET_DOMAIN: &str = "kimquy-catalog-reset-v1";
-const MAX_RESET: usize = 4096;
+const SUCCESSOR_DOMAIN: &str = "kimquy-catalog-successor-v2";
+const RESET_DOMAIN: &str = "kimquy-catalog-reset-v2";
+const MAX_RESET: usize = 8192;
 
-/// The first owner key and the first recovery key hash of a catalog. Its
-/// hash is the [`CatalogId`], so a stolen owner key cannot name a different
-/// recovery key for the catalog.
+/// The first owner key and the first recovery key of a catalog, named by their
+/// hashes. Its own hash is the [`CatalogId`], so a stolen owner key cannot name
+/// a different recovery key for the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Genesis {
-  /// The genesis owner key.
-  pub owner: PublicKey,
-  /// BLAKE3 hash of the first recovery key.
-  pub recovery_key_hash: [u8; HASH_LEN],
+  /// The first owner key.
+  pub owner: KeyId,
+  /// The first recovery key.
+  pub recovery: KeyId,
 }
 
 impl Genesis {
@@ -30,7 +29,7 @@ impl Genesis {
     let map = MapBuilder::new()
       .uint("format", CATALOG_FORMAT)
       .bytes("owner", &self.owner.0)
-      .bytes("recovery_key_hash", &self.recovery_key_hash);
+      .bytes("recovery", &self.recovery.0);
     Ok(canonical_bytes(map.build())?)
   }
 
@@ -40,8 +39,8 @@ impl Genesis {
     let mut fields = Fields::new(decode_canonical(bytes)?)?;
     check_format(&mut fields)?;
     let genesis = Self {
-      owner: PublicKey(fields.hash("owner")?),
-      recovery_key_hash: fields.hash("recovery_key_hash")?,
+      owner: KeyId(fields.hash("owner")?),
+      recovery: KeyId(fields.hash("recovery")?),
     };
     closed(fields, "genesis")?;
     Ok(genesis)
@@ -89,7 +88,7 @@ fn successor_claim(catalog: CatalogId, seq: u64) -> Value {
 }
 
 /// A recovery reset: the recovery key of the current epoch names a new owner
-/// key and the next recovery key hash. Headers after `seq` signed by earlier
+/// key and the next recovery key. Headers after `seq` signed by earlier
 /// owner keys are dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reset {
@@ -100,9 +99,9 @@ pub struct Reset {
   /// Last header version made before the old owner key was lost.
   pub seq: u64,
   /// The new owner key, from header version `seq + 1` on.
-  pub owner: PublicKey,
-  /// BLAKE3 hash of the next recovery key.
-  pub recovery_key_hash: [u8; HASH_LEN],
+  pub owner: KeyId,
+  /// The next recovery key.
+  pub next_recovery: KeyId,
   /// The recovery key that signs this reset.
   pub recovery: PublicKey,
   /// When the reset was signed, in seconds since the Unix epoch.
@@ -117,8 +116,8 @@ impl Reset {
     catalog: CatalogId,
     epoch: u64,
     seq: u64,
-    owner: PublicKey,
-    recovery_key_hash: [u8; HASH_LEN],
+    owner: KeyId,
+    next_recovery: KeyId,
     time: u64,
   ) -> Result<Self, CatalogError> {
     let mut reset = Self {
@@ -126,7 +125,7 @@ impl Reset {
       epoch,
       seq,
       owner,
-      recovery_key_hash,
+      next_recovery,
       recovery: PublicKey::of(recovery),
       time,
       signature: Vec::new(),
@@ -157,9 +156,9 @@ impl Reset {
       catalog: CatalogId(fields.hash("catalog")?),
       epoch: fields.uint("epoch")?,
       seq: fields.uint("seq")?,
-      owner: PublicKey(fields.hash("owner")?),
-      recovery_key_hash: fields.hash("recovery_key_hash")?,
-      recovery: PublicKey(fields.hash("recovery")?),
+      owner: KeyId(fields.hash("owner")?),
+      next_recovery: KeyId(fields.hash("next_recovery")?),
+      recovery: PublicKey::take(&mut fields, "recovery")?,
       time: fields.uint("time")?,
       signature: fields.bytes("signature")?,
     };
@@ -174,8 +173,8 @@ impl Reset {
       .uint("epoch", self.epoch)
       .uint("seq", self.seq)
       .bytes("owner", &self.owner.0)
-      .bytes("recovery_key_hash", &self.recovery_key_hash)
-      .bytes("recovery", &self.recovery.0)
+      .bytes("next_recovery", &self.next_recovery.0)
+      .bytes("recovery", self.recovery.as_bytes())
       .uint("time", self.time)
   }
 }

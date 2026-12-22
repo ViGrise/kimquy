@@ -8,10 +8,12 @@ use ciborium::Value;
 use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};
 
 use crate::keys::{SIGNATURE_LEN, sign};
-use crate::{CATALOG_FORMAT, CatalogError, CatalogId, PublicKey, PublisherParams, SigningKey};
+use crate::{
+  CATALOG_FORMAT, CatalogError, CatalogId, KeyId, PublicKey, PublisherParams, SigningKey,
+};
 use crate::{check_count, check_len, ensure};
 
-const HEADER_DOMAIN: &str = "kimquy-catalog-header-v1";
+const HEADER_DOMAIN: &str = "kimquy-catalog-header-v2";
 const MAX_HEADER: usize = 256 * 1024;
 const MAX_NAME: usize = 256;
 const MAX_DESCRIPTION: usize = 16 * 1024;
@@ -19,9 +21,11 @@ const MAX_HOMEPAGE: usize = 2048;
 const MAX_CONTACT: usize = 512;
 const MAX_LANGUAGES: usize = 32;
 const MAX_LANGUAGE: usize = 35;
-const MAX_SIGNERS: usize = 256;
+// A catalog head holds one branch root for each signer and each revoked signer
+// whose content stays, about 5.6 KiB each, and all of them must fit in it.
+const MAX_SIGNERS: usize = 64;
 const MAX_LABEL: usize = 256;
-const MAX_REVOKED: usize = 1024;
+const MAX_REVOKED: usize = 64;
 
 /// What a catalog lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +41,8 @@ pub enum CatalogKind {
 /// A key allowed to publish a branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signer {
-  /// The signer's public key.
-  pub key: PublicKey,
+  /// The signer's key.
+  pub key: KeyId,
   /// Who holds the key, such as a machine or a team.
   pub label: String,
 }
@@ -46,8 +50,8 @@ pub struct Signer {
 /// A former signer and the last branch version whose content stays valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revoked {
-  /// The former signer's public key.
-  pub key: PublicKey,
+  /// The former signer's key.
+  pub key: KeyId,
   /// Branch versions after this one are ignored.
   pub last_seq: u64,
 }
@@ -93,7 +97,7 @@ impl Header {
   pub fn new(catalog: CatalogId, seq: u64, time: u64, name: &str, contact: &str) -> Self {
     Self {
       catalog,
-      owner: PublicKey([0; 32]),
+      owner: PublicKey::unset(),
       seq,
       time,
       kind: CatalogKind::Content,
@@ -146,7 +150,7 @@ impl Header {
     let mut fields = Fields::new(decode_canonical(bytes)?)?;
     check_format(&mut fields)?;
     let catalog = CatalogId(fields.hash("catalog")?);
-    let owner = PublicKey(fields.hash("owner")?);
+    let owner = PublicKey::take(&mut fields, "owner")?;
     let seq = fields.uint("seq")?;
     let time = fields.uint("time")?;
     let kind = match fields.text_opt("kind")?.as_deref() {
@@ -176,7 +180,7 @@ impl Header {
       .map(|value| {
         let mut signer = Fields::new(value)?;
         let entry = Signer {
-          key: PublicKey(signer.hash("key")?),
+          key: KeyId(signer.hash("key")?),
           label: signer.text("label")?,
         };
         closed(signer, "signer")?;
@@ -190,7 +194,7 @@ impl Header {
       .map(|value| {
         let mut revoked = Fields::new(value)?;
         let entry = Revoked {
-          key: PublicKey(revoked.hash("key")?),
+          key: KeyId(revoked.hash("key")?),
           last_seq: revoked.uint("last_seq")?,
         };
         closed(revoked, "revoked signer")?;
@@ -207,7 +211,7 @@ impl Header {
       .map(|value| {
         let mut successor = Fields::new(value)?;
         let entry = Successor {
-          key: PublicKey(successor.hash("key")?),
+          key: PublicKey::take(&mut successor, "key")?,
           signature: successor.bytes("signature")?,
         };
         closed(successor, "successor")?;
@@ -241,12 +245,12 @@ impl Header {
   }
 
   /// The signer entry for `key`, if `key` may publish a branch.
-  pub fn signer(&self, key: &PublicKey) -> Option<&Signer> {
+  pub fn signer(&self, key: &KeyId) -> Option<&Signer> {
     self.signers.iter().find(|s| s.key == *key)
   }
 
   /// Whether a branch version `seq` signed by `key` is valid under this header.
-  pub fn allows_branch(&self, key: &PublicKey, seq: u64) -> bool {
+  pub fn allows_branch(&self, key: &KeyId, seq: u64) -> bool {
     self.signer(key).is_some()
       || self
         .revoked
@@ -291,7 +295,7 @@ impl Header {
     );
     let successor = self.successor.as_ref().map(|s| {
       MapBuilder::new()
-        .bytes("key", &s.key.0)
+        .bytes("key", s.key.as_bytes())
         .bytes("signature", &s.signature)
         .build()
     });
@@ -304,7 +308,7 @@ impl Header {
       MapBuilder::new()
         .uint("format", CATALOG_FORMAT)
         .bytes("catalog", &self.catalog.0)
-        .bytes("owner", &self.owner.0)
+        .bytes("owner", self.owner.as_bytes())
         .uint("seq", self.seq)
         .uint("time", self.time)
         .opt("kind", kind)

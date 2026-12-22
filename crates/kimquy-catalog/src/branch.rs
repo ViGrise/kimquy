@@ -13,8 +13,8 @@ use crate::{
 };
 use crate::{Entry, Hex};
 
-const BRANCH_DOMAIN: &str = "kimquy-catalog-branch-v1";
-const MAX_BRANCH_ROOT: usize = 4096;
+const BRANCH_DOMAIN: &str = "kimquy-catalog-branch-v2";
+const MAX_BRANCH_ROOT: usize = 8192;
 
 /// One version of a signer's branch, signed by the signer key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,28 @@ pub struct BranchRoot {
 }
 
 impl BranchRoot {
+  /// Signs version `seq` of `signer`'s branch, whose trees have the roots
+  /// `records` and `tombstones`.
+  pub fn sign(
+    signer: &SigningKey,
+    catalog: CatalogId,
+    seq: u64,
+    time: u64,
+    (records, tombstones): (NodeHash, NodeHash),
+  ) -> Result<Self, CatalogError> {
+    let mut root = Self {
+      catalog,
+      signer: PublicKey::of(signer),
+      seq,
+      time,
+      records,
+      tombstones,
+      signature: Vec::new(),
+    };
+    root.signature = sign(signer, BRANCH_DOMAIN, root.unsigned().build())?;
+    Ok(root)
+  }
+
   /// Checks the signature against the root's signer field. Whether that key
   /// may publish is checked against the header by [`crate::VerifiedCatalog`].
   pub fn verify_signature(&self) -> Result<(), CatalogError> {
@@ -62,7 +84,7 @@ impl BranchRoot {
     check_format(&mut fields)?;
     let root = Self {
       catalog: CatalogId(fields.hash("catalog")?),
-      signer: PublicKey(fields.hash("signer")?),
+      signer: PublicKey::take(&mut fields, "signer")?,
       seq: fields.uint("seq")?,
       time: fields.uint("time")?,
       records: NodeHash(fields.hash("records")?),
@@ -77,7 +99,7 @@ impl BranchRoot {
     MapBuilder::new()
       .uint("format", CATALOG_FORMAT)
       .bytes("catalog", &self.catalog.0)
-      .bytes("signer", &self.signer.0)
+      .bytes("signer", self.signer.as_bytes())
       .uint("seq", self.seq)
       .uint("time", self.time)
       .bytes("records", &self.records.0)
@@ -209,16 +231,6 @@ impl<E: Entry> Branch<E> {
       .iter()
       .map(|(key, t)| Ok((*key, t.encode()?)));
     let tombstones = tree::build(tombstones.collect::<Result<Vec<_>, CatalogError>>()?, store)?;
-    let mut root = BranchRoot {
-      catalog,
-      signer: PublicKey::of(signer),
-      seq,
-      time,
-      records,
-      tombstones,
-      signature: Vec::new(),
-    };
-    root.signature = sign(signer, BRANCH_DOMAIN, root.unsigned().build())?;
-    Ok(root)
+    BranchRoot::sign(signer, catalog, seq, time, (records, tombstones))
   }
 }

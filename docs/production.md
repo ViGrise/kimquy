@@ -36,6 +36,11 @@ on_change = "keep"
 
 Creating a catalog writes its recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does.
 
+- **A planned change of the owner key**, such as when people who could read it leave: `kimquy catalog rotate-owner <catalog>` hands the catalog to a new key on the same node.
+- **An owner key that is lost or stolen:** `kimquy catalog recover <catalog> --recovery-key <file> --new-recovery-key-out <file>` takes the catalog back on any node that knows it. The new owner key on that node becomes the only signer. The recovery key works once, so the next one goes to a new file, to move offline.
+
+A recovered catalog continues from the version the node's store holds. After a theft, run the command with the node stopped, on a store or a backup of it that has not received what the thief signed; everything the stolen key signs after that version then stops counting. On a store that has received it, the catalog keeps the thief's list of files, which the publisher then corrects.
+
 ### Control channel
 
 Commands that change catalogs reach a running node through its control channel: the node listens on a loopback TCP port and writes the port and a random cookie to `control` in the store folder, readable by its owner only, and each request carries the cookie. The node applies changes one at a time, each as a new version of its branch, and runs an upkeep round after each so the change reaches the network. With no node running, a command opens the store itself.

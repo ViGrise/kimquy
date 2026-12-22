@@ -5,8 +5,8 @@ use std::error::Error;
 use std::time::{Duration, Instant};
 
 use kimquy_catalog::{
-  Branch, CatalogId, DirectoryEntry, Jurisdictions, License, MergedView, PublicKey,
-  PublisherParams, Record, RemovalReason, SigningKey, Tombstone,
+  Branch, CatalogId, DirectoryEntry, Jurisdictions, KeyId, License, MergedView, PublisherParams,
+  Record, RemovalReason, Tombstone,
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::LayoutId;
@@ -48,8 +48,7 @@ fn public_domain() -> License {
 }
 
 fn view<E: kimquy_catalog::Entry>(branch: &Branch<E>) -> MergedView<E> {
-  let signer = PublicKey::of(&SigningKey::from_bytes(&[1; 32]));
-  MergedView::new([(signer, branch)])
+  MergedView::new([(KeyId([1; 32]), branch)])
 }
 
 fn texts() -> Result<Branch, Box<dyn Error>> {

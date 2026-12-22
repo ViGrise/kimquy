@@ -80,6 +80,16 @@ impl Commands {
       } => publisher
         .create_catalog(&name, &contact, defaults, &recovery_out)
         .map(Reply::Catalog),
+      Request::RotateOwner { catalog } => publisher
+        .rotate_owner(catalog)
+        .map(|()| Reply::Catalog(catalog)),
+      Request::RecoverCatalog {
+        catalog,
+        recovery,
+        next_recovery_out,
+      } => publisher
+        .recover_catalog(catalog, &recovery, &next_recovery_out)
+        .map(|()| Reply::Catalog(catalog)),
       Request::Publish {
         catalog,
         file,

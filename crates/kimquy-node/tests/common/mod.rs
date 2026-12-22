@@ -9,14 +9,21 @@ use std::error::Error;
 
 use kimquy_catalog::{
   Branch, CatalogHead, CatalogId, Genesis, Header, HeaderChain, License, MergedView, PublicKey,
-  PublisherParams, Record, Signer, SigningKey,
+  PublisherParams, Record, SECRET_KEY_LEN, Signer, SigningKey,
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::LayoutId;
 use kimquy_node::Catalogs;
 
+#[allow(clippy::expect_used)]
 pub fn key(name: &str) -> SigningKey {
-  SigningKey::from_bytes(blake3::hash(name.as_bytes()).as_bytes())
+  let mut secret = [0; SECRET_KEY_LEN];
+  let mut hasher = blake3::Hasher::new();
+  hasher
+    .update(name.as_bytes())
+    .finalize_xof()
+    .fill(&mut secret);
+  SigningKey::from_bytes(&secret).expect("any bytes are a secret key")
 }
 
 pub fn record(n: u32, time: u64) -> Record {
@@ -52,8 +59,8 @@ pub struct Publisher {
 impl Publisher {
   pub fn new() -> Result<Self, Box<dyn Error>> {
     let genesis = Genesis {
-      owner: PublicKey::of(&key("owner")),
-      recovery_key_hash: PublicKey::of(&key("recovery")).hash(),
+      owner: PublicKey::of(&key("owner")).id(),
+      recovery: PublicKey::of(&key("recovery")).id(),
     };
     let id = genesis.id()?;
     Ok(Self {
@@ -73,7 +80,7 @@ impl Publisher {
       "takedown@example.org",
     );
     header.signers = vec![Signer {
-      key: PublicKey::of(&key("owner")),
+      key: PublicKey::of(&key("owner")).id(),
       label: "main".into(),
     }];
     let header = header.sign(&key("owner"))?;
@@ -100,7 +107,7 @@ pub fn view(catalogs: &Catalogs, id: &CatalogId) -> Result<MergedView, Box<dyn E
   let (_, roots) = head.verify()?;
   let branches = roots
     .iter()
-    .map(|root| Ok((root.signer, Branch::load(&catalogs.nodes(), root)?)))
+    .map(|root| Ok((root.signer.id(), Branch::load(&catalogs.nodes(), root)?)))
     .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
   Ok(MergedView::new(
     branches.iter().map(|(signer, branch)| (*signer, branch)),

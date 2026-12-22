@@ -15,7 +15,8 @@ Connections between nodes are QUIC with TLS 1.3, encrypted end to end, also when
 | Part | Algorithm | Against a quantum computer |
 | --- | --- | --- |
 | Key exchange | X25519MLKEM768, a hybrid of X25519 and ML-KEM-768, offered first; X25519 and other elliptic curves for a peer without it | With the hybrid, recorded traffic stays unreadable |
-| Node keys and signatures on catalogs, address and holder records, and ratings | Ed25519 | Could be forged |
+| Signatures on catalogs ([keys and identity](catalogs.md#keys-and-identity)) | A hybrid of ML-DSA-65 and Ed25519 | Remain sound |
+| Node keys and signatures on address and holder records and ratings | Ed25519, the key type of Iroh endpoints | Could be forged by whoever has such a computer while the record is valid, 7 days at most |
 | ContentIDs, catalog trees and chunk proofs | BLAKE3, 256 bits | Remain sound |
 
 The HTTP source, and the desktop app when it calls a node on another machine over HTTPS, offer the same key exchange. The server, or the HTTPS proxy in front of a node or relay, decides whether it is used.

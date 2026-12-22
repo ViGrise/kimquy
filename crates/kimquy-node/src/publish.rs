@@ -3,21 +3,21 @@
 //! folder (runtime invariant 7).
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_bittorrent::{Torrent, torrent_of_file};
 use kimquy_catalog::{
-  Branch, CatalogHead, CatalogId, CompressionCodec, Genesis, Header, HeaderChain, License,
-  PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
+  Branch, CatalogHead, CatalogId, CompressionCodec, License, PublicKey, PublisherParams, Record,
+  RemovalReason, SourceRef, Tombstone,
 };
 use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
-use crate::{Blocklist, Catalogs, NodeError, lock};
+use crate::{Blocklist, Catalogs, NodeError, lock, ownership};
 
 /// How a published file is encoded and kept, and which earlier version it
 /// replaces.
@@ -65,6 +65,20 @@ pub enum Request {
     defaults: PublisherParams,
     /// New file for the recovery key.
     recovery_out: PathBuf,
+  },
+  /// Hands a catalog to a new owner key; see [`Publisher::rotate_owner`].
+  RotateOwner {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+  /// Takes a catalog back; see [`Publisher::recover_catalog`].
+  RecoverCatalog {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The file of its recovery key.
+    recovery: PathBuf,
+    /// New file for the next recovery key.
+    next_recovery_out: PathBuf,
   },
   /// Publishes a file; see [`Publisher::publish_file`].
   Publish {
@@ -150,7 +164,7 @@ pub enum Request {
 /// What a [`Request`] made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
-  /// The created catalog.
+  /// The catalog that was created or has a new owner key.
   Catalog(CatalogId),
   /// The published file.
   Content(ContentId),
@@ -221,13 +235,41 @@ impl Publisher {
     recovery_out: &Path,
   ) -> Result<CatalogId, NodeError> {
     let _changing = lock(&self.changing);
-    create_catalog(
+    ownership::create(
       &self.folder,
       &self.catalogs,
       name,
       contact,
       defaults,
       recovery_out,
+    )
+  }
+
+  /// Hands `catalog` to a new owner key, which replaces the old one in the
+  /// store folder. What the node published stays in the catalog.
+  pub fn rotate_owner(&self, catalog: CatalogId) -> Result<(), NodeError> {
+    let _changing = lock(&self.changing);
+    ownership::rotate(&self.folder, &self.catalogs, catalog)
+  }
+
+  /// Takes `catalog` back after its owner key was lost or stolen, with the
+  /// recovery key in the file `recovery`. The catalog continues from the
+  /// version this node holds, with a new owner key in the store folder as its
+  /// only signer. The recovery key is spent; the next one goes to
+  /// `next_recovery_out`, a new file the operator moves offline.
+  pub fn recover_catalog(
+    &self,
+    catalog: CatalogId,
+    recovery: &Path,
+    next_recovery_out: &Path,
+  ) -> Result<(), NodeError> {
+    let _changing = lock(&self.changing);
+    ownership::recover(
+      &self.folder,
+      &self.catalogs,
+      catalog,
+      recovery,
+      next_recovery_out,
     )
   }
 
@@ -307,7 +349,7 @@ impl Publisher {
 
   /// Whether this node holds a key that signs `catalog`.
   pub(crate) fn signs(&self, catalog: CatalogId) -> bool {
-    owner_key_path(&self.folder, &catalog).exists()
+    ownership::holds_key(&self.folder, &catalog)
   }
 
   /// The publisher parameters `catalog` sets for its files.
@@ -322,13 +364,12 @@ impl Publisher {
   /// The current branch of the node's signer in `catalog`, which holds what
   /// this node published there.
   pub fn branch(&self, catalog: CatalogId) -> Result<Branch, NodeError> {
-    let signer = read_key(&owner_key_path(&self.folder, &catalog))?;
     let head = self
       .catalogs
       .head(&catalog)?
       .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
-    let (_, roots) = head.verify()?;
-    let key = PublicKey::of(&signer);
+    let (verified, roots) = head.verify()?;
+    let key = PublicKey::of(&ownership::signing_key(&self.folder, &verified)?);
     match roots.iter().find(|r| r.signer == key) {
       Some(root) => Ok(Branch::load(&self.catalogs.nodes(), root)?),
       None => Ok(Branch::new()),
@@ -348,74 +389,11 @@ impl Publisher {
   }
 }
 
-fn now() -> u64 {
+/// Seconds since the Unix epoch.
+pub(crate) fn now() -> u64 {
   SystemTime::now()
     .duration_since(UNIX_EPOCH)
     .map_or(0, |d| d.as_secs())
-}
-
-fn owner_key_path(store: &Path, catalog: &CatalogId) -> PathBuf {
-  store
-    .join("keys")
-    .join(catalog.to_string())
-    .join("owner.key")
-}
-
-/// Writes a secret to a new file readable by its owner only.
-pub(crate) fn write_secret(path: &Path, secret: &[u8]) -> Result<(), NodeError> {
-  if let Some(dir) = path.parent() {
-    fs::create_dir_all(dir)?;
-  }
-  let mut options = fs::OpenOptions::new();
-  options.write(true).create_new(true);
-  #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  let mut file = options.open(path)?;
-  file.write_all(secret)?;
-  file.sync_all()?;
-  Ok(())
-}
-
-fn read_key(path: &Path) -> Result<SigningKey, NodeError> {
-  let bytes: [u8; 32] = fs::read(path)?
-    .try_into()
-    .map_err(|_| NodeError::Config(format!("{} is not a 32-byte key", path.display())))?;
-  Ok(SigningKey::from_bytes(&bytes))
-}
-
-fn create_catalog(
-  store: &Path,
-  catalogs: &Catalogs,
-  name: &str,
-  contact: &str,
-  defaults: PublisherParams,
-  recovery_out: &Path,
-) -> Result<CatalogId, NodeError> {
-  let owner = SigningKey::from_bytes(&iroh::SecretKey::generate().to_bytes());
-  let recovery = SigningKey::from_bytes(&iroh::SecretKey::generate().to_bytes());
-  let genesis = Genesis {
-    owner: PublicKey::of(&owner),
-    recovery_key_hash: PublicKey::of(&recovery).hash(),
-  };
-  let catalog = genesis.id()?;
-  let mut header = Header::new(catalog, 1, now(), name, contact);
-  header.defaults = defaults;
-  header.signers = vec![Signer {
-    key: PublicKey::of(&owner),
-    label: "owner".into(),
-  }];
-  let header = header.sign(&owner)?;
-  let verified = HeaderChain {
-    genesis: genesis.clone(),
-    headers: vec![header],
-    resets: vec![],
-  }
-  .verify()?;
-
-  write_secret(recovery_out, &recovery.to_bytes())?;
-  write_secret(&owner_key_path(store, &catalog), &owner.to_bytes())?;
-  catalogs.merge_head(&CatalogHead::new(&verified, genesis, []))?;
-  Ok(catalog)
 }
 
 /// The encoding a catalog's publisher parameters ask for; built-in defaults
@@ -464,14 +442,16 @@ fn publish_file(
     catalogs,
     ..
   } = publisher;
-  let signer = read_key(&owner_key_path(store_folder, &catalog))?;
   let scratch = store_folder.join("tmp");
   fs::create_dir_all(&scratch)?;
   let stored_path = scratch.join(format!("publish-{}", now()));
   let head = catalogs
     .head(&catalog)?
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
-  let params = placing.encoding.over(&head.verify()?.0.header.defaults);
+  let verified = head.verify()?.0;
+  // A node that cannot sign finds out before it reads the file.
+  ownership::signing_key(store_folder, &verified)?;
+  let params = placing.encoding.over(&verified.header.defaults);
   let options = encode_options(&params);
   let coding = kept
     .as_ref()
@@ -542,7 +522,7 @@ fn publish_file(
     time: 0,
     extensions: vec![],
   };
-  update_branch(catalogs, catalog, &signer, |branch| {
+  update_branch(store_folder, catalogs, catalog, |branch| {
     let mut record = record;
     record.time = change_time(branch, &content_id.0);
     record.added = branch
@@ -624,7 +604,6 @@ fn unpublish_file(
   reason: RemovalReason,
   note: Option<String>,
 ) -> Result<(), NodeError> {
-  let signer = read_key(&owner_key_path(store_folder, &catalog))?;
   let tombstone = Tombstone {
     key: content.0,
     reason,
@@ -632,7 +611,7 @@ fn unpublish_file(
     time: 0,
     extensions: vec![],
   };
-  update_branch(catalogs, catalog, &signer, |branch| {
+  update_branch(store_folder, catalogs, catalog, |branch| {
     let mut tombstone = tombstone;
     tombstone.time = change_time(branch, &content.0);
     branch.remove(tombstone)
@@ -642,16 +621,17 @@ fn unpublish_file(
 /// Loads the signer's current branch, applies `change`, and keeps the head
 /// with the new branch version.
 fn update_branch(
+  store_folder: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  signer: &SigningKey,
   change: impl FnOnce(&mut Branch) -> Result<(), kimquy_catalog::CatalogError>,
 ) -> Result<(), NodeError> {
   let head = catalogs
     .head(&catalog)?
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
   let (verified, roots) = head.verify()?;
-  let key = PublicKey::of(signer);
+  let signer = ownership::signing_key(store_folder, &verified)?;
+  let key = PublicKey::of(&signer);
   let current = roots.iter().find(|r| r.signer == key);
   let mut branch = match current {
     Some(root) => Branch::load(&catalogs.nodes(), root)?,
@@ -659,7 +639,7 @@ fn update_branch(
   };
   change(&mut branch)?;
   let seq = current.map_or(1, |r| r.seq + 1);
-  let root = branch.commit(&mut catalogs.nodes(), signer, catalog, seq, now())?;
+  let root = branch.commit(&mut catalogs.nodes(), &signer, catalog, seq, now())?;
   let others = roots.iter().filter(|r| r.signer != key);
   catalogs.merge_head(&CatalogHead::new(
     &verified,

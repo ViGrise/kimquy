@@ -58,6 +58,9 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 tokio-util = { version = "0.7", features = ["io"] }
 tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
 ed25519-dalek = "3.0.0"
+# ML-DSA-65 for catalog keys. The context string of RFC 10073 is behind
+# `unstable`, whose functions may change in a minor release.
+aws-lc-rs = { version = "1.20.0", features = ["unstable"] }
 # Without columnar zstd, which would build a second libzstd.
 # ring for TLS and QUIC crypto, with the post-quantum hybrid key exchange
 # X25519MLKEM768; no n0 DNS or metrics, since Kimquy runs its own discovery.

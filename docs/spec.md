@@ -9,7 +9,9 @@ This document specifies every Kimquy format that is written to disk for other no
 - **Integers** in fixed-width binary fields are big-endian unless this document says otherwise.
 - **Deterministic CBOR:** every structure that is hashed, signed or sent is a CBOR map in the core deterministic encoding of RFC 8949, section 4.2.1: shortest integer encodings, definite lengths, and map keys sorted by their encoded bytes. Map keys are text. A receiver decodes and re-encodes a structure and refuses it unless the bytes are identical, so every structure has exactly one valid encoding and one hash. Optional fields are left out when absent; they are never encoded as null.
 - **Extension keys:** a map key that starts with `x-` is an extension. Maps marked *open* keep extension entries they do not know and write them back unchanged; any other unknown key is an error. Maps marked *closed* refuse every key not listed here, because a key one node ignores could change what another node does.
-- **Signatures:** Ed25519, verified with the strict rules of `ed25519-dalek`'s `verify_strict` (canonical encodings, no small-order keys). A signature covers the bytes `domain ‖ canonical(unsigned map)`, where `domain` is the ASCII context string named for each structure and the unsigned map is the structure without its `signature` field. The signature is then added to the map as `signature`.
+- **Signatures** cover a structure without its `signature` field, encoded as above, together with a `domain`, the ASCII string named for each structure. The signature is then added to the map as `signature`. There are two kinds:
+  - **Node signatures** (address records, holder records, ratings): Ed25519 over the bytes `domain ‖ canonical(unsigned map)`, verified with the strict rules of `ed25519-dalek`'s `verify_strict` (canonical encodings, no small-order keys).
+  - **Catalog signatures** (headers, successors, resets, branch roots): Composite ML-DSA of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073) with `id-MLDSA65-Ed25519-SHA512`, over the message `canonical(unsigned map)` with `domain` as the context `ctx`. Both parts must verify, the Ed25519 part by the strict rules above. Vector: `tests/vectors/composite-mldsa65-ed25519.json`, from the RFC.
 - **Size limits** are part of the format: a structure over its limit is refused.
 
 ## 2. Content
@@ -56,41 +58,42 @@ A chunk proof shows that 1 KiB chunk `i` of an object belongs to the object whos
 
 ## 3. Catalogs
 
-Catalog structures are CBOR maps with `format` 1 unless a map says otherwise. Vectors: `tests/vectors/catalog-v1.json`.
+The genesis, headers, resets, branch roots and catalog heads carry `format` 2. Vectors: `tests/vectors/catalog-v2.json`. ML-DSA signatures differ each time the same bytes are signed, so an implementation matches a signed vector when everything but the signature is equal and the signature in the vector verifies.
 
 ### Keys, genesis and CatalogID
 
-- Keys are Ed25519 public keys of 32 bytes. The hash of a key is `BLAKE3(public key)`.
-- **Genesis** (closed): `format`, `owner` (the first owner key), `recovery_key_hash` (the hash of the first recovery key).
+- A public key is 1,984 bytes: the ML-DSA-65 key, then the Ed25519 key. A signature is 3,373 bytes: the ML-DSA-65 signature, then the Ed25519 signature. A secret key file holds 64 bytes: the ML-DSA seed, then the Ed25519 secret key. Both parts of a key are made for it alone.
+- `KeyID = BLAKE3(public key)`. Structures hold a public key where it checks their signature, and a KeyID everywhere else.
+- **Genesis** (closed): `format`, `owner` (the KeyID of the first owner key), `recovery` (the KeyID of the first recovery key).
 - `CatalogID = BLAKE3(genesis bytes)`.
 
 ### Header
 
-The header is an open map signed by the current owner key with the domain `kimquy-catalog-header-v1`, at most 256 KiB:
+The header is an open map signed by the current owner key with the domain `kimquy-catalog-header-v2`, at most 256 KiB:
 
 | Key | Value |
 | --- | --- |
-| `format`, `catalog`, `owner` | 1; the CatalogID; the owner key that signs |
+| `format`, `catalog`, `owner` | 2; the CatalogID; the public key of the owner, which signs |
 | `seq`, `time` | version, starting at 1; seconds since the Unix epoch |
 | `kind` | `"directory"` or `"blocklist"`; absent for a content catalog |
 | `name`, `contact` | text, at most 256 and 512 bytes |
 | `description`, `homepage` | optional text, at most 16 KiB and 2 KiB |
 | `languages` | optional array of BCP 47 tags |
-| `signers` | optional array of closed maps `{key, label}`: the keys allowed to publish a branch, at most 256 |
-| `revoked` | optional array of closed maps `{key, last_seq}`: a revoked signer and the last branch version of it that still counts |
+| `signers` | optional array of closed maps `{key, label}`: the KeyIDs of the keys allowed to publish a branch, at most 64 |
+| `revoked` | optional array of closed maps `{key, last_seq}`: the KeyID of a revoked signer and the last branch version of it that still counts, at most 64 |
 | `defaults` | optional publisher parameters (below) |
-| `successor` | optional closed map `{key, signature}`: the next owner key and its signature, with the domain `kimquy-catalog-successor-v1`, over the closed map `{catalog, seq}` of this header |
-| `signature` | 64 bytes |
+| `successor` | optional closed map `{key, signature}`: the public key of the next owner and its signature, with the domain `kimquy-catalog-successor-v2`, over the closed map `{catalog, seq}` of this header |
+| `signature` | the signature of the owner |
 
 **Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect: in a header, the coding the map sets or the built-in 10+30; in a record, the coding of the file's layout record. A record is valid with any threshold of at least 2, and a reader that finds a threshold outside the range of the layout's coding uses the header's threshold if it fits, else 90% of the shards.
 
 ### Reset
 
-A reset (closed map) replaces a lost or stolen owner key. Fields: `format`, `catalog`, `epoch` (1 for the first reset, one more for each), `seq` (the last header version made before the old owner key was lost), `owner` (the new owner key, from header version `seq + 1` on), `recovery_key_hash` (the hash of the next recovery key), `recovery` (the recovery key that signs), `time`, `signature` with the domain `kimquy-catalog-reset-v1`. The recovery key must hash to the recovery key hash in effect: the genesis one for epoch 1, then the one the previous reset named.
+A reset (closed map, at most 8 KiB) replaces a lost or stolen owner key. Fields: `format`, `catalog`, `epoch` (1 for the first reset, one more for each), `seq` (the last header version made before the old owner key was lost), `owner` (the KeyID of the new owner key, from header version `seq + 1` on), `next_recovery` (the KeyID of the next recovery key), `recovery` (the public key of the recovery key that signs), `time`, `signature` with the domain `kimquy-catalog-reset-v2`. The KeyID of `recovery` must be the one in effect: that of the genesis for epoch 1, then the one the previous reset named. Of two resets with the same epoch, the one with the later `time` wins, then the one whose encoding has the higher BLAKE3 hash.
 
 ### Owner chain
 
-A verifier applies resets in epoch order, each checked against the recovery key hash in effect, then headers in `seq` order. Each header must be signed by the owner key in effect; a header that names a successor hands ownership to that key from the next version on, and only when the successor's signature checks. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins.
+A verifier applies resets in epoch order, each checked against the recovery KeyID in effect, then headers in `seq` order. Each header must be signed by the owner key in effect; a header that names a successor hands ownership to that key from the next version on, and only when the successor's signature checks. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins.
 
 ### Entries
 
@@ -112,7 +115,7 @@ Each branch holds its entries and tombstones in two Merkle search trees keyed by
 
 ### Branch root and catalog head
 
-- **Branch root** (closed, at most 4 KiB): `format`, `catalog`, `signer`, `seq`, `time`, `records` (root hash of the records tree), `tombstones` (root hash of the tombstones tree), `signature` by the signer with the domain `kimquy-catalog-branch-v1`. The signer must be named in the header in effect and not revoked for that version.
+- **Branch root** (closed, at most 8 KiB): `format`, `catalog`, `signer` (the public key of the signer), `seq`, `time`, `records` (root hash of the records tree), `tombstones` (root hash of the tombstones tree), `signature` by the signer with the domain `kimquy-catalog-branch-v2`. The signer's KeyID must be named in the header in effect and not revoked for that version.
 - **Catalog head** (closed, at most 1 MiB): `format`, `genesis` (the genesis bytes), `headers` (the encoded headers that hand ownership to a successor, then the current header), `resets` (the encoded resets that apply) and `roots` (the encoded current branch root of each signer the current header allows). Two heads merge by verifying the owner chain of the union of their headers and resets, then keeping the current header, the handoffs, the resets that apply and the current roots of both.
 
 ## 4. Network

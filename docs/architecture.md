@@ -22,7 +22,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-content` | ContentID, compression, groups, deterministic CBOR, files replaced as a whole | `blake3`, `bao`, `zstd`, `zeekstd`, `ciborium` |
 | `kimquy-erasure` | Shard encode and reconstruct, layout records | `reed-solomon-simd` |
 | `kimquy-store` | Store folder: shards, packs, whole files, owners, rebuildable index | `redb` |
-| `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `ed25519-dalek`, `ciborium` |
+| `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `aws-lc-rs`, `ed25519-dalek`, `ciborium` |
 | `kimquy-search` | Local full-text index, metadata and content text | `tantivy` |
 | `kimquy-net` | Iroh endpoints and relays, Kademlia DHT, shard transfer, the relay server (feature `relay`) | `iroh`, `iroh-relay` |
 | `kimquy-sources` | Source contract, shared verification, HTTP, iroh-blobs, offline import, plugin host | `ureq`, `serde_json`, `iroh`, `iroh-blobs` |
@@ -93,5 +93,5 @@ No feature or option weakens these rules:
 3. `unknown` and `LicenseRef-own-work` are not auto-replicated by other nodes unless the node operator opts in.
 4. Tombstones and local blocklists are honored. A signed tombstone from a catalog's publisher removes shards on subscribed nodes; a node may refuse any ContentID locally.
 5. Storage nodes are public by default. An operator may opt in to [relay-fronted mode](network.md#relay-fronted-storage-nodes), which hides the node's IP address behind public relays. A relay-fronted node follows rules 1-4 and 7 like any other node: no feature exempts a node from tombstones, blocklists, audits or license rules.
-6. Kimquy invents no cryptography. It uses reviewed crates (`snow`, `ed25519-dalek`, `blake3`, `rustls`). Anything in `kimquy-wire` needs an independent review before it is recommended to users.
+6. Kimquy invents no cryptography. It uses reviewed crates (`snow`, `ed25519-dalek`, `aws-lc-rs`, `blake3`, `rustls`) and published constructions. Anything in `kimquy-wire` needs an independent review before it is recommended to users.
 7. Browsing the store is read-only. Content enters the network only through a publish folder or the publish API, signed and licensed.

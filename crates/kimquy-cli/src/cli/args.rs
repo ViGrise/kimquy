@@ -181,6 +181,26 @@ pub enum CatalogCommand {
     #[arg(long)]
     audits_per_day: Option<u32>,
   },
+  /// Hands a catalog this node publishes to a new owner key, such as when
+  /// people who could read the old one leave. What it lists stays.
+  RotateOwner {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Takes a catalog back with its recovery key after the owner key was lost
+  /// or stolen. It continues from the version this node holds, with a new
+  /// owner key on this node as its only signer; what a stolen key signs after
+  /// that version no longer counts.
+  Recover {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// The file of the recovery key. It works once.
+    #[arg(long)]
+    recovery_key: PathBuf,
+    /// New file for the next recovery key. Move it offline.
+    #[arg(long)]
+    new_recovery_key_out: PathBuf,
+  },
   /// Lists the catalogs this node knows, or with --directory the catalogs a
   /// directory lists.
   List {

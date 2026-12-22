@@ -21,14 +21,14 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn directory(catalogs: &Catalogs, listed: CatalogId) -> Result<CatalogId, Box<dyn Error>> {
   let owner = key("directory-owner");
   let genesis = Genesis {
-    owner: PublicKey::of(&owner),
-    recovery_key_hash: PublicKey::of(&key("directory-recovery")).hash(),
+    owner: PublicKey::of(&owner).id(),
+    recovery: PublicKey::of(&key("directory-recovery")).id(),
   };
   let id = genesis.id()?;
   let mut header = Header::new(id, 1, 1_800_000_001, "Libraries", "info@example.org");
   header.kind = CatalogKind::Directory;
   header.signers = vec![Signer {
-    key: PublicKey::of(&owner),
+    key: PublicKey::of(&owner).id(),
     label: "main".into(),
   }];
   let header = header.sign(&owner)?;

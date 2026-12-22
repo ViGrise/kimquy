@@ -45,10 +45,12 @@ impl Catalogs {
     self.heads.join(catalog.to_string())
   }
 
-  /// The head kept for `catalog`.
+  /// The kept head of `catalog`; `None` when the node keeps none. A head that
+  /// cannot be read, damaged or in another version of the format, counts as
+  /// none: it is a copy, and the next sync replaces it.
   pub fn head(&self, catalog: &CatalogId) -> Result<Option<CatalogHead>, NodeError> {
     match fs::read(self.head_path(catalog)) {
-      Ok(bytes) => Ok(Some(CatalogHead::decode(&bytes)?)),
+      Ok(bytes) => Ok(CatalogHead::decode(&bytes).ok()),
       Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
       Err(e) => Err(e.into()),
     }
@@ -80,7 +82,7 @@ impl Catalogs {
     let nodes = self.nodes();
     let branches = roots
       .iter()
-      .map(|root| Ok((root.signer, Branch::<E>::load(&nodes, root)?)))
+      .map(|root| Ok((root.signer.id(), Branch::<E>::load(&nodes, root)?)))
       .collect::<Result<Vec<_>, NodeError>>()?;
     let view = MergedView::new(branches.iter().map(|(signer, branch)| (*signer, branch)));
     Ok(Some((verified, view)))

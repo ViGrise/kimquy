@@ -122,6 +122,41 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
   )?)?;
   let files = stdout(&kimquy(&store, &config, &["catalog", "files", &catalog])?)?;
   assert!(files.trim().is_empty(), "{files}");
+
+  stdout(&kimquy(
+    &store,
+    &config,
+    &["catalog", "rotate-owner", &catalog],
+  )?)?;
+  // The owner key is lost with the keys folder; the recovery key replaces it.
+  fs::remove_dir_all(store.join("keys"))?;
+  let next = recovery.with_file_name("next-recovery.key");
+  let recover = [
+    "catalog",
+    "recover",
+    &catalog,
+    "--recovery-key",
+    recovery.to_str().ok_or("path")?,
+    "--new-recovery-key-out",
+    next.to_str().ok_or("path")?,
+  ];
+  stdout(&kimquy(&store, &config, &recover)?)?;
+  assert!(next.exists());
+  assert!(
+    !kimquy(&store, &config, &recover)?.status.success(),
+    "a recovery key works once"
+  );
+  let publish = [
+    "publish",
+    poem.to_str().ok_or("path")?,
+    "--catalog",
+    &catalog,
+    "--license",
+    "CC0-1.0",
+    "--title",
+    "Ca dao",
+  ];
+  stdout(&kimquy(&store, &config, &publish)?)?;
   Ok(())
 }
 

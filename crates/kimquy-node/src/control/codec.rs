@@ -62,6 +62,16 @@ pub(super) fn encode_request(
       .text("contact", contact)
       .value("defaults", defaults.encode()?)
       .text("recovery_out", path_text(recovery_out)?),
+    Request::RotateOwner { catalog } => map.text("op", "rotate-owner").bytes("catalog", &catalog.0),
+    Request::RecoverCatalog {
+      catalog,
+      recovery,
+      next_recovery_out,
+    } => map
+      .text("op", "recover-catalog")
+      .bytes("catalog", &catalog.0)
+      .text("recovery", path_text(recovery)?)
+      .text("next_recovery_out", path_text(next_recovery_out)?),
     Request::Publish {
       catalog,
       file,
@@ -150,6 +160,14 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       contact: fields.text("contact").map_err(cbor)?,
       defaults: PublisherParams::decode(fields.take("defaults").map_err(cbor)?)?,
       recovery_out: absolute(fields.text("recovery_out").map_err(cbor)?)?,
+    },
+    "rotate-owner" => Request::RotateOwner {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
+    "recover-catalog" => Request::RecoverCatalog {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      recovery: absolute(fields.text("recovery").map_err(cbor)?)?,
+      next_recovery_out: absolute(fields.text("next_recovery_out").map_err(cbor)?)?,
     },
     "publish" => {
       let catalog = CatalogId(fields.hash("catalog").map_err(cbor)?);

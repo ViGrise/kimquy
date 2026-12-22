@@ -4,20 +4,27 @@ use std::collections::BTreeMap;
 
 use kimquy_catalog::{
   CatalogError, CatalogId, Genesis, Header, License, PublicKey, PublisherParams, Record,
-  RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
+  RemovalReason, SECRET_KEY_LEN, Signer, SigningKey, SourceRef, Tombstone,
 };
 use kimquy_content::ContentId;
 use kimquy_erasure::LayoutId;
 
 /// A key derived from `name`, the same on every run.
+#[allow(clippy::expect_used)]
 pub fn key(name: &str) -> SigningKey {
-  SigningKey::from_bytes(blake3::hash(name.as_bytes()).as_bytes())
+  let mut secret = [0; SECRET_KEY_LEN];
+  let mut hasher = blake3::Hasher::new();
+  hasher
+    .update(name.as_bytes())
+    .finalize_xof()
+    .fill(&mut secret);
+  SigningKey::from_bytes(&secret).expect("any bytes are a secret key")
 }
 
 pub fn genesis(owner: &str, recovery: &str) -> Genesis {
   Genesis {
-    owner: PublicKey::of(&key(owner)),
-    recovery_key_hash: PublicKey::of(&key(recovery)).hash(),
+    owner: PublicKey::of(&key(owner)).id(),
+    recovery: PublicKey::of(&key(recovery)).id(),
   }
 }
 
@@ -38,7 +45,7 @@ pub fn header(
   header.signers = signers
     .iter()
     .map(|name| Signer {
-      key: PublicKey::of(&key(name)),
+      key: PublicKey::of(&key(name)).id(),
       label: (*name).into(),
     })
     .collect();

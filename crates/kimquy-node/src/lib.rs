@@ -16,6 +16,7 @@ mod listing;
 pub mod locate;
 mod mount;
 mod node;
+mod ownership;
 mod provider;
 mod publish;
 mod sync;

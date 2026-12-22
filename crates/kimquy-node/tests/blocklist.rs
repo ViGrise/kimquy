@@ -21,14 +21,14 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn feed(catalogs: &Catalogs, content: ContentId) -> Result<CatalogId, Box<dyn Error>> {
   let owner = key("feed-owner");
   let genesis = Genesis {
-    owner: PublicKey::of(&owner),
-    recovery_key_hash: PublicKey::of(&key("feed-recovery")).hash(),
+    owner: PublicKey::of(&owner).id(),
+    recovery: PublicKey::of(&key("feed-recovery")).id(),
   };
   let id = genesis.id()?;
   let mut header = Header::new(id, 1, 1_800_000_001, "Blocked here", "legal@example.org");
   header.kind = CatalogKind::Blocklist;
   header.signers = vec![Signer {
-    key: PublicKey::of(&owner),
+    key: PublicKey::of(&owner).id(),
     label: "main".into(),
   }];
   let header = header.sign(&owner)?;

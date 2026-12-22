@@ -1,7 +1,8 @@
 //! Format test vectors: the exact bytes of a genesis, header, reset, record,
 //! directory entry, block entry, tombstone, branch root and catalog head built from fixed keys, and the tree roots of a
 //! fixed branch. A failure means the on-wire format changed, which needs a
-//! format version bump.
+//! format version bump. ML-DSA signatures differ each time, so signed structures
+//! match when everything but the signatures does, and the signatures verify.
 
 mod common;
 
@@ -9,12 +10,14 @@ use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 
+use ciborium::Value as Cbor;
 use common::{genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::MemoryNodes;
 use kimquy_catalog::{
-  BlockEntry, Branch, CatalogHead, DirectoryEntry, Entry, HeaderChain, Jurisdictions, License,
-  PublicKey, PublisherParams, RemovalReason, Reset, Successor,
+  BlockEntry, Branch, BranchRoot, CatalogHead, DirectoryEntry, Entry, Genesis, Header, HeaderChain,
+  Jurisdictions, License, PublicKey, PublisherParams, RemovalReason, Reset, Successor,
 };
+use kimquy_content::cbor::decode_canonical;
 use kimquy_erasure::CodingParams;
 use serde_json::{Value, json};
 
@@ -41,8 +44,8 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     id,
     1,
     1,
-    PublicKey::of(&key("vector-owner-3")),
-    PublicKey::of(&key("vector-recovery-2")).hash(),
+    PublicKey::of(&key("vector-owner-3")).id(),
+    PublicKey::of(&key("vector-recovery-2")).id(),
     1_900_000_000,
   )?;
 
@@ -120,16 +123,99 @@ fn actual() -> Result<Value, Box<dyn Error>> {
   }))
 }
 
+/// `bytes` with every signature replaced by its length, in the structures
+/// inside it too.
+fn unsigned(bytes: &[u8]) -> Result<Cbor, Box<dyn Error>> {
+  fn strip(value: Cbor) -> Cbor {
+    match value {
+      Cbor::Map(entries) => Cbor::Map(
+        entries
+          .into_iter()
+          .map(|(key, value)| match (&key, &value) {
+            (Cbor::Text(name), Cbor::Bytes(signature)) if name == "signature" => {
+              (key, Cbor::from(signature.len() as u64))
+            }
+            _ => (key, strip(value)),
+          })
+          .collect(),
+      ),
+      Cbor::Array(items) => Cbor::Array(items.into_iter().map(strip).collect()),
+      Cbor::Bytes(inner) => match decode_canonical(&inner) {
+        Ok(map @ Cbor::Map(_)) => strip(map),
+        _ => Cbor::Bytes(inner),
+      },
+      other => other,
+    }
+  }
+  Ok(strip(decode_canonical(bytes)?))
+}
+
+fn bytes(vectors: &Value, name: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+  let text = vectors[name].as_str().ok_or(name.to_string())?;
+  (0..text.len())
+    .step_by(2)
+    .map(|i| Ok(u8::from_str_radix(&text[i..i + 2], 16)?))
+    .collect()
+}
+
+#[test]
+fn the_signatures_of_the_vectors_hold() -> Result<(), Box<dyn Error>> {
+  let vectors: Value = serde_json::from_str(&fs::read_to_string(path())?)?;
+  let genesis = Genesis::decode(&bytes(&vectors, "genesis")?)?;
+  let handoff = Header::decode(&bytes(&vectors, "header")?)?;
+  let reset = Reset::decode(&bytes(&vectors, "reset")?)?;
+  let mut chain = HeaderChain {
+    genesis,
+    headers: vec![handoff],
+    resets: vec![],
+  };
+  let verified = chain.verify()?;
+  assert_eq!(verified.owner, PublicKey::of(&key("vector-owner-2")).id());
+  chain.resets.push(reset);
+  let mut taken_back = header(verified.id, "vector-owner-3", 2, &[])?;
+  taken_back.time += 1;
+  chain.headers.push(taken_back.sign(&key("vector-owner-3"))?);
+  assert_eq!(chain.verify()?.epoch, 1);
+
+  let (_, roots) = CatalogHead::decode(&bytes(&vectors, "catalog_head")?)?.verify()?;
+  assert_eq!(roots.len(), 1);
+  BranchRoot::decode(&bytes(&vectors, "branch_root")?)?.verify_signature()?;
+  Ok(())
+}
+
+fn path() -> PathBuf {
+  PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/catalog-v2.json")
+}
+
 #[test]
 fn catalog_vectors_match() -> Result<(), Box<dyn Error>> {
-  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/catalog-v1.json");
-  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path())?)?;
   let actual = actual()?;
-  assert_eq!(
-    actual,
-    expected,
-    "actual vectors:\n{}",
-    serde_json::to_string_pretty(&actual)?
-  );
+  let shown = || serde_json::to_string_pretty(&actual).unwrap_or_default();
+  for name in ["catalog_head", "header", "reset", "branch_root"] {
+    assert_eq!(
+      unsigned(&bytes(&actual, name)?)?,
+      unsigned(&bytes(&expected, name)?)?,
+      "{name}, actual vectors:\n{}",
+      shown()
+    );
+  }
+  for name in [
+    "directory_entry",
+    "block_entry",
+    "catalog_id",
+    "genesis",
+    "record",
+    "tombstone",
+    "records_tree",
+    "tombstones_tree",
+  ] {
+    assert_eq!(
+      actual[name],
+      expected[name],
+      "{name}, actual vectors:\n{}",
+      shown()
+    );
+  }
   Ok(())
 }

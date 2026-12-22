@@ -660,7 +660,7 @@ fn load_or_create_key(path: &Path) -> Result<[u8; 32], NodeError> {
       .map_err(|_| NodeError::Config(format!("{} is not a 32-byte key", path.display()))),
     Err(e) if e.kind() == io::ErrorKind::NotFound => {
       let key = iroh::SecretKey::generate().to_bytes();
-      crate::publish::write_secret(path, &key)?;
+      crate::ownership::write_secret(path, &key)?;
       Ok(key)
     }
     Err(e) => Err(e.into()),

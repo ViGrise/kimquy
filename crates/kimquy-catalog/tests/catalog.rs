@@ -8,8 +8,8 @@ use std::error::Error;
 use common::{content_id, genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::{self, MemoryNodes};
 use kimquy_catalog::{
-  Branch, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, MergedView,
-  PublicKey, PublisherParams, Record, Reset, Revoked, Successor,
+  Branch, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, KeyId, MergedView,
+  PublicKey, PublisherParams, Record, Reset, Revoked, Signer, Successor,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -33,7 +33,7 @@ fn a_handoff_moves_ownership_to_the_successor() -> TestResult {
     resets: vec![],
   };
   let verified = chain.verify()?;
-  assert_eq!(verified.owner, PublicKey::of(&key("owner-2")));
+  assert_eq!(verified.owner, PublicKey::of(&key("owner-2")).id());
   assert_eq!(verified.header, handoff);
 
   let mut chain = chain;
@@ -52,7 +52,7 @@ fn a_handoff_moves_ownership_to_the_successor() -> TestResult {
     ],
     resets: vec![],
   };
-  assert_eq!(forced.verify()?.owner, PublicKey::of(&key("owner-1")));
+  assert_eq!(forced.verify()?.owner, PublicKey::of(&key("owner-1")).id());
   Ok(())
 }
 
@@ -75,8 +75,8 @@ fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
     id,
     1,
     5,
-    PublicKey::of(&key("thief")),
-    [0; 32],
+    PublicKey::of(&key("thief")).id(),
+    KeyId([0; 32]),
     1_900_000_000,
   )?;
   let mut headers = vec![header(id, "owner-1", 5, &["owner-1"])?];
@@ -86,15 +86,15 @@ fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
     headers,
     resets: vec![fake_reset],
   };
-  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("thief")));
+  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("thief")).id());
 
   let reset = Reset::sign(
     &key("recovery-1"),
     id,
     1,
     5,
-    PublicKey::of(&key("owner-new")),
-    PublicKey::of(&key("recovery-2")).hash(),
+    PublicKey::of(&key("owner-new")).id(),
+    PublicKey::of(&key("recovery-2")).id(),
     1_900_000_000,
   )?;
   chain.resets.push(reset);
@@ -102,13 +102,10 @@ fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
     .headers
     .push(header(id, "owner-new", 6, &["owner-new"])?);
   let verified = chain.verify()?;
-  assert_eq!(verified.owner, PublicKey::of(&key("owner-new")));
+  assert_eq!(verified.owner, PublicKey::of(&key("owner-new")).id());
   assert_eq!(verified.header.seq, 6);
   assert_eq!(verified.epoch, 1);
-  assert_eq!(
-    verified.recovery_key_hash,
-    PublicKey::of(&key("recovery-2")).hash()
-  );
+  assert_eq!(verified.recovery, PublicKey::of(&key("recovery-2")).id());
 
   // The old recovery key is spent: it cannot reset the catalog again.
   chain.resets.push(Reset::sign(
@@ -116,11 +113,11 @@ fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
     id,
     2,
     6,
-    PublicKey::of(&key("thief")),
-    [0; 32],
+    PublicKey::of(&key("thief")).id(),
+    KeyId([0; 32]),
     1_900_000_001,
   )?);
-  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("owner-new")));
+  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("owner-new")).id());
   Ok(())
 }
 
@@ -143,7 +140,7 @@ fn a_revoked_signer_keeps_only_its_versions_before_revocation() -> TestResult {
   let id = genesis.id()?;
   let mut revoking = header(id, "owner", 2, &["laptop"])?;
   revoking.revoked = vec![Revoked {
-    key: PublicKey::of(&key("stolen-laptop")),
+    key: PublicKey::of(&key("stolen-laptop")).id(),
     last_seq: 4,
   }];
   let chain = HeaderChain {
@@ -166,15 +163,15 @@ fn a_revoked_signer_keeps_only_its_versions_before_revocation() -> TestResult {
     commit(&mut store, "laptop", 2)?,
     commit(&mut store, "stranger", 9)?,
   ];
-  let mut current: Vec<(PublicKey, u64)> = verified
+  let mut current: Vec<(KeyId, u64)> = verified
     .current_branches(&roots)
     .iter()
-    .map(|r| (r.signer, r.seq))
+    .map(|r| (r.signer.id(), r.seq))
     .collect();
   current.sort();
   let mut expected = vec![
-    (PublicKey::of(&key("stolen-laptop")), 4),
-    (PublicKey::of(&key("laptop")), 2),
+    (PublicKey::of(&key("stolen-laptop")).id(), 4),
+    (PublicKey::of(&key("laptop")).id(), 2),
   ];
   expected.sort();
   assert_eq!(current, expected);
@@ -201,8 +198,8 @@ fn the_merged_view_picks_the_same_files_on_every_node() -> TestResult {
   laptop.add(record(4, 100))?;
   server.remove(tombstone(4, 100))?;
 
-  let laptop_key = PublicKey::of(&key("laptop"));
-  let server_key = PublicKey::of(&key("server"));
+  let laptop_key = PublicKey::of(&key("laptop")).id();
+  let server_key = PublicKey::of(&key("server")).id();
   let view = MergedView::new([(laptop_key, &laptop), (server_key, &server)]);
   let reversed = MergedView::new([(server_key, &server), (laptop_key, &laptop)]);
   assert_eq!(view, reversed);
@@ -286,8 +283,8 @@ fn a_blocklist_feed_blocks_until_a_tombstone_lifts_the_block() -> TestResult {
   reviewer.remove(tombstone(2, 150))?;
 
   let feed = MergedView::new([
-    (PublicKey::of(&key("editor")), &editor),
-    (PublicKey::of(&key("reviewer")), &reviewer),
+    (PublicKey::of(&key("editor")).id(), &editor),
+    (PublicKey::of(&key("reviewer")).id(), &reviewer),
   ]);
   assert!(feed.get(&content_id(1).0).is_some());
   assert!(feed.get(&content_id(2).0).is_none());
@@ -325,11 +322,11 @@ fn heads_from_different_peers_merge_to_what_counts() -> TestResult {
 
   let (verified, roots) = ab.verify()?;
   assert_eq!(verified.header.seq, 2);
-  let mut current: Vec<(PublicKey, u64)> = roots.iter().map(|r| (r.signer, r.seq)).collect();
+  let mut current: Vec<(KeyId, u64)> = roots.iter().map(|r| (r.signer.id(), r.seq)).collect();
   current.sort();
   let mut expected = vec![
-    (PublicKey::of(&key("laptop")), 2),
-    (PublicKey::of(&key("server")), 1),
+    (PublicKey::of(&key("laptop")).id(), 2),
+    (PublicKey::of(&key("server")).id(), 1),
   ];
   expected.sort();
   assert_eq!(current, expected);
@@ -380,5 +377,45 @@ fn a_record_threshold_may_fit_any_coding_and_a_header_threshold_its_own() -> Tes
   let mut header = Header::new(CatalogId([1; 32]), 1, 100, "Books", "takedown@example.org");
   header.defaults = threshold(6);
   assert!(header.sign(&key("owner")).is_err());
+  Ok(())
+}
+
+#[test]
+fn a_head_holds_a_branch_of_every_signer_and_revoked_signer() -> TestResult {
+  let genesis = genesis("owner", "recovery");
+  let id = genesis.id()?;
+  let name = |n: usize| format!("signer-{n}");
+  let mut full = Header::new(id, 1, 100, &"n".repeat(256), &"c".repeat(512));
+  full.description = Some("d".repeat(16 * 1024));
+  full.signers = (0..64)
+    .map(|n| Signer {
+      key: PublicKey::of(&key(&name(n))).id(),
+      label: "l".repeat(256),
+    })
+    .collect();
+  full.revoked = (64..128)
+    .map(|n| Revoked {
+      key: PublicKey::of(&key(&name(n))).id(),
+      last_seq: 1,
+    })
+    .collect();
+  let chain = HeaderChain {
+    genesis: genesis.clone(),
+    headers: vec![full.clone().sign(&key("owner"))?],
+    resets: vec![],
+  };
+  let mut store = MemoryNodes::new();
+  let roots = (0..128)
+    .map(|n| Branch::<Record>::new().commit(&mut store, &key(&name(n)), id, 1, 100))
+    .collect::<Result<Vec<_>, _>>()?;
+  let head = CatalogHead::new(&chain.verify()?, genesis, &roots);
+  assert_eq!(head.roots.len(), 128);
+  assert_eq!(CatalogHead::decode(&head.encode()?)?, head);
+
+  full.signers.push(Signer {
+    key: PublicKey::of(&key("one-more")).id(),
+    label: "laptop".into(),
+  });
+  assert!(full.sign(&key("owner")).and_then(|h| h.encode()).is_err());
   Ok(())
 }

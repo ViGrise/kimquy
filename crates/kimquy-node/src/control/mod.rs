@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use crate::mount::Mounts;
-use crate::publish::write_secret;
+use crate::ownership::write_secret;
 use crate::{Node, NodeConfig, NodeError, Reply, Request};
 
 mod codec;

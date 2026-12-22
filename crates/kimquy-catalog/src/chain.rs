@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kimquy_content::HASH_LEN;
-
-use crate::{BranchRoot, CatalogError, CatalogId, Genesis, Header, PublicKey, Reset};
+use crate::{BranchRoot, CatalogError, CatalogId, Genesis, Header, KeyId, Reset};
 
 /// What a node has collected about one catalog: the genesis, headers
 /// (handoff headers included) and recovery resets. Entries from several peers
@@ -27,11 +25,11 @@ pub struct VerifiedCatalog {
   /// The current header.
   pub header: Header,
   /// The current owner key.
-  pub owner: PublicKey,
+  pub owner: KeyId,
   /// Number of recovery resets applied.
   pub epoch: u64,
-  /// BLAKE3 hash of the current recovery key.
-  pub recovery_key_hash: [u8; HASH_LEN],
+  /// The current recovery key.
+  pub recovery: KeyId,
   /// The resets that apply, in epoch order.
   pub resets: Vec<Reset>,
   /// The handoff headers that apply after the last reset, in version order.
@@ -53,7 +51,7 @@ impl HeaderChain {
   pub fn verify(&self) -> Result<VerifiedCatalog, CatalogError> {
     let id = self.genesis.id()?;
     let mut owner = self.genesis.owner;
-    let mut recovery_key_hash = self.genesis.recovery_key_hash;
+    let mut recovery = self.genesis.recovery;
     let mut from_seq = 0;
     let mut epoch = 0;
     let mut last_reset_seq = None;
@@ -65,7 +63,7 @@ impl HeaderChain {
         self.resets.iter().filter(|r| {
           r.catalog == id
             && r.epoch == next
-            && r.recovery.hash() == recovery_key_hash
+            && r.recovery.id() == recovery
             && last_reset_seq.is_none_or(|seq| r.seq >= seq)
             && r.verify_signature().is_ok()
         }),
@@ -73,15 +71,15 @@ impl HeaderChain {
       );
       let Some(reset) = reset else { break };
       owner = reset.owner;
-      recovery_key_hash = reset.recovery_key_hash;
+      recovery = reset.next_recovery;
       from_seq = reset.seq.saturating_add(1);
       last_reset_seq = Some(reset.seq);
       epoch = next;
       applied_resets.push(reset.clone());
     }
 
-    let valid = |h: &&Header, owner: PublicKey, from_seq: u64| {
-      h.catalog == id && h.owner == owner && h.seq >= from_seq && h.verify_signature().is_ok()
+    let valid = |h: &&Header, owner: KeyId, from_seq: u64| {
+      h.catalog == id && h.owner.id() == owner && h.seq >= from_seq && h.verify_signature().is_ok()
     };
     let mut handoffs: Vec<&Header> = self
       .headers
@@ -95,7 +93,7 @@ impl HeaderChain {
         continue;
       };
       if valid(&header, owner, from_seq) && successor.verify(id, header.seq).is_ok() {
-        owner = successor.key;
+        owner = successor.key.id();
         from_seq = header.seq.saturating_add(1);
         applied_handoffs.push(header.clone());
       }
@@ -116,7 +114,7 @@ impl HeaderChain {
       header: current.clone(),
       owner,
       epoch,
-      recovery_key_hash,
+      recovery,
       resets: applied_resets,
       handoffs: applied_handoffs,
     })
@@ -130,13 +128,13 @@ impl VerifiedCatalog {
     &self,
     roots: impl IntoIterator<Item = &'a BranchRoot>,
   ) -> Vec<BranchRoot> {
-    let mut best: BTreeMap<PublicKey, Vec<&BranchRoot>> = BTreeMap::new();
+    let mut best: BTreeMap<KeyId, Vec<&BranchRoot>> = BTreeMap::new();
     for root in roots {
       if root.catalog == self.id
-        && self.header.allows_branch(&root.signer, root.seq)
+        && self.header.allows_branch(&root.signer.id(), root.seq)
         && root.verify_signature().is_ok()
       {
-        best.entry(root.signer).or_default().push(root);
+        best.entry(root.signer.id()).or_default().push(root);
       }
     }
     best

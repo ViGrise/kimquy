@@ -4,22 +4,22 @@ A catalog is a list of content signed by one publisher. Anyone can rebuild a sea
 
 ## Catalog structure
 
-A catalog has a header signed by its owner key, and one branch per signer key, each holding a records tree and a tombstones tree. Every part is CBOR in the deterministic encoding of RFC 8949, so the same content always gives the same bytes and hashes, and a node refuses bytes in any other encoding. Records, tombstones and headers may carry extra keys starting with `x-`; a node keeps keys it does not know and ignores them, so fields are added without a format change. Maps that decide who controls a catalog or what a node may replicate (genesis, signers, resets, branch roots, licenses, publisher parameters, tree nodes) take no extension keys, because a key one node ignores could mean something to another. Each field has a size limit fixed by the format version, and a record or tombstone is at most 64 KiB, so a catalog cannot carry oversized junk. The test vectors are in `tests/vectors/catalog-v1.json`.
+A catalog has a header signed by its owner key, and one branch per signer key, each holding a records tree and a tombstones tree. Every part is CBOR in the deterministic encoding of RFC 8949, so the same content always gives the same bytes and hashes, and a node refuses bytes in any other encoding. Records, tombstones and headers may carry extra keys starting with `x-`; a node keeps keys it does not know and ignores them, so fields are added without a format change. Maps that decide who controls a catalog or what a node may replicate (genesis, signers, resets, branch roots, licenses, publisher parameters, tree nodes) take no extension keys, because a key one node ignores could mean something to another. Each field has a size limit fixed by the format version, and a record or tombstone is at most 64 KiB, so a catalog cannot carry oversized junk. The test vectors are in `tests/vectors/catalog-v2.json`.
 
 ### Keys and identity
 
-Each catalog has its own keys, unlinkable to node keys:
+Each catalog has its own keys, unlinkable to node keys. A key is a hybrid of ML-DSA-65 and Ed25519 (Composite ML-DSA, RFC 10073), and a signature needs both parts, so it holds as long as either algorithm does, also against a quantum computer. Keys are named by a KeyID, the BLAKE3 hash of the public key; the key itself, about 2 KiB, stands beside the signatures it checks.
 
 - **Owner key:** signs the header, which names the signers. It is used rarely and can be kept offline.
-- **Genesis:** the first owner key and the hash of the first recovery key. `CatalogID = BLAKE3(genesis)`; subscriptions, holder records, configuration and `kimquy` commands name catalogs by CatalogID, so the ID stays the same when keys change. Because the recovery key hash is part of the ID, a stolen owner key cannot name another recovery key.
+- **Genesis:** the KeyIDs of the first owner key and the first recovery key. `CatalogID = BLAKE3(genesis)`; subscriptions, holder records, configuration and `kimquy` commands name catalogs by CatalogID, so the ID stays the same when keys change. Because the recovery KeyID is part of the ID, a stolen owner key cannot name another recovery key.
 - **Signer keys:** each machine that publishes into the catalog has one, and signs its own branch. A catalog run from one machine uses the owner key as its only signer.
-- **Recovery key:** kept offline; only its hash is published, first in the genesis, then in each reset. It replaces a lost or stolen owner key, and only a reset can change it.
+- **Recovery key:** kept offline; only its KeyID is published, first in the genesis, then in each reset. It replaces a lost or stolen owner key, and only a reset can change it.
 
 Signers never coordinate: each branch has its own version numbers, so two machines can publish at the same moment without conflicting versions.
 
 ### Header
 
-Signed by the owner key with the domain prefix `kimquy-catalog-header-v1`:
+Signed by the owner key with the domain prefix `kimquy-catalog-header-v2`:
 
 | Field | Content |
 | --- | --- |
@@ -28,22 +28,22 @@ Signed by the owner key with the domain prefix `kimquy-catalog-header-v1`:
 | `name`, `description`, `homepage` | Shown to people who browse or subscribe; `name` is required |
 | `contact` | Address for copyright complaints; required |
 | `languages` | Main languages of the content, as BCP 47 tags |
-| `signers` | Signer public keys allowed to publish branches, each with a label (such as the machine or team) |
-| `revoked` | Former signers, each with the last branch `seq` whose content stays valid |
+| `signers` | KeyIDs of the signers allowed to publish branches, at most 64, each with a label (such as the machine or team) |
+| `revoked` | Former signers, at most 64, each with the last branch `seq` whose content stays valid |
 | `defaults` | Publisher parameters for every file that does not override them, under their configuration names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network`, `audits.per_holder_per_day`, `compression.codec`, `compression.level`, `compression.min_saving`, `bittorrent.create_torrent` |
 | `successor` | Set in the last header signed by an owner key that is being retired: the next owner key, with a signature by that key over the CatalogID and `seq` |
-| `signature` | Ed25519 signature by the owner key over all fields above |
+| `signature` | Signature by the owner key over all fields above |
 
 ### Branch root
 
-One per signer version, signed by the signer key with the domain prefix `kimquy-catalog-branch-v1`:
+One per signer version, signed by the signer key with the domain prefix `kimquy-catalog-branch-v2`:
 
 | Field | Content |
 | --- | --- |
 | `format`, `catalog`, `signer`, `seq`, `time` | Format version, CatalogID, signer public key, branch version number (increasing) and time |
 | `records` | Root hash of the branch's records tree |
 | `tombstones` | Root hash of the branch's tombstones tree |
-| `signature` | Ed25519 signature by the signer key over all fields above |
+| `signature` | Signature by the signer key over all fields above |
 
 ### Catalog head
 
@@ -91,8 +91,8 @@ The records and tombstones trees of each branch are Merkle search trees keyed by
 
 - **Adding or removing a signer:** the owner publishes a header with a changed `signers` list. A removed signer goes to `revoked` with the last branch `seq` whose content stays; for a signer that left normally this is its latest version, and for a stolen signer key it is the last version made before the theft. Nodes ignore branch versions after that `seq`.
 - **Rotating a signer key:** add the new key and revoke the old one in the same header.
-- **Rotating the owner key:** the owner sets `successor` in one last header signed by that key; later headers are signed by the successor, and nodes check the chain of handoffs back to the genesis owner key.
-- **Lost or stolen owner key:** the recovery key signs a reset that names a new owner key, the last valid header `seq`, the hash of the next recovery key and its epoch (1 for the first reset, then one more for each). Nodes apply resets in epoch order, each signed by the recovery key the previous epoch named, and drop handoffs and headers after that `seq` signed by earlier owner keys, so nothing a thief signed with the stolen key counts. The new owner publishes a header with the reset. A recovery key is spent once it has signed a reset.
+- **Rotating the owner key** (`kimquy catalog rotate-owner`): the owner sets `successor` in one last header signed by that key; later headers are signed by the successor, and nodes check the chain of handoffs back to the genesis owner key.
+- **Lost or stolen owner key** (`kimquy catalog recover`, [creating a catalog and the recovery key](production.md#creating-a-catalog-and-the-recovery-key)): the recovery key signs a reset that names a new owner key, the last valid header `seq`, the KeyID of the next recovery key and its epoch (1 for the first reset, then one more for each). Nodes apply resets in epoch order, each signed by the recovery key the previous epoch named, and drop handoffs and headers after that `seq` signed by earlier owner keys, so nothing a thief signed with the stolen key counts. The new owner publishes a header with the reset. A recovery key is spent once it has signed a reset.
 - **Which owner key counts:** ownership starts with the genesis owner key; resets apply first, then the handoffs after the last reset, in `seq` order. The current header is the highest version signed by the resulting owner key, or the last handoff header while the successor has not signed one.
 
 ## Licensing

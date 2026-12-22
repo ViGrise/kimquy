@@ -9,7 +9,7 @@
 //! [`License`]; the field is never optional. See `docs/catalogs.md`.
 //!
 //! Every part is deterministic CBOR ([`kimquy_content::cbor`]) and is covered
-//! by the test vectors in `tests/vectors/catalog-v1.json`.
+//! by the test vectors in `tests/vectors/catalog-v2.json`.
 
 mod branch;
 mod chain;
@@ -30,7 +30,7 @@ pub use directory::{BlockEntry, DirectoryEntry};
 pub use entry::Entry;
 pub use head::{CatalogHead, MAX_HEAD};
 pub use header::{CatalogKind, Genesis, Header, Reset, Revoked, Signer, Successor};
-pub use keys::{CatalogId, PublicKey, SigningKey};
+pub use keys::{CatalogId, KeyId, PUBLIC_KEY_LEN, PublicKey, SECRET_KEY_LEN, SigningKey};
 pub use license::{Jurisdictions, License};
 pub use merge::{MergedView, Visible};
 pub use params::{CompressionCodec, PublisherParams};
@@ -42,7 +42,7 @@ use kimquy_content::cbor::CborError;
 use kimquy_content::write_hex;
 
 /// Version of the catalog format. Bump it with every change to the format.
-pub const CATALOG_FORMAT: u64 = 1;
+pub const CATALOG_FORMAT: u64 = 2;
 
 /// Errors from reading, verifying or building catalogs.
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +53,9 @@ pub enum CatalogError {
   /// A signature does not verify.
   #[error("bad signature on {0}")]
   Signature(&'static str),
+  /// A key cannot be made or used.
+  #[error("{0}")]
+  Key(&'static str),
   /// The headers, handoffs and resets do not form a valid owner chain.
   #[error("invalid owner chain: {0}")]
   Chain(String),
