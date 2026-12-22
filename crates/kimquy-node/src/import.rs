@@ -149,7 +149,7 @@ impl Importer {
         file,
         &stored,
         &encode_options(&want.params),
-        &mut LayoutOnly,
+        &mut LayoutOnly::default(),
       );
       let _ = fs::remove_file(&stored);
       let layout = encoded

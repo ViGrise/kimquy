@@ -120,7 +120,7 @@ impl Node {
   /// A shard to challenge `key` for: one it says it holds, from files
   /// picked at random.
   async fn audit_holder(&self, key: [u8; 32], records: &[&Record], holders: &Holders) -> Target {
-    let mut peers = Peers::new(self);
+    let peers = Peers::new(self);
     if peers.get(key).await.is_none() {
       // A holder this node may not call has failed nothing. It stays in
       // placement, so this node places shards as the others do.
@@ -138,8 +138,7 @@ impl Node {
       if claims.is_empty() {
         continue;
       }
-      let claims = claims.clone();
-      let Ok(Some(layout)) = self.layout(&mut peers, holders, record).await else {
+      let Ok(Some(layout)) = self.layout(&peers, holders, record).await else {
         continue;
       };
       let picked = claims.nth(pick(claims.len() as usize) as u64);

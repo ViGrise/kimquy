@@ -633,6 +633,15 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::Number(0),
   },
+  // Groups each catalog's replication works on side by side.
+  OptionSpec {
+    name: "healing.transfers",
+    applies: Applies::Live,
+    kind: Kind::Count,
+    catalog: true,
+    file: false,
+    default: |_| Value::Number(8),
+  },
 ];
 
 /// The placeholder for a plugin's name in [`OptionSpec::name`].

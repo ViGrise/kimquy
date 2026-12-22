@@ -27,7 +27,7 @@ A holder declares in its holder record the country and network of its first dire
 
 ## Holding
 
-A holder that lacks a shard placement assigns it asks the catalog's holders which shards of the file they hold, and fetches the shard from one that has it. A holder has 30 seconds to send a shard, and 4 more for each MiB past the first, since one that keeps the whole file may have to compress and encode the group first. A holder that says it has a shard and does not send it is passed over for that shard: the node asks the next one, or rebuilds the shard from others of its group, so false claims cannot hold up replication. A holder keeps a shard placement moved elsewhere until the new holder passes an audit for it, and a shard placement assigns to no holder while the group would fall below its healing threshold without it, so a shard is never dropped before the group can spare it. When no holder has an assigned shard, the group is healed as below. Files that leave the merged view, by tombstone or otherwise, are released from the store.
+A holder that lacks a shard placement assigns it asks the catalog's holders which shards of the file they hold, and fetches the shard from one that has it. It works on `healing.transfers` groups side by side. A holder has 30 seconds to send a shard, and 4 more for each MiB past the first of all the shards the node may be fetching from it at once, since one that keeps the whole file may have to compress and encode the group first. A holder that says it has a shard and does not send it is passed over for that shard: the node asks the next one, or rebuilds the shard from others of its group, so false claims cannot hold up replication. A holder keeps a shard placement moved elsewhere until the new holder passes an audit for it, and a shard placement assigns to no holder while the group would fall below its healing threshold without it, so a shard is never dropped before the group can spare it. When no holder has an assigned shard, the group is healed as below. Files that leave the merged view, by tombstone or otherwise, are released from the store.
 
 ## Sharing what a node read
 
@@ -41,7 +41,7 @@ The live shards of a group are the distinct shards that its holders say they hol
 
 ### Healing bandwidth
 
-An operator caps the traffic with `healing.bandwidth`: the bytes per second that the node's replication of a catalog fetches, shards and source bytes alike, so healing takes longer on a slow link and leaves room for readers.
+An operator sets how many shards replication fetches side by side with `healing.transfers`, by default 8, and caps the traffic with `healing.bandwidth`: the bytes per second that the node's replication of a catalog fetches, shards and source bytes alike, so healing takes longer on a slow link and leaves room for readers. A node rebuilds one group at a time, since a group with its parity takes up to 320 MiB of memory at the default coding and block sizes.
 
 ## Audits
 

@@ -88,6 +88,9 @@ bind = "0.0.0.0:4433"
 # Whether the node rebuilds lost shards, and how fast it fetches for that.
 #enabled = true
 #bandwidth = 0
+# Shards it fetches at a time for each catalog. More fill a fast link better;
+# fewer suit a slow one, which they share.
+#transfers = 8
 
 [blocklist]
 # ContentIDs the node refuses to hold, serve or read, and the CatalogIDs of

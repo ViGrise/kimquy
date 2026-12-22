@@ -142,6 +142,9 @@ fn differs_in_tables<K: Ord>(
     .any(|key| old.get(key).and_then(|t| t.get(name)) != new.get(key).and_then(|t| t.get(name)))
 }
 
+/// Most groups a catalog's replication works on side by side.
+const MOST_TRANSFERS: u64 = 256;
+
 /// A loaded configuration file.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
@@ -704,6 +707,13 @@ impl NodeConfig {
       self.get("storage.pin", scope)?.0,
       Value::Text(word) if word == "full"
     ))
+  }
+
+  /// `healing.transfers` for `catalog`: groups its replication works on side
+  /// by side, each fetching a shard.
+  pub fn healing_transfers(&self, catalog: CatalogId) -> Result<usize, NodeError> {
+    let transfers = self.number("healing.transfers", Scope::Catalog(catalog))?;
+    Ok(transfers.clamp(1, MOST_TRANSFERS) as usize)
   }
 
   /// `healing.bandwidth` for `catalog`: bytes per second its replication

@@ -1,40 +1,65 @@
 //! The replication work on one group of a file.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_erasure::{LayoutRecord, ShardId, encode_group, reconstruct_group, shard_size};
 use kimquy_replicate::healing::{Heal, decide, live};
-use kimquy_store::Owner;
 
-use super::holders::Holders;
-use super::peers::{Peers, of_group};
-use super::{Replication, store_error};
+use super::peers::of_group;
+use super::{CatalogRound, Replication, store_error};
 use crate::NodeError;
 use crate::config::SourcePurpose;
-use crate::node::pace::Pace;
-use crate::node::{Node, lock};
-/// The work of one replication round on one group.
-pub(super) struct GroupRound<'a, 'b> {
-  pub(super) node: &'a Node,
-  pub(super) peers: &'b mut Peers<'a>,
-  pub(super) holders: &'b Holders,
-  pub(super) layout: &'b LayoutRecord,
-  pub(super) record: &'b Record,
-  pub(super) group: usize,
-  pub(super) owner: Owner,
-  pub(super) quota: u64,
-  pub(super) used: &'b mut u64,
-  /// The shards of the group the store held as its round began.
-  pub(super) held: &'b [ShardId],
-  /// `healing.enabled`: whether this node rebuilds groups.
-  pub(super) healing: bool,
-  /// `healing.bandwidth`, over the shards and source bytes fetched.
-  pub(super) pace: &'b mut Pace,
-  pub(super) report: &'b mut Replication,
+use crate::node::lock;
+
+/// The room a catalog's quota leaves, which work side by side shares.
+pub(super) struct Space {
+  used: AtomicU64,
+  quota: u64,
 }
 
-impl GroupRound<'_, '_> {
+impl Space {
+  pub(super) fn new(used: u64, quota: u64) -> Self {
+    Self {
+      used: AtomicU64::new(used),
+      quota,
+    }
+  }
+
+  /// Whether `bytes` more fit.
+  pub(super) fn fits(&self, bytes: u64) -> bool {
+    self.used.load(Ordering::Relaxed).saturating_add(bytes) <= self.quota
+  }
+
+  /// Takes `bytes` when they fit.
+  pub(super) fn take(&self, bytes: u64) -> bool {
+    let add = |used: u64| Some(used.checked_add(bytes)?).filter(|sum| *sum <= self.quota);
+    let taken = self
+      .used
+      .fetch_update(Ordering::Relaxed, Ordering::Relaxed, add);
+    taken.is_ok()
+  }
+
+  /// Gives back `bytes` that were taken for something not kept.
+  pub(super) fn give_back(&self, bytes: u64) {
+    self.used.fetch_sub(bytes, Ordering::Relaxed);
+  }
+}
+
+/// The work of one replication round on one group. Several run side by side
+/// on what `round` holds.
+pub(super) struct GroupRound<'a> {
+  pub(super) round: &'a CatalogRound<'a>,
+  pub(super) layout: &'a LayoutRecord,
+  pub(super) record: &'a Record,
+  pub(super) group: usize,
+  /// The shards of the group the store held as its round began.
+  pub(super) held: &'a [ShardId],
+}
+
+impl GroupRound<'_> {
   fn id(&self, index: usize) -> ShardId {
     ShardId {
       content_id: self.layout.content_id(),
@@ -51,37 +76,35 @@ impl GroupRound<'_, '_> {
       .ok_or_else(|| NodeError::Unavailable("the layout record lacks a shard hash".into()))
   }
 
-  fn keep(&mut self, index: usize, bytes: &[u8]) -> Result<(), NodeError> {
-    let content = self.layout.content_id();
-    if self
-      .node
-      .store
-      .layout(content)
-      .map_err(store_error)?
-      .is_none()
-    {
-      self
-        .node
-        .store
-        .put_layout(self.layout)
-        .map_err(store_error)?;
-    }
-    self
-      .node
-      .store
-      .put_shard(self.owner, self.id(index), bytes)
-      .map_err(store_error)?;
-    *self.used += bytes.len() as u64;
-    Ok(())
+  /// Keeps shard `index`, whose bytes the caller took from the quota.
+  /// Writing waits for the disk, on a thread that may.
+  async fn keep(&self, index: usize, bytes: Vec<u8>) -> Result<(), NodeError> {
+    let store = Arc::clone(&self.round.node.store);
+    let (owner, id) = (self.round.owner, self.id(index));
+    let known = store.shape(id.content_id).map_err(store_error)?.is_some();
+    let layout = (!known).then(|| self.layout.clone());
+    tokio::task::spawn_blocking(move || {
+      if let Some(layout) = layout {
+        store.put_layout(&layout)?;
+      }
+      store.put_shard(owner, id, &bytes)
+    })
+    .await
+    .map_err(|e| NodeError::Unavailable(e.to_string()))?
+    .map_err(store_error)
+  }
+
+  fn count(&self, counter: impl FnOnce(&mut Replication) -> &mut usize) {
+    *counter(&mut lock(&self.round.report)) += 1;
   }
 
   /// Whether each holder's claims count toward live shards: this node's own,
   /// and those of holders that passed one of its audits.
   fn counted(&self) -> Vec<bool> {
-    let standing = lock(&self.node.standing);
+    let standing = lock(&self.round.node.standing);
     std::iter::once(true)
       .chain(
-        self.holders.keys[1..]
+        self.round.holders.keys[1..]
           .iter()
           .map(|key| standing.proven(key)),
       )
@@ -90,23 +113,25 @@ impl GroupRound<'_, '_> {
 
   /// The shard indices of the group each holder says it holds, this node's
   /// own first; `None` for a holder that did not answer.
-  async fn claims(&mut self) -> Vec<Option<BTreeSet<usize>>> {
+  async fn claims(&self) -> Vec<Option<BTreeSet<usize>>> {
     let content = self.layout.content_id();
     let mine: BTreeSet<usize> = self.held.iter().map(|id| usize::from(id.index)).collect();
+    let others = self.round.holders.keys[1..].to_vec();
+    let others = others.into_iter().map(|key| async move {
+      let answer = self.round.peers.held(key, content).await;
+      answer.map(|claims| of_group(&claims, self.group))
+    });
     let mut claims = vec![Some(mine)];
-    for &key in &self.holders.keys[1..] {
-      let answer = self.peers.held(key, content).await;
-      claims.push(answer.map(|claims| of_group(claims, self.group)));
-    }
+    claims.extend(n0_future::join_all(others).await);
     claims
   }
 
-  pub(super) async fn run(&mut self) -> Result<(), NodeError> {
+  pub(super) async fn run(&self) -> Result<(), NodeError> {
     let total = self.layout.params().total();
     let shard_len = self.shard_len()?;
     let content = self.layout.content_id();
-    let placed = self.holders.place(&content, self.group, total);
-    let threshold = self.holders.threshold(self.layout, self.record);
+    let placed = self.round.holders.place(&content, self.group, total);
+    let threshold = self.round.holders.threshold(self.layout, self.record);
     let counted = self.counted();
     let mut claims = None;
     for (index, assigned) in placed.iter().enumerate() {
@@ -114,28 +139,37 @@ impl GroupRound<'_, '_> {
       let hash = self.hash(index)?;
       match *assigned {
         Some(0) if !self.held.contains(&id) => {
-          if *self.used + shard_len > self.quota {
-            self.report.over_quota += 1;
+          if !self.round.space.take(shard_len) {
+            self.count(|report| &mut report.over_quota);
             continue;
           }
           if claims.is_none() {
             claims = Some(self.claims().await);
           }
           let claimed = claims.get_or_insert_default();
-          self
+          let kept = self
             .obtain(&placed, index, claimed, &counted, threshold)
             .await?;
+          if !kept {
+            self.round.space.give_back(shard_len);
+          }
         }
         Some(0) => {}
         Some(holder) if self.held.contains(&id) => {
           // A shard placement moved elsewhere stays until its holder proves it has it.
           if self
+            .round
             .node
-            .challenge(self.holders.keys[holder], id, &hash, shard_len)
+            .challenge(self.round.holders.keys[holder], id, &hash, shard_len)
             .await
           {
-            self.node.store.remove_shard(id).map_err(store_error)?;
-            self.report.handed_over += 1;
+            self
+              .round
+              .node
+              .store
+              .remove_shard(id)
+              .map_err(store_error)?;
+            self.count(|report| &mut report.handed_over);
           }
         }
         None if self.held.contains(&id) => {
@@ -150,8 +184,13 @@ impl GroupRound<'_, '_> {
           }
           let others = live(&without, &counted);
           if others.len() >= threshold.min(placed.iter().flatten().count()) {
-            self.node.store.remove_shard(id).map_err(store_error)?;
-            self.report.handed_over += 1;
+            self
+              .round
+              .node
+              .store
+              .remove_shard(id)
+              .map_err(store_error)?;
+            self.count(|report| &mut report.handed_over);
           }
         }
         _ => {}
@@ -161,20 +200,21 @@ impl GroupRound<'_, '_> {
   }
 
   /// Fetches or rebuilds shard `wanted`, which placement assigns to this
-  /// node. A holder that says it holds the shard and does not deliver it is
+  /// node, and returns whether the store holds it then. A holder that says it holds the shard and does not deliver it is
   /// taken out of `claims` for that shard, so claims alone cannot hold up
   /// the others.
   async fn obtain(
-    &mut self,
+    &self,
     placed: &[Option<usize>],
     wanted: usize,
     claims: &mut [Option<BTreeSet<usize>>],
     counted: &[bool],
     threshold: usize,
-  ) -> Result<(), NodeError> {
-    if let Some(bytes) = self.node.read_shard(self.id(wanted)) {
-      self.report.fetched += 1;
-      return self.keep(wanted, &bytes);
+  ) -> Result<bool, NodeError> {
+    if let Some(bytes) = self.round.node.read_shard(self.id(wanted)) {
+      self.count(|report| &mut report.fetched);
+      self.keep(wanted, bytes).await?;
+      return Ok(true);
     }
     let hash = self.hash(wanted)?;
     let len = self.shard_len()?;
@@ -182,35 +222,43 @@ impl GroupRound<'_, '_> {
     loop {
       match decide(placed, wanted, claims, counted, threshold) {
         Heal::Fetch(holder) => {
-          let key = self.holders.keys[holder];
-          if let Some(bytes) = self.peers.shard(key, self.id(wanted), &hash, len).await {
-            self.pace.spend(bytes.len() as u64).await;
-            self.keep(wanted, &bytes)?;
-            self.report.fetched += 1;
-            return Ok(());
+          let key = self.round.holders.keys[holder];
+          if let Some(bytes) = self
+            .round
+            .peers
+            .shard(key, self.id(wanted), &hash, len)
+            .await
+          {
+            self.round.pace.spend(bytes.len() as u64).await;
+            self.keep(wanted, bytes).await?;
+            self.count(|report| &mut report.fetched);
+            return Ok(true);
           }
           undelivered = true;
           if let Some(Some(claimed)) = claims.get_mut(holder) {
             claimed.remove(&wanted);
           }
         }
-        Heal::Rebuild if self.healing => {
+        Heal::Rebuild if self.round.healing => {
+          // A group with its parity takes much memory, so one is rebuilt at a time.
+          let _alone = self.round.rebuilding.lock().await;
           if self.rebuild(placed, wanted, claims).await? {
-            self.report.rebuilt += 1;
+            self.count(|report| &mut report.rebuilt);
           } else if self.rebuild_from_sources(placed, wanted, claims).await? {
-            self.report.from_sources += 1;
+            self.count(|report| &mut report.from_sources);
           } else {
-            self.report.missing += 1;
+            self.count(|report| &mut report.missing);
+            return Ok(false);
           }
-          return Ok(());
+          return Ok(true);
         }
         Heal::Wait | Heal::Rebuild => {
           if undelivered {
-            self.report.missing += 1;
+            self.count(|report| &mut report.missing);
           } else {
-            self.report.waiting += 1;
+            self.count(|report| &mut report.waiting);
           }
-          return Ok(());
+          return Ok(false);
         }
       }
     }
@@ -227,12 +275,38 @@ impl GroupRound<'_, '_> {
       .ok_or_else(|| NodeError::Unavailable("the layout record lacks a group".into()))
   }
 
+  /// Shard `index` from the store, or from the first holder in `claims` that
+  /// delivers it.
+  async fn any(
+    &self,
+    index: usize,
+    claims: &[Option<BTreeSet<usize>>],
+    len: u64,
+  ) -> Result<Option<Vec<u8>>, NodeError> {
+    let id = self.id(index);
+    let hash = self.hash(index)?;
+    if self.held.contains(&id) {
+      return Ok(self.round.node.store.get_shard(id).ok().flatten());
+    }
+    for (holder, claim) in claims.iter().enumerate().skip(1) {
+      if !claim.as_ref().is_some_and(|held| held.contains(&index)) {
+        continue;
+      }
+      let key = self.round.holders.keys[holder];
+      if let Some(bytes) = self.round.peers.shard(key, id, &hash, len).await {
+        self.round.pace.spend(bytes.len() as u64).await;
+        return Ok(Some(bytes));
+      }
+    }
+    Ok(None)
+  }
+
   /// Rebuilds the group from as many shards as its data shard count, taken
   /// from the holders that say they hold them, and keeps shard `wanted` and
   /// every lost shard placement assigns to a holder that answered, for that
   /// holder to fetch.
   async fn rebuild(
-    &mut self,
+    &self,
     placed: &[Option<usize>],
     wanted: usize,
     claims: &[Option<BTreeSet<usize>>],
@@ -241,32 +315,18 @@ impl GroupRound<'_, '_> {
     let len = self.shard_len()?;
     let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
     let mut found = 0;
-    for (index, slot) in shards.iter_mut().enumerate() {
-      if found == params.data() {
-        break;
-      }
-      let id = self.id(index);
-      let hash = self.hash(index)?;
-      let bytes = if self.held.contains(&id) {
-        self.node.store.get_shard(id).ok().flatten()
-      } else {
-        let mut bytes = None;
-        for (holder, claim) in claims.iter().enumerate().skip(1) {
-          if bytes.is_none() && claim.as_ref().is_some_and(|s| s.contains(&index)) {
-            bytes = self
-              .peers
-              .shard(self.holders.keys[holder], id, &hash, len)
-              .await;
-            if let Some(bytes) = &bytes {
-              self.pace.spend(bytes.len() as u64).await;
-            }
-          }
-        }
-        bytes
-      };
-      if bytes.is_some() {
-        *slot = bytes;
-        found += 1;
+    let mut untried = 0..params.total();
+    while found < params.data() && !untried.is_empty() {
+      // As many side by side as are still needed; those that fail make room
+      // for the next ones.
+      let next: Vec<usize> = untried.by_ref().take(params.data() - found).collect();
+      let fetched = n0_future::join_all(next.into_iter().map(|index| async move {
+        Ok::<_, NodeError>((index, self.any(index, claims, len).await?))
+      }));
+      for shard in fetched.await {
+        let (index, bytes) = shard?;
+        found += usize::from(bytes.is_some());
+        shards[index] = bytes;
       }
     }
     if found < params.data() {
@@ -276,7 +336,7 @@ impl GroupRound<'_, '_> {
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     let rebuilt =
       encode_group(&group, params).map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    self.keep_rebuilt(&rebuilt, placed, wanted, claims)?;
+    self.keep_rebuilt(rebuilt, placed, wanted, claims).await?;
     Ok(true)
   }
 
@@ -284,13 +344,14 @@ impl GroupRound<'_, '_> {
   /// in the order the record lists them, with the sources enabled for the
   /// catalog; keeps shards as [`GroupRound::rebuild`] does.
   async fn rebuild_from_sources(
-    &mut self,
+    &self,
     placed: &[Option<usize>],
     wanted: usize,
     claims: &[Option<BTreeSet<usize>>],
   ) -> Result<bool, NodeError> {
-    let catalog = CatalogId(self.owner.0);
+    let catalog = CatalogId(self.round.owner.0);
     match self
+      .round
       .node
       .group_from_sources(
         catalog,
@@ -302,8 +363,10 @@ impl GroupRound<'_, '_> {
       .await
     {
       Ok(source) => {
-        self.pace.spend(self.group_len()?).await;
-        self.keep_rebuilt(&source.shards, placed, wanted, claims)?;
+        self.round.pace.spend(self.group_len()?).await;
+        self
+          .keep_rebuilt(source.shards, placed, wanted, claims)
+          .await?;
         Ok(true)
       }
       Err(_) => Ok(false),
@@ -312,9 +375,9 @@ impl GroupRound<'_, '_> {
 
   /// Keeps shard `wanted` of a whole rebuilt group, and every lost shard
   /// placement assigns to a holder that answered, for that holder to fetch.
-  fn keep_rebuilt(
-    &mut self,
-    rebuilt: &[Vec<u8>],
+  async fn keep_rebuilt(
+    &self,
+    mut rebuilt: Vec<Vec<u8>>,
     placed: &[Option<usize>],
     wanted: usize,
     claims: &[Option<BTreeSet<usize>>],
@@ -328,14 +391,14 @@ impl GroupRound<'_, '_> {
       .chain(lost.map(|(index, _)| index))
       .collect();
     for index in keep {
-      let bytes = &rebuilt[index];
-      if blake3::hash(bytes).as_bytes() != &self.hash(index)? {
+      let bytes = std::mem::take(&mut rebuilt[index]);
+      if blake3::hash(&bytes).as_bytes() != &self.hash(index)? {
         return Err(NodeError::Unavailable(
           "a rebuilt shard does not match the layout record".into(),
         ));
       }
-      if index == wanted || *self.used + bytes.len() as u64 <= self.quota {
-        self.keep(index, bytes)?;
+      if index == wanted || self.round.space.take(bytes.len() as u64) {
+        self.keep(index, bytes).await?;
       }
     }
     Ok(())

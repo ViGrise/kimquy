@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -296,6 +296,8 @@ pub struct Publisher {
   changing: Arc<Mutex<()>>,
   arriving: Arc<Mutex<HashMap<ContentId, usize>>>,
   threads: Arc<AtomicUsize>,
+  /// Set when the node stops, which ends the encoding of files.
+  stopping: Arc<AtomicBool>,
 }
 
 /// Marks a file that enters the store before a catalog lists it, so that
@@ -352,6 +354,7 @@ impl Publisher {
       changing: Arc::new(Mutex::new(())),
       arriving: Arc::default(),
       threads: Arc::new(AtomicUsize::new(parallel::default_threads())),
+      stopping: Arc::default(),
     }
   }
 
@@ -359,6 +362,20 @@ impl Publisher {
   /// in every clone.
   pub(crate) fn set_threads(&self, threads: usize) {
     self.threads.store(threads, Ordering::Relaxed);
+  }
+
+  /// Has files that are being published fail soon, here and in every clone,
+  /// since the node stops. The next scan publishes those of a folder.
+  pub(crate) fn stop(&self) {
+    self.stopping.store(true, Ordering::Relaxed);
+  }
+
+  /// Fails once the node stops.
+  pub(crate) fn check_running(&self) -> Result<(), NodeError> {
+    if self.stopping.load(Ordering::Relaxed) {
+      return Err(NodeError::Unavailable("the node is stopping".into()));
+    }
+    Ok(())
   }
 
   pub(crate) fn threads(&self) -> usize {
@@ -561,6 +578,7 @@ impl Publisher {
     root: Option<&BranchRoot>,
     new: &NewFile,
   ) -> Result<Prepared, NodeError> {
+    self.check_running()?;
     let (file, placing) = (new.file.as_path(), &new.placing);
     let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
     let content_id = match new.content {
@@ -600,7 +618,12 @@ impl Publisher {
       let scratch = self.folder.join("tmp");
       fs::create_dir_all(&scratch)?;
       let stored_path = temporary_in(&scratch);
-      let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
+      let encoded = encode_file(
+        file,
+        &stored_path,
+        &options,
+        &mut LayoutOnly(Arc::clone(&self.stopping)),
+      );
       let _ = fs::remove_file(&stored_path);
       Arc::new(
         encoded
@@ -775,11 +798,16 @@ pub(crate) fn encode_options(params: &PublisherParams) -> EncodeOptions {
 }
 
 /// Keeps nothing: encoding a published file only computes its layout, since
-/// the node serves shards from the whole file.
-pub(crate) struct LayoutOnly;
+/// the node serves shards from the whole file. Encoding ends early once the
+/// flag is set.
+#[derive(Default)]
+pub(crate) struct LayoutOnly(Arc<AtomicBool>);
 
 impl ShardSink for LayoutOnly {
   fn put(&mut self, _: ShardId, _: &[u8]) -> io::Result<()> {
+    if self.0.load(Ordering::Relaxed) {
+      return Err(io::Error::other("the node is stopping"));
+    }
     Ok(())
   }
 }
@@ -999,7 +1027,13 @@ mod tests {
     let file = folder.path().join("kieu.txt");
     fs::write(&file, "Trăm năm trong cõi người ta")?;
     let scratch = folder.path().join("scratch");
-    let layout = encode_file(&file, &scratch, &EncodeOptions::default(), &mut LayoutOnly)?.layout;
+    let layout = encode_file(
+      &file,
+      &scratch,
+      &EncodeOptions::default(),
+      &mut LayoutOnly::default(),
+    )?
+    .layout;
     let content = layout.content_id();
 
     let arriving = Arriving::new(&publisher.arriving, content);

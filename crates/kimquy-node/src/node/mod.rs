@@ -18,7 +18,7 @@ use kimquy_net::dht::NodeId;
 use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_store::{LayoutCache, Store};
+use kimquy_store::{LayoutCache, Store, StoreError};
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
@@ -64,6 +64,8 @@ const TRANSPORT_FOLDER: &str = "transport";
 const RELAY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a stopping node waits for reads of its mounts.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a node that starts again looks whether the store is free.
+const STORE_RETRY: Duration = Duration::from_millis(500);
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
 
@@ -223,7 +225,10 @@ impl Node {
       None
     };
     let catalogs = Catalogs::open(folder)?;
-    let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
+    let store = Arc::new(Store::open(folder).map_err(|e| match e {
+      StoreError::InUse => NodeError::StoreInUse,
+      e => NodeError::Unavailable(e.to_string()),
+    })?);
     leftovers::clean(folder);
     let reads = reads::SharedReads::open(folder, config.shared_reads()?)?;
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
@@ -306,6 +311,18 @@ impl Node {
       reads,
       activity: overview::ActivityLog::default(),
     })
+  }
+
+  /// Starts a node again on the store folder that one in this program just
+  /// left. Work that could not be broken off, such as compressing a large
+  /// file, may hold the store for a while, so this waits for it.
+  pub async fn start_again(folder: &Path, config: NodeConfig) -> Result<Self, NodeError> {
+    loop {
+      match Self::start(folder, config.clone()).await {
+        Err(NodeError::StoreInUse) => tokio::time::sleep(STORE_RETRY).await,
+        started => return started,
+      }
+    }
   }
 
   /// The node's network.
@@ -643,7 +660,8 @@ impl Node {
   }
 
   /// Runs upkeep every `interval`, and after each change that arrives over
-  /// the control channel, until `stop` completes; then shuts down. A round
+  /// the control channel, until `stop` completes, which breaks off a round
+  /// under way; then shuts down. A round
   /// that takes longer than `interval` leaves the node announced. Each
   /// round's report goes to `after_round`. Network
   /// failures are reported per catalog by [`Node::upkeep`]; only a failure
@@ -678,14 +696,23 @@ impl Node {
       }
       // In a task of its own, since a round may keep its thread busy.
       let announcing = tokio::spawn(Arc::clone(&node).keep_announced(interval));
-      let round = node.upkeep().await;
+      // A round may last for days. What it has fetched or published is kept
+      // as it goes, so breaking it off loses only what is under way.
+      let round = tokio::select! {
+        round = node.upkeep() => Some(round),
+        () = &mut stop => None,
+      };
       announcing.abort();
       let _ = announcing.await;
+      let Some(round) = round else {
+        break Ok(());
+      };
       match round {
         Ok(report) => after_round(&report),
         Err(e) => break Err(e),
       }
     };
+    node.publisher.stop();
     stopping.notify_one();
     let _ = control.await;
     let _ = tokio::task::spawn_blocking(move || mounts.clear()).await;
@@ -699,7 +726,16 @@ impl Node {
     let _ = tokio::time::timeout(RELEASE_TIMEOUT, released).await;
     let node = Arc::try_unwrap(node)
       .map_err(|_| NodeError::Unavailable("a control request still holds the node".into()))?;
-    node.shutdown().await
+    let store = Arc::downgrade(&node.store);
+    node.shutdown().await?;
+    // Threads that finish a piece of work keep the store open until then.
+    let closed = async {
+      while store.strong_count() > 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+      }
+    };
+    let _ = tokio::time::timeout(RELEASE_TIMEOUT, closed).await;
+    Ok(())
   }
 
   /// Saves the peer cache and closes every connection.

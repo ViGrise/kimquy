@@ -45,7 +45,7 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
     );
   }
   let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-  runtime.block_on(async {
+  let ran = runtime.block_on(async {
     let running = Arc::new(Running {
       state: Mutex::new(NodeState::Starting),
       restart: Notify::new(),
@@ -65,6 +65,7 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
     };
     let stopping = stop_requested();
     tokio::pin!(stopping);
+    let mut again = false;
     let ran = loop {
       let restart = running.restart.notified();
       let mut asked_to_stop = false;
@@ -74,7 +75,8 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
           () = restart => {}
         }
       };
-      let ran = run_node(store, config_path, interval, &running, until).await;
+      let ran = run_node(store, config_path, interval, &running, again, until).await;
+      again = true;
       if ran.is_err() || asked_to_stop {
         break ran;
       }
@@ -84,7 +86,11 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
       let _ = web.await;
     }
     ran
-  })
+  });
+  // Threads that still compress a file have nothing to finish: what they
+  // leave in the store folder is removed at the next start.
+  runtime.shutdown_background();
+  ran
 }
 
 /// The files of the web interface that were installed with this program: the
@@ -137,6 +143,7 @@ async fn run_node(
   config_path: &Path,
   interval: u64,
   running: &Running,
+  again: bool,
   until: impl Future<Output = ()>,
 ) -> Result<(), String> {
   let mut config = load_config(config_path)?;
@@ -144,7 +151,18 @@ async fn run_node(
   if let Ok(program) = std::env::current_exe() {
     config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
   }
-  let node = Node::start(store, config).await.map_err(error)?;
+  tokio::pin!(until);
+  let started = async {
+    if again {
+      Node::start_again(store, config).await
+    } else {
+      Node::start(store, config).await
+    }
+  };
+  let node = tokio::select! {
+    node = started => node.map_err(error)?,
+    () = &mut until => return Ok(()),
+  };
   running.set(NodeState::Running { external: false });
   println!("node {}", hex(&node.network().public_key()));
   match node.network().invite() {

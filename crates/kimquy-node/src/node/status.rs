@@ -2,6 +2,7 @@
 //! files whose groups have fewer live shards than their target.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::ContentId;
@@ -106,7 +107,7 @@ impl Node {
       .holders(catalog, space, &verified.header.defaults)
       .await;
     let records = self.network.dht().holders(catalog.0).await;
-    let mut peers = Peers::new(self);
+    let peers = Peers::new(self);
     let counted: Vec<bool> = {
       let standing = lock(&self.standing);
       std::iter::once(true)
@@ -117,17 +118,17 @@ impl Node {
     for (_, visible) in view.iter() {
       let record = &visible.entry;
       status.files += 1;
-      let Some(layout) = self.layout(&mut peers, &holders, record).await? else {
+      let Some(layout) = self.layout(&peers, &holders, record).await? else {
         status.unknown += 1;
         continue;
       };
       let content = record.content_id;
       let params = layout.params();
-      let mut claims_by_holder = vec![self.own_claims(content)?];
+      let mut claims_by_holder = vec![self.own_claims(content)?.map(Arc::new)];
       for &key in &holders.keys[1..] {
-        claims_by_holder.push(peers.held(key, content).await.cloned());
+        claims_by_holder.push(peers.held(key, content).await);
       }
-      peers.forget_claims();
+      peers.forget_claims(&content);
       let threshold = holders.threshold(&layout, record);
       status.shards_per_group = status.shards_per_group.max(params.total() as u32);
       let mut file = FileStatus {

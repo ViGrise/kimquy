@@ -73,7 +73,7 @@ Nodes move data with one Iroh protocol, `kimquy/fetch/2`. Each request opens its
 
 Any one working source is enough to join. A node waits up to 10 seconds for its home relay before it joins, so its address record and its invite name the relay. When no peer it knows answers, as after it started before its seeds or lost its connection, it asks its peer cache and seeds again in each upkeep round.
 
-While it runs, a node repeats an upkeep round: it refreshes its DHT neighborhood and address record, syncs each subscribed catalog, publishes the head and a holder record of each catalog it gives space to, replicates and audits, drops expired DHT records and saves its peer cache. While a round takes longer than the time between rounds, as the first replication of a large catalog does, the node publishes its address, heads and holder records again at that interval, so it stays listed. A catalog that fails to sync or publish is reported and retried in the next round without stopping the others.
+While it runs, a node repeats an upkeep round: it refreshes its DHT neighborhood and address record, syncs each subscribed catalog, publishes the head and a holder record of each catalog it gives space to, replicates and audits, drops expired DHT records and saves its peer cache. While a round takes longer than the time between rounds, as the first replication of a large catalog does, the node publishes its address, heads and holder records again at that interval, so it stays listed. A node that stops breaks off its round and goes on from what it holds at the next start. A catalog that fails to sync or publish is reported and retried in the next round without stopping the others.
 
 ## Wire layer
 

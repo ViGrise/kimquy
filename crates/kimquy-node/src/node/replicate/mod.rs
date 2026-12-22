@@ -9,23 +9,27 @@ mod holders;
 mod peers;
 
 pub(in crate::node) use assigned::Assigned;
+use assigned::Unsettled;
 pub(in crate::node) use holders::Holders;
 pub(in crate::node) use peers::{Peers, of_group};
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kimquy_catalog::{CatalogId, MergedView, Record};
 use kimquy_erasure::LayoutRecord;
 use kimquy_net::MAX_SMALL_OBJECT;
 use kimquy_store::{Owner, StoreError};
+use n0_future::{FuturesUnordered, StreamExt};
+use tokio::sync::{OnceCell, Semaphore};
 
 use crate::node::pace::Pace;
 use crate::node::{Node, lock};
 use crate::{NodeError, Scope};
-use group::GroupRound;
+use group::{GroupRound, Space};
 
 /// How long a holder may take to connect, say what it holds or answer an
 /// audit.
@@ -139,7 +143,7 @@ impl Node {
   /// sends far more than any coding in use makes of it is cut off.
   pub(super) async fn layout(
     &self,
-    peers: &mut Peers<'_>,
+    peers: &Peers<'_>,
     holders: &Holders,
     record: &Record,
   ) -> Result<Option<Arc<LayoutRecord>>, NodeError> {
@@ -212,16 +216,19 @@ impl Node {
     }
     let counts_whole = !self.published()?.contains(&catalog)
       || self.config().enabled("storage.count_published", catalog)?;
-    let mut round = CatalogRound {
+    let transfers = self.config().healing_transfers(catalog)?;
+    let round = CatalogRound {
       node: self,
-      peers: Peers::new(self),
+      peers: Peers::sharing(self, transfers as u32),
+      transfers,
+      turns: Semaphore::new(transfers),
+      rebuilding: tokio::sync::Mutex::new(()),
       holders,
       owner,
-      quota,
-      used: self.used(owner, counts_whole)?,
+      space: Space::new(self.used(owner, counts_whole)?, quota),
       healing: self.config().enabled("healing.enabled", catalog)?,
       pace: Pace::new(self.config().healing_bandwidth(catalog)?),
-      report,
+      report: Mutex::new(report),
     };
     assigned.follow(holders.placed_by(), |content| {
       view.get(&content.0).is_some()
@@ -251,8 +258,8 @@ impl Node {
         continue;
       }
       if !assigned.knows(&content, &record.layout_id) {
-        let Some(layout) = self.layout(&mut round.peers, holders, record).await? else {
-          round.report.missing += 1;
+        let Some(layout) = self.layout(&round.peers, holders, record).await? else {
+          lock(&round.report).missing += 1;
           continue;
         };
         groups += layout.group_count();
@@ -265,18 +272,15 @@ impl Node {
         assigned
           .place(unplaced, &holders.placement, threads)
           .await?;
-        for record in batch.drain(..) {
-          round.file(record, assigned).await?;
-        }
+        round.files(&std::mem::take(&mut batch), assigned).await?;
       }
     }
     assigned
       .place(unplaced, &holders.placement, threads)
       .await?;
-    for record in batch {
-      round.file(record, assigned).await?;
-    }
-    Ok(round.report)
+    round.files(&batch, assigned).await?;
+    let report = lock(&round.report).clone();
+    Ok(report)
   }
 
   /// One round of replication and audits for `catalog` with `quota` bytes,
@@ -319,81 +323,118 @@ impl Node {
   }
 }
 
-/// The replication round of one catalog.
+/// The replication round of one catalog, which works on several groups side
+/// by side.
 struct CatalogRound<'a> {
   node: &'a Node,
   peers: Peers<'a>,
   holders: &'a Holders,
   owner: Owner,
-  quota: u64,
-  /// Bytes the store keeps for the catalog.
-  used: u64,
+  space: Space,
+  /// `healing.enabled`: whether this node rebuilds groups.
   healing: bool,
+  /// `healing.transfers`: groups worked on side by side.
+  transfers: usize,
+  turns: Semaphore,
+  /// Held while a group is rebuilt.
+  rebuilding: tokio::sync::Mutex<()>,
+  /// `healing.bandwidth`, over the shards and source bytes fetched.
   pace: Pace,
-  report: Replication,
+  report: Mutex<Replication>,
 }
+
+/// A piece of a round's work.
+type Work<'a> = Pin<Box<dyn Future<Output = Result<(), NodeError>> + Send + 'a>>;
 
 impl CatalogRound<'_> {
   /// Keeps `record`'s file whole, as `storage.pin` asks.
-  async fn pin(&mut self, record: &Record) -> Result<(), NodeError> {
-    let layout = self
-      .node
-      .layout(&mut self.peers, self.holders, record)
-      .await?;
+  async fn pin(&self, record: &Record) -> Result<(), NodeError> {
+    let layout = self.node.layout(&self.peers, self.holders, record).await?;
     let Some(layout) = layout else {
-      self.report.missing += 1;
+      lock(&self.report).missing += 1;
       return Ok(());
     };
-    if self.used + layout.original_len() > self.quota {
-      self.report.over_quota += 1;
+    if !self.space.take(layout.original_len()) {
+      lock(&self.report).over_quota += 1;
     } else if self.node.pin(self.owner, record, &layout).await.is_ok() {
-      self.used += layout.original_len();
-      self.report.pinned += 1;
+      lock(&self.report).pinned += 1;
     } else {
-      self.report.missing += 1;
+      self.space.give_back(layout.original_len());
+      lock(&self.report).missing += 1;
     }
     Ok(())
   }
 
-  /// Works on the groups of `record`'s file whose shards in the store differ
+  /// Works on the groups of `records`' files whose shards in the store differ
   /// from the ones `assigned` to this node.
-  async fn file(&mut self, record: &Record, assigned: &Assigned) -> Result<(), NodeError> {
+  async fn files(&self, records: &[&Record], assigned: &Assigned) -> Result<(), NodeError> {
+    let mut records = records.iter();
+    let next = || {
+      let record = records.next()?;
+      Some(Box::pin(self.file(record, assigned)) as Work<'_>)
+    };
+    self.side_by_side(next).await
+  }
+
+  async fn file(&self, record: &Record, assigned: &Assigned) -> Result<(), NodeError> {
     let content = record.content_id;
     let held = self.node.store.shards_of(content).map_err(store_error)?;
-    let mut layout = None;
-    for unsettled in assigned.unsettled(&content, &held) {
-      if unsettled.held.is_empty() && self.used + unsettled.shard_len > self.quota {
-        self.report.over_quota += 1;
-        continue;
-      }
-      if layout.is_none() {
-        layout = self
-          .node
-          .layout(&mut self.peers, self.holders, record)
-          .await?;
-      }
-      let Some(layout) = &layout else {
-        self.report.missing += 1;
-        break;
-      };
-      let mut round = GroupRound {
-        node: self.node,
-        peers: &mut self.peers,
-        holders: self.holders,
-        layout,
-        record,
-        group: unsettled.group,
-        owner: self.owner,
-        quota: self.quota,
-        used: &mut self.used,
-        held: unsettled.held,
-        healing: self.healing,
-        pace: &mut self.pace,
-        report: &mut self.report,
-      };
-      round.run().await?;
-    }
-    self.peers.forget_claims();
+    let layout = OnceCell::new();
+    let mut unsettled = assigned.unsettled(&content, &held);
+    let next = || {
+      let unsettled = unsettled.next()?;
+      Some(Box::pin(self.group(record, &layout, unsettled)) as Work<'_>)
+    };
+    self.side_by_side(next).await?;
+    self.peers.forget_claims(&content);
     Ok(())
+  }
+
+  /// Works on one group of `record`'s file, whose layout the first group that
+  /// needs it finds for all.
+  async fn group(
+    &self,
+    record: &Record,
+    layout: &OnceCell<Option<Arc<LayoutRecord>>>,
+    unsettled: Unsettled<'_>,
+  ) -> Result<(), NodeError> {
+    let _turn = self.turns.acquire().await;
+    if unsettled.held.is_empty() && !self.space.fits(unsettled.shard_len) {
+      lock(&self.report).over_quota += 1;
+      return Ok(());
+    }
+    let fetch = || self.node.layout(&self.peers, self.holders, record);
+    let Some(layout) = layout.get_or_try_init(fetch).await? else {
+      lock(&self.report).missing += 1;
+      return Ok(());
+    };
+    let group = GroupRound {
+      round: self,
+      layout,
+      record,
+      group: unsettled.group,
+      held: unsettled.held,
+    };
+    group.run().await
+  }
+
+  /// Runs the pieces of work `next` gives, as many at once as the round may
+  /// transfer shards, until all are done or one fails.
+  async fn side_by_side<'w>(
+    &self,
+    mut next: impl FnMut() -> Option<Work<'w>>,
+  ) -> Result<(), NodeError> {
+    let mut running = FuturesUnordered::new();
+    loop {
+      while running.len() < self.transfers
+        && let Some(work) = next()
+      {
+        running.push(work);
+      }
+      match running.next().await {
+        Some(done) => done?,
+        None => return Ok(()),
+      }
+    }
   }
 }

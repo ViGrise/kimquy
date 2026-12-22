@@ -189,6 +189,7 @@ impl PublishFolders {
     let mut claimed: HashMap<ContentId, String> = HashMap::new();
     let (mut batch, mut bytes) = (Vec::new(), 0);
     for file in &files {
+      self.publisher.check_running()?;
       let name = relative_name(&root, file);
       let settings = match settings::read_sidecar(file) {
         Ok(sidecar) => sidecar.over(&folder.defaults),
@@ -286,8 +287,10 @@ impl PublishFolders {
     report: &mut FolderReport,
   ) -> Result<(), NodeError> {
     let contents = parallel::map(self.publisher.threads(), &batch, |candidate| {
+      self.publisher.check_running()?;
       self.hash(candidate.file, candidate.stamp)
     });
+    self.publisher.check_running()?;
     let (mut files, mut names) = (Vec::new(), Vec::new());
     for (candidate, content) in batch.into_iter().zip(contents) {
       let name = candidate.name;

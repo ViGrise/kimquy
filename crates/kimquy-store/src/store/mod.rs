@@ -187,6 +187,10 @@ impl Store {
     }
     let txn = self.db.begin_write()?;
     let mut released = None;
+    let owned = txn
+      .open_table(OWNERS)?
+      .insert((id.content_id.0, owner.0), ())?
+      .is_some();
     {
       let mut shards = txn.open_table(SHARDS)?;
       let previous = shards.insert(shard_key(id), hash)?.map(|v| v.value());
@@ -204,7 +208,10 @@ impl Store {
     }
     txn.commit()?;
     self.remove_blob_file(released)?;
-    self.add_owner(owner, id.content_id)
+    if !owned {
+      self.write_owners(id.content_id)?;
+    }
+    Ok(())
   }
 
   /// Returns shard `id`, checked against its hash, or `None` if the store

@@ -170,9 +170,9 @@ impl Node {
       .header
       .defaults;
     let holders = self.holders(catalog, self.space(catalog)?, &defaults).await;
-    let mut peers = Peers::new(self);
+    let peers = Peers::new(self);
     let layout = self
-      .layout(&mut peers, &holders, &record)
+      .layout(&peers, &holders, &record)
       .await?
       .ok_or_else(|| unavailable(format!("no holder has the layout record of {content}")))?;
     Ok(FoundFile {
@@ -198,11 +198,11 @@ impl Node {
     let mut writer =
       OriginalWriter::new(layout.codec(), file).map_err(|e| unavailable(e.to_string()))?;
     let mut decoder = GroupDecoder::new(layout.params());
-    let mut peers = Peers::new(self);
+    let peers = Peers::new(self);
     let mut bytes = Vec::new();
     for group in 0..layout.group_count() {
       let shards = self
-        .group_shards(found, group, &mut peers, &mut progress)
+        .group_shards(found, group, &peers, &mut progress)
         .await?;
       let length = layout.group_len(group).unwrap_or_default();
       bytes.clear();
@@ -228,9 +228,9 @@ impl Node {
     found: &FoundFile,
     group: usize,
   ) -> Result<Vec<u8>, NodeError> {
-    let mut peers = Peers::new(self);
+    let peers = Peers::new(self);
     let shards = self
-      .group_shards(found, group, &mut peers, &mut Progress::default())
+      .group_shards(found, group, &peers, &mut Progress::default())
       .await?;
     let length = found.layout.group_len(group).unwrap_or_default();
     let mut bytes = Vec::with_capacity(length as usize);
@@ -246,7 +246,7 @@ impl Node {
     &self,
     found_file: &FoundFile,
     group: usize,
-    peers: &mut Peers<'_>,
+    peers: &Peers<'_>,
     progress: &mut Progress,
   ) -> Result<Vec<Option<Vec<u8>>>, NodeError> {
     let FoundFile {
@@ -304,7 +304,7 @@ impl Node {
       let Some(claims) = peers.held(key, content).await else {
         continue;
       };
-      let claimed = of_group(claims, group);
+      let claimed = of_group(&claims, group);
       for index in claimed {
         if found == params.data() {
           break;

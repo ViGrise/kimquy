@@ -1,14 +1,16 @@
 //! Connections to holders and their claims, kept for the length of one round.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kimquy_content::{BlockSize, ContentId};
 use kimquy_erasure::{HeldShards, ShardId};
 use kimquy_net::Peer;
+use tokio::sync::OnceCell;
 
 use super::{PEER_TIMEOUT, SHARD_TIMEOUT};
-use crate::node::Node;
+use crate::node::{Node, lock};
 
 /// Bytes per second below which a holder is too slow to send large shards.
 const SLOWEST: u64 = 256 << 10;
@@ -16,102 +18,118 @@ const SLOWEST: u64 = 256 << 10;
 /// How long a shard takes from a holder that readers queue for.
 const SLOW: Duration = Duration::from_secs(2);
 
-/// Connections opened during one round; `None` for a holder that could not
-/// be reached in time.
+/// A value that the first to need it finds, while others wait for it.
+type Found<T> = Arc<OnceCell<Option<Arc<T>>>>;
+
+/// What each holder says it holds of a file.
+type Claims = HashMap<[u8; 32], Found<HeldShards>>;
+
+/// Connections opened during one round, and what holders said they hold.
+/// Work that runs side by side shares them.
 pub(in crate::node) struct Peers<'a> {
   node: &'a Node,
-  open: HashMap<[u8; 32], Option<Peer>>,
-  held: HashMap<([u8; 32], ContentId), Option<HeldShards>>,
+  /// `None` for a holder that could not be reached in time.
+  open: Mutex<HashMap<[u8; 32], Found<Peer>>>,
+  held: Mutex<HashMap<ContentId, Claims>>,
   /// Holders whose location this round already looked up.
-  observed: HashSet<[u8; 32]>,
+  observed: Mutex<HashSet<[u8; 32]>>,
+  /// Shards that may be on their way from one holder at a time, which share
+  /// its link.
+  at_once: u32,
 }
 
 impl<'a> Peers<'a> {
   pub(in crate::node) fn new(node: &'a Node) -> Self {
+    Self::sharing(node, 1)
+  }
+
+  /// For work that fetches up to `at_once` shards side by side.
+  pub(super) fn sharing(node: &'a Node, at_once: u32) -> Self {
     Self {
       node,
-      open: HashMap::new(),
-      held: HashMap::new(),
-      observed: HashSet::new(),
+      open: Mutex::default(),
+      held: Mutex::default(),
+      observed: Mutex::default(),
+      at_once,
     }
   }
 
-  pub(super) async fn get(&mut self, key: [u8; 32]) -> Option<&Peer> {
-    if !self.open.contains_key(&key) {
-      let peer = match iroh::PublicKey::from_bytes(&key) {
-        Ok(public_key) => tokio::time::timeout(PEER_TIMEOUT, self.node.network.connect(public_key))
-          .await
-          .ok()
-          .and_then(Result::ok),
-        Err(_) => None,
-      };
-      self.open.insert(key, peer);
-    }
-    self.open.get(&key).and_then(Option::as_ref)
+  pub(super) async fn get(&self, key: [u8; 32]) -> Option<Arc<Peer>> {
+    let found = Arc::clone(lock(&self.open).entry(key).or_default());
+    let connect = async {
+      let public_key = iroh::PublicKey::from_bytes(&key).ok()?;
+      let connected = tokio::time::timeout(PEER_TIMEOUT, self.node.network.connect(public_key));
+      connected.await.ok()?.ok().map(Arc::new)
+    };
+    found.get_or_init(|| connect).await.clone()
+  }
+
+  /// Asks the holder `key` nothing more this round.
+  fn give_up(&self, key: [u8; 32]) {
+    let given_up = Arc::new(OnceCell::new_with(Some(None)));
+    lock(&self.open).insert(key, given_up);
   }
 
   /// Whether the holder `key` was reached this round, once it was tried.
   pub(in crate::node) fn reached(&self, key: &[u8; 32]) -> Option<bool> {
-    self.open.get(key).map(Option::is_some)
+    lock(&self.open).get(key)?.get().map(Option::is_some)
   }
 
-  /// Drops what holders said they hold, once the work on a file is done, so
-  /// a round over a large catalog keeps the claims of one file at a time.
-  pub(in crate::node) fn forget_claims(&mut self) {
-    self.held.clear();
+  /// Drops what holders said they hold of `content`, once the work on the
+  /// file is done, so a round over a large catalog keeps the claims of a few
+  /// files at a time.
+  pub(in crate::node) fn forget_claims(&self, content: &ContentId) {
+    lock(&self.held).remove(content);
   }
 
   /// The shards of `content` the holder `key` says it holds, or `None` when
   /// it does not answer.
   pub(in crate::node) async fn held(
-    &mut self,
+    &self,
     key: [u8; 32],
     content: ContentId,
-  ) -> Option<&HeldShards> {
-    if !self.held.contains_key(&(key, content)) {
-      let node = self.node;
-      let first = self.observed.insert(key);
-      let answer = match self.get(key).await {
-        Some(peer) => {
-          let answer = peer.held(&content.0, PEER_TIMEOUT).await.ok();
-          // After an exchange, when a direct path has had time to open.
-          if first {
-            node.observe(key, peer).await;
-          }
-          answer
-        }
-        None => None,
-      };
-      self.held.insert((key, content), answer);
-    }
-    self.held.get(&(key, content)).and_then(Option::as_ref)
+  ) -> Option<Arc<HeldShards>> {
+    let found = {
+      let mut held = lock(&self.held);
+      Arc::clone(held.entry(content).or_default().entry(key).or_default())
+    };
+    let ask = async {
+      let peer = self.get(key).await?;
+      let answer = peer.held(&content.0, PEER_TIMEOUT).await.ok();
+      // After an exchange, when a direct path has had time to open.
+      if lock(&self.observed).insert(key) {
+        self.node.observe(key, &peer).await;
+      }
+      answer.map(Arc::new)
+    };
+    found.get_or_init(|| ask).await.clone()
   }
 
   /// Shard `id` of `len` bytes from the holder `key`, when it matches
   /// `hash`. A holder that takes longer than [`shard_timeout`] is asked
   /// nothing more this round.
   pub(in crate::node) async fn shard(
-    &mut self,
+    &self,
     key: [u8; 32],
     id: ShardId,
     hash: &[u8; 32],
     len: u64,
   ) -> Option<Vec<u8>> {
-    let most = shard_timeout(len);
+    let most = shard_timeout(len, self.at_once);
     self.shard_within(key, id, hash, most, most).await
   }
 
   /// [`Peers::shard`] for a reader that turns elsewhere at `deadline`, if
   /// it has one, but waits at least [`PEER_TIMEOUT`].
   pub(in crate::node) async fn shard_before(
-    &mut self,
+    &self,
     key: [u8; 32],
     id: ShardId,
     hash: &[u8; 32],
     len: u64,
     deadline: Option<Instant>,
   ) -> Option<Vec<u8>> {
-    let most = shard_timeout(len);
+    let most = shard_timeout(len, self.at_once);
     let patience = deadline.map_or(most, |deadline| {
       deadline
         .saturating_duration_since(Instant::now())
@@ -121,7 +139,7 @@ impl<'a> Peers<'a> {
   }
 
   async fn shard_within(
-    &mut self,
+    &self,
     key: [u8; 32],
     id: ShardId,
     hash: &[u8; 32],
@@ -132,7 +150,7 @@ impl<'a> Peers<'a> {
     let peer = self.get(key).await?;
     let answer = tokio::time::timeout(patience, peer.shard(id)).await;
     if answer.is_err() && patience >= most {
-      self.open.insert(key, None);
+      self.give_up(key);
       return None;
     }
     if asked.elapsed() >= SLOW
@@ -152,9 +170,9 @@ impl<'a> Peers<'a> {
 
   /// Takes the standing of the holder `key`, which sent bytes that fail
   /// their hash, and asks it nothing more this round.
-  pub(in crate::node) fn misbehaved(&mut self, key: [u8; 32]) {
-    crate::lock(&self.node.standing).misbehaved(key, crate::node::now());
-    self.open.insert(key, None);
+  pub(in crate::node) fn misbehaved(&self, key: [u8; 32]) {
+    lock(&self.node.standing).misbehaved(key, crate::node::now());
+    self.give_up(key);
   }
 }
 
@@ -164,9 +182,11 @@ pub(in crate::node) fn of_group(claims: &HeldShards, group: usize) -> BTreeSet<u
   indices.iter().map(|index| usize::from(*index)).collect()
 }
 
-/// How long a shard of `len` bytes may take: [`SHARD_TIMEOUT`], and what the
-/// bytes past the first MiB take at [`SLOWEST`].
-fn shard_timeout(len: u64) -> Duration {
-  let more = len.saturating_sub(BlockSize::MIN.bytes() as u64);
+/// How long a shard of `len` bytes may take when `at_once` of them share a
+/// holder's link: [`SHARD_TIMEOUT`], and what the bytes past the first MiB
+/// take at [`SLOWEST`].
+fn shard_timeout(len: u64, at_once: u32) -> Duration {
+  let together = len.saturating_mul(u64::from(at_once));
+  let more = together.saturating_sub(BlockSize::MIN.bytes() as u64);
   SHARD_TIMEOUT + Duration::from_secs(more / SLOWEST)
 }

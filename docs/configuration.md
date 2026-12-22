@@ -142,6 +142,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `healing.enabled`, `healing.bandwidth` | global, catalog | on, no limit |
+| `healing.transfers` (groups the replication of a catalog works on side by side, each fetching a shard; up to 256) | global, catalog | 8 |
 
 ### `blocklist`
 

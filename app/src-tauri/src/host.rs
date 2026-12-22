@@ -184,13 +184,20 @@ fn run_node(
   runtime.block_on(async {
     // Each pass runs the node with the configuration file as it is then; a
     // command that asks for a restart ends a pass.
+    let mut again = false;
     loop {
       let mut config = NodeConfig::load(&places.config)?;
       if let Ok(program) = std::env::current_exe() {
         config = config.with_pdf_reader(program, vec![PDF_TEXT.into()]);
       }
       let node = tokio::select! {
-        node = Node::start(&places.store, config) => node?,
+        node = async {
+          if again {
+            Node::start_again(&places.store, config).await
+          } else {
+            Node::start(&places.store, config).await
+          }
+        } => node?,
         _ = &mut stopped => return Ok(()),
       };
       set(state, app, NodeState::Running { external: false });
@@ -211,6 +218,7 @@ fn run_node(
         return Ok(());
       }
       set(state, app, NodeState::Starting);
+      again = true;
     }
   })
 }
