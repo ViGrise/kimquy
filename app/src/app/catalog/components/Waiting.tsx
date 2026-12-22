@@ -52,6 +52,11 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
                 <tr key={file.content}>
                   <th scope='row' className={`${td} text-left font-semibold wrap-anywhere`}>
                     {file.path}
+                    {file.replaces && (
+                      <span className='block text-sm font-normal text-muted'>
+                        {t("catalog.waiting.replaces", { path: file.replaces })}
+                      </span>
+                    )}
                   </th>
                   <td className={td}>{license(file.license)}</td>
                   <td className={`${td} text-right whitespace-nowrap tabular-nums`}>

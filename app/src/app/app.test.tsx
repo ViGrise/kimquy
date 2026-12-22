@@ -249,6 +249,7 @@ test("new files of a locked catalog are approved as the page showed them", async
   const [client, asked] = recording()
   show(client, `/catalog/${"01".repeat(32)}`)
   const row = (await screen.findByText("new/atlas.pdf")).closest("tr") as HTMLElement
+  expect(within(row).getByText("New version of maps/atlas.pdf")).toBeTruthy()
   fireEvent.click(within(row).getByRole("button", { name: "Approve" }))
   await waitFor(() =>
     expect(sent(asked, "approve")).toEqual({

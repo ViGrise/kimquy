@@ -57,7 +57,15 @@ export interface WaitingFiles {
   version: string
   total: number
   /** The first of them. */
-  files: { content: string; path: string; title: string; license: string; size: number }[]
+  files: {
+    content: string
+    path: string
+    title: string
+    license: string
+    size: number
+    /** Path of the file it is a new version of. */
+    replaces: string | null
+  }[]
 }
 
 /** A catalog a directory lists, or a file a blocklist blocks. */

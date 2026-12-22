@@ -122,6 +122,7 @@ pub(crate) fn waiting(waiting: &Waiting) -> Json {
       "content": file.content.to_string(),
       "path": file.path,
       "title": file.title,
+      "replaces": file.replaces,
       "license": file.license,
       "size": file.size,
     })

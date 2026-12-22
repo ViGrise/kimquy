@@ -491,6 +491,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
                   .text("title", &f.title)
                   .text("license", &f.license)
                   .uint("size", f.size)
+                  .opt("replaces", f.replaces.clone().map(Value::Text))
                   .build()
               })
               .collect(),
@@ -684,6 +685,7 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
         title: f.text("title").map_err(cbor)?,
         license: f.text("license").map_err(cbor)?,
         size: f.uint("size").map_err(cbor)?,
+        replaces: f.text_opt("replaces").map_err(cbor)?,
       });
     }
     return Ok(Reply::Waiting(Waiting {

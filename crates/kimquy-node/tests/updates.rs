@@ -8,7 +8,7 @@ use std::path::Path;
 use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
-use kimquy_node::{FileInfo, Node, NodeConfig, NodeError, Reply, Request, Waiting};
+use kimquy_node::{FileInfo, Node, NodeConfig, NodeError, Placing, Reply, Request, Waiting};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -16,6 +16,17 @@ fn config(extra: &str) -> Result<NodeConfig, NodeError> {
   NodeConfig::parse(&format!(
     "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n{extra}"
   ))
+}
+
+fn info(name: &str) -> FileInfo {
+  FileInfo {
+    path: name.into(),
+    title: name.into(),
+    media_type: None,
+    license: License::Spdx("CC0-1.0".into()),
+    attribution: None,
+    sources: vec![],
+  }
 }
 
 fn publish(
@@ -26,15 +37,7 @@ fn publish(
 ) -> Result<ContentId, Box<dyn Error>> {
   let file = work.join(name);
   fs::write(&file, format!("{name}\n").repeat(500))?;
-  let info = FileInfo {
-    path: name.into(),
-    title: name.into(),
-    media_type: None,
-    license: License::Spdx("CC0-1.0".into()),
-    attribution: None,
-    sources: vec![],
-  };
-  Ok(node.publisher().publish_file(catalog, &file, info)?)
+  Ok(node.publisher().publish_file(catalog, &file, info(name))?)
 }
 
 fn review(node: &Node, catalog: CatalogId) -> Result<Waiting, Box<dyn Error>> {
@@ -127,6 +130,26 @@ async fn files_added_after_the_lock_wait_and_removals_do_not() -> TestResult {
   approve(&follower, catalog, Some(looked_at.version), vec![])?;
   follower.upkeep().await?;
   assert!(holds(&follower, three)?);
+
+  // A new version waits as any file does, and names the one it replaces, also
+  // when that one is gone.
+  let edited = work.path().join("three.txt");
+  fs::write(&edited, "another text")?;
+  let placing = Placing {
+    replaces: Some(three),
+    unpublish_replaced: true,
+    ..Placing::default()
+  };
+  let info = info("three.txt");
+  let newer = publisher
+    .publisher()
+    .publish(catalog, &edited, info, &placing)?;
+  publisher.upkeep().await?;
+  follower.upkeep().await?;
+  let files = review(&follower, catalog)?.files;
+  assert_eq!((files.len(), files[0].content), (1, newer));
+  assert_eq!(files[0].replaces.as_deref(), Some("three.txt"));
+  assert!(!holds(&follower, three)?);
 
   // An unlocked catalog takes what comes, and a lock starts from there.
   follower.shutdown().await?;

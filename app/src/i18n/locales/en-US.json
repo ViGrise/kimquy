@@ -289,6 +289,7 @@
       "title_one": "{{count, number}} new file waits for you",
       "title_other": "{{count, number}} new files wait for you",
       "note": "The publisher added them after you followed the catalog. This node neither holds nor reads them until you approve them. Kimquy does not check files for viruses.",
+      "replaces": "New version of {{path}}",
       "approve": "Approve",
       "approveAll_one": "Approve {{count, number}} file",
       "approveAll_other": "Approve all {{count, number}} files",

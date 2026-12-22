@@ -139,7 +139,7 @@ storage.quota = 0   # searchable and readable, nothing held
 
 A signature shows who published a file, not that the file is safe to open, and an owner or signer may add anything later. A followed catalog is therefore locked (`updates.lock`, on by default, globally or per catalog): the node takes the files the catalog lists when it first syncs it, and every file added since waits until the operator approves it. A file that waits is found by search and listed, and the node neither holds, imports, mounts nor reads it. Files the publisher removes go at once, approved or not, and the catalog's name, signers and owner follow its publisher as ever.
 
-- `kimquy catalog review <catalog>` lists the files that wait and names the version it looked at. `kimquy run` tells when files start to wait.
+- `kimquy catalog review <catalog>` lists the files that wait, says which ones their publisher calls new versions of a file, and names the version it looked at. `kimquy run` tells when files start to wait.
 - `kimquy catalog approve <catalog> --version <version>` approves them all, and refuses when the catalog changed since the review, so nothing slips in between. `--file <content-id>` approves single files. A file to refuse for good goes into `blocklist.local`.
 - `kimquy catalog unlock <catalog>` takes new files without asking, and `kimquy catalog lock <catalog>` locks the catalog again at the version the node has then. The catalog's page in the desktop app and the web interface offers the same.
 

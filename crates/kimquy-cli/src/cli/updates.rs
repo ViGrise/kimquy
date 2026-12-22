@@ -42,8 +42,10 @@ pub fn review(store: &Path, config_path: &Path, catalog: CatalogId) -> Result<()
     return Ok(());
   }
   for file in &waiting.files {
+    let replaces = file.replaces.as_ref();
+    let replaces = replaces.map_or(String::new(), |old| format!("  (new version of {old})"));
     println!(
-      "{}  {}  [{}]  {} bytes  {}",
+      "{}  {}  [{}]  {} bytes  {}{replaces}",
       file.content, file.path, file.license, file.size, file.title
     );
   }

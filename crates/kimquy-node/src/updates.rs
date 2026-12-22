@@ -52,6 +52,9 @@ pub struct WaitingFile {
   pub license: String,
   /// Its size in bytes.
   pub size: u64,
+  /// The path of the file its publisher says it is a new version of, when
+  /// the catalog lists that file or listed it when it was approved.
+  pub replaces: Option<String>,
 }
 
 /// What an operator approved of a catalog.
@@ -228,18 +231,45 @@ impl Updates {
     let Some((_, view)) = self.catalogs.view::<Record>(&catalog)? else {
       return Ok(Vec::new());
     };
-    let waits = view.iter().filter(|(key, _)| !approved.contains(*key));
-    Ok(
-      waits
-        .map(|(_, visible)| WaitingFile {
-          content: visible.entry.content_id,
-          path: visible.entry.path.clone(),
-          title: visible.entry.title.clone(),
-          license: visible.entry.license.id().to_string(),
-          size: visible.entry.size,
+    let roots = self.load(&catalog)?.unwrap_or_default().records;
+    let path_of = |content: &ContentId| -> Result<Option<String>, NodeError> {
+      match view.get(&content.0) {
+        Some(visible) => Ok(Some(visible.entry.path.clone())),
+        None => self.approved_path(&roots, content),
+      }
+    };
+    view
+      .iter()
+      .filter(|(key, _)| !approved.contains(*key))
+      .map(|(_, visible)| {
+        let record = &visible.entry;
+        let replaces = record.replaces.as_ref().map(path_of).transpose()?;
+        Ok(WaitingFile {
+          content: record.content_id,
+          path: record.path.clone(),
+          title: record.title.clone(),
+          license: record.license.id().to_string(),
+          size: record.size,
+          replaces: replaces.flatten(),
         })
-        .collect(),
-    )
+      })
+      .collect()
+  }
+
+  /// The path of `content` in the approved version with these records trees,
+  /// which still have a file that was removed since.
+  fn approved_path(
+    &self,
+    roots: &[NodeHash],
+    content: &ContentId,
+  ) -> Result<Option<String>, NodeError> {
+    let nodes = self.catalogs.nodes();
+    for root in roots {
+      if let Some(record) = tree::get(&nodes, root, &content.0)? {
+        return Ok(Some(Record::decode(&record)?.path));
+      }
+    }
+    Ok(None)
   }
 
   /// Approves the files of `catalog` that wait: those in `only`, or all of
