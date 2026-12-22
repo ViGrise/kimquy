@@ -125,7 +125,10 @@ impl SharedReads {
   }
 
   fn save(&self) -> Result<(), NodeError> {
-    let bytes = encode(&self.files()).map_err(|e| NodeError::Unavailable(e.0))?;
+    // Upkeep and a changed configuration may save at the same time. The lock
+    // covers the write, so the file ends with the latest state.
+    let files = self.files();
+    let bytes = encode(&files).map_err(|e| NodeError::Unavailable(e.0))?;
     replace(&self.folder.join(STATE_FILE), &bytes)?;
     Ok(())
   }
@@ -465,4 +468,27 @@ impl Node {
 pub(crate) fn claims(store: &Store, content: ContentId) -> io::Result<Vec<(u32, u16)>> {
   let shards = store.shards_of(content).map_err(io::Error::other)?;
   Ok(shards.into_iter().map(|id| (id.group, id.index)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn the_state_is_saved_from_several_threads_at_once() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let shared = SharedReads::open(folder.path(), 1 << 20)?;
+    std::thread::scope(|scope| {
+      let savers: Vec<_> = (0..4)
+        .map(|_| scope.spawn(|| (0..100).try_for_each(|_| shared.save())))
+        .collect();
+      savers.into_iter().try_for_each(|saver| {
+        saver
+          .join()
+          .map_err(|_| "a saver panicked")?
+          .map_err(|e| e.to_string())
+      })
+    })?;
+    Ok(())
+  }
 }
