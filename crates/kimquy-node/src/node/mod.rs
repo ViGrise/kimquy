@@ -23,6 +23,7 @@ use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
 mod index;
+mod ip_download;
 mod leftovers;
 mod locations;
 mod needs;
@@ -167,6 +168,8 @@ pub struct Node {
   /// Country and network data for IP addresses, with the files it came
   /// from.
   ip_data: RwLock<Arc<(IpDataFiles, IpData)>>,
+  /// The download of IP data the node keeps itself.
+  ip_download: ip_download::IpDownload,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
   /// When each catalog the node publishes was last checked for alerts.
@@ -273,7 +276,8 @@ impl Node {
       audited: Mutex::new(HashMap::new()),
       sources: RwLock::new(Arc::new(sources)),
       torrents: seed::SwarmTorrents::new(folder),
-      ip_data: RwLock::new(Arc::new((config.ip_data_files()?, config.ip_data()?))),
+      ip_data: RwLock::new(Arc::new(ip_download::open(folder, &config)?)),
+      ip_download: ip_download::IpDownload::default(),
       blocklist,
       bad_sources: Mutex::new(HashMap::new()),
       source_pace: Mutex::new(HashMap::new()),
@@ -383,9 +387,8 @@ impl Node {
     let serve = config.net_config([0; 32])?.serve;
     let shared_limit = config.shared_reads()?;
     let trusted = config.trusted_nodes()?;
-    let ip_files = config.ip_data_files()?;
-    let ip_data = if ip_files != self.ip_data().0 {
-      Some(config.ip_data()?)
+    let ip_data = if ip_download::ip_files(&self.folder, &config)? != self.ip_data().0 {
+      Some(ip_download::open(&self.folder, &config)?)
     } else {
       None
     };
@@ -413,7 +416,7 @@ impl Node {
     self.reads.set_limit(shared_limit)?;
     self.trusted.trust(&trusted);
     if let Some(ip_data) = ip_data {
-      *self.ip_data.write().unwrap_or_else(|p| p.into_inner()) = Arc::new((ip_files, ip_data));
+      *self.ip_data.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(ip_data);
     }
     if let Some(sources) = sources {
       let old = std::mem::replace(
@@ -465,6 +468,10 @@ impl Node {
       }
     }
     self.blocklist.refresh(&self.config(), &self.catalogs)?;
+    if let Err(e) = self.refresh_ip_data() {
+      // Without IP data the node places nobody, and it tries again later.
+      self.activity.add(None, Event::Trouble(e.to_string()));
+    }
     let location = self.own_location().await;
     for catalog in self.held()? {
       let space = self.space(catalog)?;

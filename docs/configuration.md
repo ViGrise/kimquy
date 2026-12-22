@@ -59,7 +59,8 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `ip_data.country_file`, `ip_data.network_file` (IP to country and IP to ASN files in the MaxMind DB format, such as DB-IP Lite) | global | none: holders are counted where they declare |
+| `ip_data.country_file`, `ip_data.network_file` (IP to country and IP to ASN files in the MaxMind DB format, such as DB-IP Lite) | global | none: the downloaded files, or without them, holders are counted where they declare |
+| `ip_data.download` (download DB-IP Lite each month while no file is named; [IP data files](production.md#ip-data-files)) | global | on while `network.public_network` is on |
 
 ### `storage`
 

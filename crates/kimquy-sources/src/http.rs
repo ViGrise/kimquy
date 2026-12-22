@@ -66,6 +66,29 @@ impl HttpSource {
     Self { agent, proxied }
   }
 
+  /// The bytes at `url`, at most `limit` of them, when they arrive within
+  /// `timeout`.
+  pub fn get(&self, url: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>, SourceError> {
+    let response = self
+      .agent
+      .get(url)
+      .config()
+      .timeout_global(Some(timeout))
+      .build()
+      .header("User-Agent", concat!("kimquy/", env!("CARGO_PKG_VERSION")))
+      .call()
+      .map_err(unavailable)?;
+    if !response.status().is_success() {
+      return Err(unavailable(format!("HTTP {}", response.status())));
+    }
+    response
+      .into_body()
+      .with_config()
+      .limit(limit)
+      .read_to_vec()
+      .map_err(unavailable)
+  }
+
   /// The text at `url`, at most `limit` bytes.
   pub(crate) fn text(&self, url: &str, limit: u64) -> Result<String, SourceError> {
     let response = self

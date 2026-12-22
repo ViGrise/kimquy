@@ -134,6 +134,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::None,
   },
+  OptionSpec {
+    name: "ip_data.download",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |config| Value::Flag(config.public_network().unwrap_or(true)),
+  },
   // ContentIDs the node refuses to store or serve, and the blocklist feeds,
   // by CatalogID, whose entries it refuses too.
   OptionSpec {

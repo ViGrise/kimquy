@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useTranslation } from "react-i18next"
+import { Trans, useTranslation } from "react-i18next"
 import { Panel, PanelTitle, Segmented } from "@/components/ui"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import { WorldMap } from "./WorldMap"
@@ -80,6 +80,16 @@ export function NetworkMap() {
           )}
         </div>
       </div>
+      <p className='mt-2 text-xs text-muted'>
+        <Trans
+          i18nKey='network.map.credit'
+          components={{
+            source: (
+              <a href='https://db-ip.com' target='_blank' rel='noreferrer' className='underline' />
+            ),
+          }}
+        />
+      </p>
     </Panel>
   )
 }

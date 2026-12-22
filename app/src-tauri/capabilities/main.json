@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "What the app's window may ask for: its own commands, events, file dialogs, and moving, sizing and closing itself from its title bar.",
+  "description": "What the app's window may ask for: its own commands, events, file dialogs, opening the page of the IP data's publisher in the browser, and moving, sizing and closing itself from its title bar.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,14 @@
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
-    "core:window:allow-close"
+    "core:window:allow-close",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://db-ip.com/*"
+        }
+      ]
+    }
   ]
 }

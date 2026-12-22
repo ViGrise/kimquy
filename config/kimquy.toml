@@ -109,6 +109,11 @@ bind = "0.0.0.0:4433"
 # Lite, to check where holders say they are.
 #country_file = "/var/lib/kimquy/dbip-country-lite.mmdb"
 #network_file = "/var/lib/kimquy/dbip-asn-lite.mmdb"
+# Whether the node downloads DB-IP's IP to Country Lite and IP to ASN Lite
+# (CC BY 4.0) each month while no file is named above; on by default on the
+# public network. A node that hides its address downloads them only through
+# sources.http.proxy.
+#download = true
 
 [bittorrent]
 # Whether the node seeds the torrents of what it keeps. A swarm shows this

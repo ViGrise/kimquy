@@ -367,10 +367,10 @@ impl NodeConfig {
     }))
   }
 
-  /// The IP data files from `ip_data.country_file` and `ip_data.network_file`, opened.
-  pub fn ip_data(&self) -> Result<crate::locate::IpData, NodeError> {
-    let (country, network) = self.ip_data_files()?;
-    crate::locate::IpData::open(country.as_deref(), network.as_deref())
+  /// `ip_data.download`: whether the node keeps the DB-IP Lite files in its
+  /// store folder while the operator names no IP data files.
+  pub fn ip_data_download(&self) -> Result<bool, NodeError> {
+    self.flag("ip_data.download", Scope::Global)
   }
 
   /// `ip_data.country_file` and `ip_data.network_file`.

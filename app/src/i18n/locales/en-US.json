@@ -421,6 +421,7 @@
     "noContacts": "This node knows no other node yet.",
     "map": {
       "title": "Where the nodes are",
+      "credit": "Countries from IP data, such as <source>IP Geolocation by DB-IP</source> (CC BY 4.0). Map from Natural Earth.",
       "layer": "Show",
       "contacts": {
         "label": "Contacts",
@@ -429,7 +430,7 @@
         "count_other": "{{country}}: {{count, number}} contacts",
         "placed_one": "{{count, number}} contact placed",
         "placed_other": "{{count, number}} contacts placed",
-        "none": "No contact placed. The node places contacts with IP data: set ip_data.country_file in Settings."
+        "none": "No contact placed yet. The node places contacts with IP data, which it downloads after it starts, or with the files in ip_data.country_file."
       },
       "holders": {
         "label": "Holders",
