@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kimquy_catalog::{CatalogId, CatalogKind, PublisherParams, Record};
+use kimquy_catalog::{CatalogId, PublisherParams, Record};
 use kimquy_content::ContentId;
 use kimquy_erasure::encode_file;
 use kimquy_store::{Owner, Store};
@@ -113,16 +113,10 @@ impl Importer {
       if self.config.quota(catalog)? == 0 {
         continue;
       }
-      let Some(head) = self.catalogs.head(&catalog)? else {
+      let Some((verified, view)) = self.catalogs.view::<Record>(&catalog)? else {
         continue;
       };
-      let header = head.verify()?.0.header;
-      if header.kind != CatalogKind::Content {
-        continue;
-      }
-      let Some((_, view)) = self.catalogs.view::<Record>(&catalog)? else {
-        continue;
-      };
+      let header = verified.header;
       for (_, visible) in view.iter() {
         let record = &visible.entry;
         if self.config.allows(catalog, &record.license)?

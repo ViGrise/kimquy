@@ -448,3 +448,65 @@ fn a_node_told_to_terminate_stops_in_order() -> TestResult {
   );
   Ok(())
 }
+
+#[test]
+fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let store = home.path().join("store");
+  let config = home.path().join("kimquy.toml");
+  let other = home.path().join("other");
+  let run = |store: &Path, args: &[&str]| -> Result<String, Box<dyn Error>> {
+    Ok(stdout(&kimquy(store, &config, args)?)?.trim().to_string())
+  };
+  let create = |kind: &str| -> Result<String, Box<dyn Error>> {
+    let key = home.path().join(format!("{kind}.key"));
+    run(
+      &store,
+      &[
+        "catalog",
+        "create",
+        "--kind",
+        kind,
+        "--name",
+        kind,
+        "--contact",
+        "old@example.org",
+        "--recovery-key-out",
+        key.to_str().ok_or("path")?,
+      ],
+    )
+  };
+  let catalog = create("content")?;
+  let contact = ["catalog", "edit", &catalog, "--contact", "new@example.org"];
+  run(&store, &contact)?;
+  assert!(run(&store, &["catalog", "edit", &catalog]).is_err());
+
+  let key = run(&other, &["signer", "key", &catalog])?;
+  run(
+    &store,
+    &["signer", "add", &catalog, &key, "--label", "reading room"],
+  )?;
+  let shown = run(&store, &["catalog", "show", &catalog])?;
+  assert!(
+    shown.contains("new@example.org") && shown.contains(&key) && shown.contains("reading room"),
+    "{shown}"
+  );
+  run(&store, &["signer", "revoke", &catalog, &key])?;
+  assert!(!run(&store, &["catalog", "show", &catalog])?.contains(&key));
+
+  let directory = create("directory")?;
+  run(&store, &["directory", "add", &directory, &catalog])?;
+  let listed = ["catalog", "list", "--directory", &directory];
+  assert!(run(&store, &listed)?.contains(&catalog));
+  run(&store, &["directory", "remove", &directory, &catalog])?;
+  assert!(run(&store, &listed)?.is_empty());
+
+  let blocklist = create("blocklist")?;
+  let file = "7".repeat(64);
+  let block = ["blocklist", "add", &blocklist, &file, "--reason", "legal"];
+  run(&store, &block)?;
+  let known = run(&store, &["catalog", "list"])?;
+  assert!(known.contains("1 blocked"), "{known}");
+  run(&store, &["blocklist", "remove", &blocklist, &file])?;
+  Ok(())
+}

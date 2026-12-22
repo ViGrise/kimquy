@@ -1,12 +1,14 @@
 //! What a catalog's records tree holds, chosen by the header's kind.
 
-use crate::CatalogError;
 use crate::tree::Key;
+use crate::{CatalogError, CatalogKind};
 
 /// An entry of a records tree: a file record in a content catalog, a
 /// catalog listing in a directory, or a blocked ContentID in a blocklist.
 /// Every kind shares keys, signing, sync, tombstones and the merged view.
 pub trait Entry: Clone + PartialEq + Sized {
+  /// The kind of catalog that holds these entries.
+  const KIND: CatalogKind;
   /// What the key names, for error messages.
   const KEY_NAME: &'static str;
 

@@ -6,8 +6,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use kimquy_catalog::{
-  BranchRoot, CatalogHead, CatalogId, Genesis, Header, HeaderChain, PublicKey, PublisherParams,
-  Reset, SECRET_KEY_LEN, Signer, SigningKey, Successor, VerifiedCatalog,
+  BranchRoot, CatalogHead, CatalogId, CatalogKind, Genesis, Header, HeaderChain, PublicKey,
+  PublisherParams, Reset, SECRET_KEY_LEN, Signer, SigningKey, Successor, VerifiedCatalog,
 };
 
 use crate::publish::now;
@@ -29,6 +29,11 @@ fn next_key_path(store: &Path, catalog: &CatalogId) -> PathBuf {
   key_folder(store, catalog).join("owner-next.key")
 }
 
+/// The key with which this node publishes in a catalog that another node owns.
+pub(crate) fn signer_key_path(store: &Path, catalog: &CatalogId) -> PathBuf {
+  key_folder(store, catalog).join("signer.key")
+}
+
 /// Writes a secret to a new file readable by its owner only.
 pub(crate) fn write_secret(path: &Path, secret: &[u8]) -> Result<(), NodeError> {
   if let Some(dir) = path.parent() {
@@ -44,7 +49,7 @@ pub(crate) fn write_secret(path: &Path, secret: &[u8]) -> Result<(), NodeError> 
   Ok(())
 }
 
-fn read_key(path: &Path) -> Result<SigningKey, NodeError> {
+pub(crate) fn read_key(path: &Path) -> Result<SigningKey, NodeError> {
   let bytes: [u8; SECRET_KEY_LEN] = fs::read(path)
     .map_err(|e| NodeError::Config(format!("cannot read the key {}: {e}", path.display())))?
     .try_into()
@@ -57,44 +62,70 @@ fn read_key(path: &Path) -> Result<SigningKey, NodeError> {
   Ok(SigningKey::from_bytes(&bytes)?)
 }
 
-/// Whether `store` holds a key that signs `catalog`.
-pub(crate) fn holds_key(store: &Path, catalog: &CatalogId) -> bool {
-  owner_key_path(store, catalog).exists() || next_key_path(store, catalog).exists()
+/// A key this node holds that a catalog names as a signer.
+pub(crate) struct FoundKey {
+  /// The key.
+  pub(crate) key: SigningKey,
+  /// Whether it is a new owner key that a stopped node did not move into
+  /// place.
+  waiting: bool,
 }
 
 /// The key in `store` that signs a branch of the catalog as `verified` has
-/// it. A new owner key whose catalog names it already, but which a stopped
-/// node did not move into place, is moved now.
+/// it, if there is one: its owner key, or the key of a node that its owner
+/// lets publish.
+pub(crate) fn find_key(
+  store: &Path,
+  verified: &VerifiedCatalog,
+) -> Result<Option<FoundKey>, NodeError> {
+  let id = &verified.id;
+  for (path, waiting) in [
+    (next_key_path(store, id), true),
+    (owner_key_path(store, id), false),
+    (signer_key_path(store, id), false),
+  ] {
+    if !path.exists() {
+      continue;
+    }
+    let key = read_key(&path)?;
+    if verified.header.signer(&PublicKey::of(&key).id()).is_some() {
+      return Ok(Some(FoundKey { key, waiting }));
+    }
+  }
+  Ok(None)
+}
+
+/// The key of [`find_key`], in place, or an error that says why this node
+/// cannot publish in the catalog.
 pub(crate) fn signing_key(
   store: &Path,
   verified: &VerifiedCatalog,
 ) -> Result<SigningKey, NodeError> {
-  let signs = |key: &SigningKey| {
-    let id = PublicKey::of(key).id();
-    verified.header.signer(&id).is_some()
-  };
-  let (current, next) = (
-    owner_key_path(store, &verified.id),
-    next_key_path(store, &verified.id),
-  );
-  if next.exists() {
-    let key = read_key(&next)?;
-    if signs(&key) {
-      fs::rename(&next, &current)?;
-      return Ok(key);
-    }
-  }
-  let key = read_key(&current)?;
-  if !signs(&key) {
+  let id = &verified.id;
+  let Some(found) = find_key(store, verified)? else {
     return Err(NodeError::Refused(format!(
-      "the key this node holds no longer signs catalog {}: another owner key took it over",
+      "this node holds no key that may publish in catalog {id}: its owner adds the key that kimquy signer key prints"
+    )));
+  };
+  if found.waiting {
+    fs::rename(next_key_path(store, id), owner_key_path(store, id))?;
+  }
+  Ok(found.key)
+}
+
+/// The owner key of the catalog, when `store` holds it.
+pub(crate) fn owner_key(store: &Path, verified: &VerifiedCatalog) -> Result<SigningKey, NodeError> {
+  let key = signing_key(store, verified)?;
+  if PublicKey::of(&key).id() != verified.owner {
+    return Err(NodeError::Refused(format!(
+      "this node may publish in catalog {} and does not own it",
       verified.id
     )));
   }
   Ok(key)
 }
 
-fn verified_head(
+pub(crate) fn verified_head(
   catalogs: &Catalogs,
   catalog: CatalogId,
 ) -> Result<(CatalogHead, VerifiedCatalog, Vec<BranchRoot>), NodeError> {
@@ -112,6 +143,7 @@ fn verified_head(
 pub(crate) fn create(
   store: &Path,
   catalogs: &Catalogs,
+  kind: CatalogKind,
   name: &str,
   contact: &str,
   defaults: PublisherParams,
@@ -125,6 +157,7 @@ pub(crate) fn create(
   };
   let catalog = genesis.id()?;
   let mut header = Header::new(catalog, 1, now(), name, contact);
+  header.kind = kind;
   header.defaults = defaults;
   header.signers = vec![owner_signer(&owner)];
   let verified = HeaderChain {
@@ -148,37 +181,24 @@ pub(crate) fn rotate(
   catalog: CatalogId,
 ) -> Result<(), NodeError> {
   let (_, verified, _) = verified_head(catalogs, catalog)?;
-  let owner = signing_key(store, &verified)?;
-  if PublicKey::of(&owner).id() != verified.owner {
-    return Err(NodeError::Refused(format!(
-      "this node signs a branch of catalog {catalog} and does not own it"
-    )));
-  }
+  let owner = owner_key(store, &verified)?;
   let next = SigningKey::generate()?;
   let seq = verified.header.seq + 1;
   let mut handoff = verified.header.clone();
   handoff.seq = seq;
   handoff.time = now().max(handoff.time);
   handoff.successor = Some(Successor::sign(&next, catalog, seq)?);
-  let signers = verified
-    .header
-    .signers
-    .iter()
-    .filter(|signer| signer.key != verified.owner)
-    .cloned()
-    .collect();
   take_over(
     store,
     catalogs,
     &next,
-    signers,
     Change::Handoff(Box::new(handoff.sign(&owner)?)),
   )
 }
 
 /// Takes `catalog` back with the recovery key in the file `recovery`: a new
-/// owner key becomes its only signer and continues from the version of the
-/// catalog that `store` holds. The recovery key is spent, and the next one is
+/// owner key takes the place of the old one and continues from the version of
+/// the catalog that `store` holds, with its other signers. The recovery key is spent, and the next one is
 /// written to the new file `next_recovery_out`.
 pub(crate) fn recover(
   store: &Path,
@@ -208,7 +228,7 @@ pub(crate) fn recover(
     now(),
   )?;
   write_secret(next_recovery_out, &next_recovery.to_bytes())?;
-  take_over(store, catalogs, &owner, Vec::new(), Change::Reset(reset))
+  take_over(store, catalogs, &owner, Change::Reset(reset))
 }
 
 fn owner_signer(owner: &SigningKey) -> Signer {
@@ -226,14 +246,13 @@ enum Change {
   Reset(Reset),
 }
 
-/// Signs the first header of `owner`, which `change` names, with `others` as
-/// the further signers, and the branch of the old owner key again as its
-/// own. The key is on disk before the catalog names it.
+/// Signs the first header of `owner`, which `change` names and which takes
+/// the place of the old owner key among the signers, and the branch of the old
+/// owner key again as its own. The key is on disk before the catalog names it.
 fn take_over(
   store: &Path,
   catalogs: &Catalogs,
   owner: &SigningKey,
-  others: Vec<Signer>,
   change: Change,
 ) -> Result<(), NodeError> {
   let catalog = match &change {
@@ -254,14 +273,13 @@ fn take_over(
     }
     Change::Reset(reset) => {
       header.seq = reset.seq + 1;
-      header.revoked = Vec::new();
       chain.resets.push(reset);
     }
   }
   header.time = now().max(header.time);
   header.successor = None;
-  header.signers = vec![owner_signer(owner)];
-  header.signers.extend(others);
+  header.signers.retain(|signer| signer.key != before.owner);
+  header.signers.insert(0, owner_signer(owner));
   chain.headers.push(header.sign(owner)?);
   let after = chain.verify()?;
 

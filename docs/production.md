@@ -34,12 +34,27 @@ on_change = "keep"
 
 ### Creating a catalog and the recovery key
 
-Creating a catalog writes its recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does.
+`kimquy catalog create` creates a catalog of files, or with `--kind` a [directory](catalogs.md#finding-catalogs) or a [blocklist](catalogs.md#removal-and-complaints). It writes the recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does. The Publishing page and each catalog's page in the desktop app and the web interface offer everything in this section and the two after it.
 
+- **Changing what a catalog says:** `kimquy catalog edit <catalog>` changes its name, contact address, description, home page, languages, and the coding, healing threshold and audits of files published from then on. What is not given stays. `kimquy catalog show <catalog>` prints them with the signers.
 - **A planned change of the owner key**, such as when people who could read it leave: `kimquy catalog rotate-owner <catalog>` hands the catalog to a new key on the same node.
-- **An owner key that is lost or stolen:** `kimquy catalog recover <catalog> --recovery-key <file> --new-recovery-key-out <file>` takes the catalog back on any node that knows it. The new owner key on that node becomes the only signer. The recovery key works once, so the next one goes to a new file, to move offline.
+- **An owner key that is lost or stolen:** `kimquy catalog recover <catalog> --recovery-key <file> --new-recovery-key-out <file>` takes the catalog back on any node that knows it. The new owner key on that node takes the place of the old one, and the other signers stay. The recovery key works once, so the next one goes to a new file, to move offline.
 
-A recovered catalog continues from the version the node's store holds. After a theft, run the command with the node stopped, on a store or a backup of it that has not received what the thief signed; everything the stolen key signs after that version then stops counting. On a store that has received it, the catalog keeps the thief's list of files, which the publisher then corrects.
+A recovered catalog continues from the version the node's store holds. After a theft, run the command with the node stopped, on a store or a backup of it that has not received what the thief signed; everything the stolen key signs after that version then stops counting. On a store that has received it, the catalog keeps the thief's list of files and signers, which the publisher then corrects.
+
+### Publishing from several nodes
+
+Each node publishes in a shared catalog with a key of its own, so no secret is copied and one node can be stopped without the others:
+
+1. The other node follows the catalog, and `kimquy signer key <catalog>` on it prints its KeyID. The key itself stays in its store folder.
+2. The owner adds it with `kimquy signer add <catalog> <key-id> --label "Reading room"`.
+3. Once the other node has synced the new header, it publishes as the owner does, with `kimquy publish` or publish folders. Any signer can remove any file.
+
+`kimquy signer revoke <catalog> <key-id>` stops a signer and keeps what it published. With `--discard`, such as after a theft of its key, everything it published leaves the catalog, and holders delete the files no other signer lists. A revoked key cannot come back; `kimquy signer key` makes a new one. A catalog has at most 64 signers and 64 revoked ones.
+
+### Directories and blocklists
+
+`kimquy directory add <directory> <catalog>` lists a catalog in a directory this node publishes, with the name and description of the catalog when the node knows it, or those given with `--name` and `--description`; `kimquy directory remove` takes it off. `kimquy blocklist add <blocklist> <content-id> --reason copyright --note "..."` blocks a file for every node that follows the blocklist, and `kimquy blocklist remove` lifts the block.
 
 ### Control channel
 

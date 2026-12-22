@@ -5,19 +5,19 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_bittorrent::{Torrent, torrent_of_file};
 use kimquy_catalog::{
-  Branch, CatalogHead, CatalogId, CompressionCodec, License, PublicKey, PublisherParams, Record,
-  RemovalReason, SourceRef, Tombstone,
+  Branch, CatalogHead, CatalogId, CatalogKind, CompressionCodec, Entry, KeyId, License, PublicKey,
+  PublisherParams, Record, RemovalReason, SourceRef, Tombstone,
 };
 use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
-use crate::{Blocklist, Catalogs, NodeError, lock, ownership};
+use crate::{Blocklist, CatalogEdit, Catalogs, ListingInfo, NodeError, editing, lock, ownership};
 
 /// How a published file is encoded and kept, and which earlier version it
 /// replaces.
@@ -57,6 +57,8 @@ pub struct FileInfo {
 pub enum Request {
   /// Creates a catalog; see [`Publisher::create_catalog`].
   CreateCatalog {
+    /// What it lists.
+    kind: CatalogKind,
     /// Name shown to people who browse or subscribe.
     name: String,
     /// Address for copyright complaints.
@@ -65,6 +67,70 @@ pub enum Request {
     defaults: PublisherParams,
     /// New file for the recovery key.
     recovery_out: PathBuf,
+  },
+  /// Changes a catalog's header; see [`Publisher::edit_catalog`].
+  EditCatalog {
+    /// The catalog.
+    catalog: CatalogId,
+    /// What to change.
+    edit: CatalogEdit,
+  },
+  /// Asks for this node's key in a catalog; see [`Publisher::signer_key`].
+  SignerKey {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+  /// Lets another node publish in a catalog; see [`Publisher::add_signer`].
+  AddSigner {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The other node's key.
+    key: KeyId,
+    /// Whose it is.
+    label: String,
+  },
+  /// Stops a signer; see [`Publisher::revoke_signer`].
+  RevokeSigner {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The signer.
+    key: KeyId,
+    /// Whether what it published goes, too.
+    discard: bool,
+  },
+  /// Lists a catalog in a directory; see [`Publisher::list_catalog`].
+  ListCatalog {
+    /// The directory.
+    directory: CatalogId,
+    /// The catalog.
+    catalog: CatalogId,
+    /// What the directory says about it.
+    info: ListingInfo,
+  },
+  /// Takes a catalog off a directory; see [`Publisher::unlist_catalog`].
+  UnlistCatalog {
+    /// The directory.
+    directory: CatalogId,
+    /// The catalog.
+    catalog: CatalogId,
+  },
+  /// Blocks a file in a blocklist; see [`Publisher::block`].
+  Block {
+    /// The blocklist.
+    blocklist: CatalogId,
+    /// The file.
+    content: ContentId,
+    /// Why.
+    reason: RemovalReason,
+    /// Free text about the block.
+    note: Option<String>,
+  },
+  /// Lifts a block; see [`Publisher::unblock`].
+  Unblock {
+    /// The blocklist.
+    blocklist: CatalogId,
+    /// The file.
+    content: ContentId,
   },
   /// Hands a catalog to a new owner key; see [`Publisher::rotate_owner`].
   RotateOwner {
@@ -164,8 +230,10 @@ pub enum Request {
 /// What a [`Request`] made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
-  /// The catalog that was created or has a new owner key.
+  /// The catalog that was created or changed.
   Catalog(CatalogId),
+  /// The key with which this node publishes in a catalog.
+  Key(KeyId),
   /// The published file.
   Content(ContentId),
   /// The file was removed.
@@ -234,15 +302,73 @@ impl Publisher {
     defaults: PublisherParams,
     recovery_out: &Path,
   ) -> Result<CatalogId, NodeError> {
-    let _changing = lock(&self.changing);
+    self.create(CatalogKind::Content, name, contact, defaults, recovery_out)
+  }
+
+  /// Creates a catalog of `kind`; see [`Publisher::create_catalog`].
+  pub fn create(
+    &self,
+    kind: CatalogKind,
+    name: &str,
+    contact: &str,
+    defaults: PublisherParams,
+    recovery_out: &Path,
+  ) -> Result<CatalogId, NodeError> {
+    let _changing = self.changing();
     ownership::create(
       &self.folder,
       &self.catalogs,
+      kind,
       name,
       contact,
       defaults,
       recovery_out,
     )
+  }
+
+  /// Held while a change reads a catalog and signs its next version.
+  pub(crate) fn changing(&self) -> MutexGuard<'_, ()> {
+    lock(&self.changing)
+  }
+
+  pub(crate) fn folder(&self) -> &Path {
+    &self.folder
+  }
+
+  pub(crate) fn catalogs(&self) -> &Catalogs {
+    &self.catalogs
+  }
+
+  /// Changes what the header of `catalog`, which this node owns, says.
+  pub fn edit_catalog(&self, catalog: CatalogId, edit: CatalogEdit) -> Result<(), NodeError> {
+    let _changing = self.changing();
+    editing::edit(&self.folder, &self.catalogs, catalog, edit)
+  }
+
+  /// The KeyID with which this node publishes in `catalog`, or asks its owner
+  /// to let it. The key is made on first use and stays in the store folder.
+  pub fn signer_key(&self, catalog: CatalogId) -> Result<KeyId, NodeError> {
+    let _changing = self.changing();
+    editing::signer_key(&self.folder, &self.catalogs, catalog)
+  }
+
+  /// Lets the node that holds the key `key` publish in `catalog`, which this
+  /// node owns. `label` says whose it is.
+  pub fn add_signer(&self, catalog: CatalogId, key: KeyId, label: String) -> Result<(), NodeError> {
+    let _changing = self.changing();
+    editing::add_signer(&self.folder, &self.catalogs, catalog, key, label)
+  }
+
+  /// Stops `key` from publishing in `catalog`. What it published up to the
+  /// version this node holds stays, unless `discard` is set.
+  pub fn revoke_signer(
+    &self,
+    catalog: CatalogId,
+    key: KeyId,
+    discard: bool,
+  ) -> Result<(), NodeError> {
+    let _changing = self.changing();
+    editing::revoke_signer(&self.folder, &self.catalogs, catalog, key, discard)
   }
 
   /// Hands `catalog` to a new owner key, which replaces the old one in the
@@ -254,8 +380,8 @@ impl Publisher {
 
   /// Takes `catalog` back after its owner key was lost or stolen, with the
   /// recovery key in the file `recovery`. The catalog continues from the
-  /// version this node holds, with a new owner key in the store folder as its
-  /// only signer. The recovery key is spent; the next one goes to
+  /// version this node holds, with a new owner key in the store folder in
+  /// place of the old one. The recovery key is spent; the next one goes to
   /// `next_recovery_out`, a new file the operator moves offline.
   pub fn recover_catalog(
     &self,
@@ -349,7 +475,11 @@ impl Publisher {
 
   /// Whether this node holds a key that signs `catalog`.
   pub(crate) fn signs(&self, catalog: CatalogId) -> bool {
-    ownership::holds_key(&self.folder, &catalog)
+    let found = || {
+      let verified = self.catalogs.head(&catalog).ok()??.verify().ok()?.0;
+      ownership::find_key(&self.folder, &verified).ok()?
+    };
+    found().is_some()
   }
 
   /// The publisher parameters `catalog` sets for its files.
@@ -451,6 +581,12 @@ fn publish_file(
   let verified = head.verify()?.0;
   // A node that cannot sign finds out before it reads the file.
   ownership::signing_key(store_folder, &verified)?;
+  if verified.header.kind != CatalogKind::Content {
+    return Err(NodeError::Refused(format!(
+      "catalog {catalog} lists {}, not files",
+      listed_in(verified.header.kind)
+    )));
+  }
   let params = placing.encoding.over(&verified.header.defaults);
   let options = encode_options(&params);
   let coding = kept
@@ -522,7 +658,7 @@ fn publish_file(
     time: 0,
     extensions: vec![],
   };
-  update_branch(store_folder, catalogs, catalog, |branch| {
+  update_branch::<Record>(store_folder, catalogs, catalog, |branch| {
     let mut record = record;
     record.time = change_time(branch, &content_id.0);
     record.added = branch
@@ -611,7 +747,7 @@ fn unpublish_file(
     time: 0,
     extensions: vec![],
   };
-  update_branch(store_folder, catalogs, catalog, |branch| {
+  update_branch::<Record>(store_folder, catalogs, catalog, |branch| {
     let mut tombstone = tombstone;
     tombstone.time = change_time(branch, &content.0);
     branch.remove(tombstone)
@@ -620,16 +756,23 @@ fn unpublish_file(
 
 /// Loads the signer's current branch, applies `change`, and keeps the head
 /// with the new branch version.
-fn update_branch(
+pub(crate) fn update_branch<E: Entry>(
   store_folder: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  change: impl FnOnce(&mut Branch) -> Result<(), kimquy_catalog::CatalogError>,
+  change: impl FnOnce(&mut Branch<E>) -> Result<(), kimquy_catalog::CatalogError>,
 ) -> Result<(), NodeError> {
   let head = catalogs
     .head(&catalog)?
     .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
   let (verified, roots) = head.verify()?;
+  if verified.header.kind != E::KIND {
+    return Err(NodeError::Refused(format!(
+      "catalog {catalog} lists {}, not {}",
+      listed_in(verified.header.kind),
+      listed_in(E::KIND)
+    )));
+  }
   let signer = ownership::signing_key(store_folder, &verified)?;
   let key = PublicKey::of(&signer);
   let current = roots.iter().find(|r| r.signer == key);
@@ -649,10 +792,19 @@ fn update_branch(
   Ok(())
 }
 
+/// What a catalog of `kind` lists, for messages.
+fn listed_in(kind: CatalogKind) -> &'static str {
+  match kind {
+    CatalogKind::Content => "files",
+    CatalogKind::Directory => "catalogs",
+    CatalogKind::Blocklist => "blocked files",
+  }
+}
+
 /// The time of a new change to `key`: now, or one second after the key's
 /// last change in the branch, so changes made within one second keep their order.
-fn change_time(branch: &Branch, key: &[u8; 32]) -> u64 {
-  let entry = branch.entries().get(key).map(|r| r.time);
+pub(crate) fn change_time<E: Entry>(branch: &Branch<E>, key: &[u8; 32]) -> u64 {
+  let entry = branch.entries().get(key).map(|e| e.time());
   let tombstone = branch.tombstones().get(key).map(|t| t.time);
   match entry.max(tombstone) {
     Some(last) => now().max(last + 1),

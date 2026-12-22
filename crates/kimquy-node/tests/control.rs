@@ -43,6 +43,7 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
   wait_for(&control_file, true).await?;
 
   let create = |name: &str| Request::CreateCatalog {
+    kind: kimquy_catalog::CatalogKind::Content,
     name: name.into(),
     contact: "takedown@example.org".into(),
     defaults: Default::default(),
@@ -153,6 +154,7 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
   };
 
   let Reply::Catalog(catalog) = send(&Request::CreateCatalog {
+    kind: kimquy_catalog::CatalogKind::Content,
     name: "owned".into(),
     contact: "takedown@example.org".into(),
     defaults: Default::default(),

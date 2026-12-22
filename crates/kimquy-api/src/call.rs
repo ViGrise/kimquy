@@ -79,8 +79,103 @@ pub enum Call {
   },
   /// Creates a catalog this node signs.
   CreateCatalog(NewCatalog),
+  /// What a catalog says about itself, and who publishes in it.
+  Details {
+    /// The catalog.
+    catalog: String,
+  },
+  /// What a directory or a blocklist lists.
+  Entries {
+    /// The directory or blocklist.
+    catalog: String,
+  },
+  /// Changes what a catalog this node owns says about itself.
+  EditCatalog(EditedCatalog),
+  /// The key this node publishes with in a catalog, made on first use.
+  SignerKey {
+    /// The catalog.
+    catalog: String,
+  },
+  /// Lets another node publish in a catalog this node owns.
+  AddSigner {
+    /// The catalog.
+    catalog: String,
+    /// The KeyID the other node shows.
+    key: String,
+    /// Whose it is.
+    label: String,
+  },
+  /// Stops another node from publishing in a catalog this node owns.
+  RevokeSigner {
+    /// The catalog.
+    catalog: String,
+    /// The signer's KeyID.
+    key: String,
+    /// Whether what it published goes, too.
+    #[serde(default)]
+    discard: bool,
+  },
+  /// Gives a catalog this node owns a new owner key.
+  RotateOwner {
+    /// The catalog.
+    catalog: String,
+  },
+  /// Takes a catalog back with its recovery key.
+  RecoverCatalog {
+    /// The catalog.
+    catalog: String,
+    /// The file of the recovery key, on the node's machine.
+    recovery: String,
+    /// New file for the next recovery key, on the node's machine.
+    recovery_out: String,
+  },
+  /// Lists a catalog in a directory this node signs.
+  ListCatalog {
+    /// The directory.
+    directory: String,
+    /// The catalog to list.
+    catalog: String,
+    /// Its name; needed when this node does not know the catalog.
+    name: Option<String>,
+    /// What it holds.
+    description: Option<String>,
+  },
+  /// Takes a catalog off a directory this node signs.
+  UnlistCatalog {
+    /// The directory.
+    directory: String,
+    /// The listed catalog.
+    catalog: String,
+  },
+  /// Blocks a file in a blocklist this node signs.
+  Block {
+    /// The blocklist.
+    blocklist: String,
+    /// The file.
+    content: String,
+    /// `copyright`, `legal`, `error`, `superseded` or `other`.
+    reason: String,
+    /// Free text about the block.
+    note: Option<String>,
+  },
+  /// Lifts a block.
+  Unblock {
+    /// The blocklist.
+    blocklist: String,
+    /// The file.
+    content: String,
+  },
   /// Publishes one file.
   PublishFile(NewFile),
+  /// Removes a file from a catalog this node signs.
+  UnpublishFile {
+    /// The catalog.
+    catalog: String,
+    /// The file.
+    content: String,
+    /// `copyright`, `legal`, `error`, `superseded` or `other`.
+    reason: String,
+  },
   /// The publish folders and what is in them.
   Folders,
   /// Publishes every file of a folder.
@@ -116,16 +211,41 @@ pub struct SearchFor {
   pub catalogs: bool,
 }
 
+fn content() -> String {
+  "content".into()
+}
+
 /// A catalog to create.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewCatalog {
+  /// `content`, `directory` or `blocklist`.
+  #[serde(default = "content")]
+  pub kind: String,
   /// Name shown to others.
   pub name: String,
   /// Address for copyright complaints.
   pub contact: String,
   /// New file for the recovery key, on the node's machine.
   pub recovery_out: String,
+}
+
+/// What to change in a catalog; what is left out stays.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditedCatalog {
+  /// The catalog.
+  pub catalog: String,
+  /// Name shown to others.
+  pub name: Option<String>,
+  /// Address for copyright complaints.
+  pub contact: Option<String>,
+  /// What the catalog holds; empty for none.
+  pub description: Option<String>,
+  /// Home page of the publisher; empty for none.
+  pub homepage: Option<String>,
+  /// Main languages, as BCP 47 tags.
+  pub languages: Option<Vec<String>>,
 }
 
 /// A file to publish.

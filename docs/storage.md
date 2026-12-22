@@ -46,6 +46,7 @@ store/
   torrents/swarm/        torrent files fetched for seeding shards, by infohash
   bridge/<transport>/    keys of a bridge this store runs (`kimquy bridge`)
   cache/<ContentID>-<n>  groups read through mounts, each after its BLAKE3 hash
+  keys/<CatalogID>/signer.key  this node's key in a catalog another node owns (owner-readable only)
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only); a key about to replace it waits in `owner-next.key`
   shared/                shards of files this node read, a store folder of its own
   standing               what this node's audits found of other holders

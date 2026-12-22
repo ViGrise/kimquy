@@ -1,11 +1,14 @@
-//! The `catalog` commands: create, list, files and status.
+//! The `catalog` commands.
 
 use std::path::Path;
 
 use kimquy_catalog::{BlockEntry, CatalogKind, DirectoryEntry, PublisherParams, Record};
 use kimquy_erasure::CodingParams;
 use kimquy_node::locate::Location;
-use kimquy_node::{CatalogStatus, Catalogs, ControlClient, HolderStanding, Node, Reply, Request};
+use kimquy_node::{
+  CatalogDetails, CatalogEdit, CatalogStatus, Catalogs, ControlClient, HolderStanding, Node, Reply,
+  Request,
+};
 
 use super::args::CatalogCommand;
 use super::{absolute, change, error, hex, load_config};
@@ -16,6 +19,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     CatalogCommand::Create {
       name,
       contact,
+      kind,
       recovery_key_out,
       coding,
       healing_threshold,
@@ -23,6 +27,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     } => {
       let coding = coding.as_deref().map(parse_coding).transpose()?;
       let request = Request::CreateCatalog {
+        kind,
         name,
         contact,
         defaults: PublisherParams {
@@ -41,6 +46,44 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
         "recovery key written to {}; move it offline",
         recovery_key_out.display()
       );
+      Ok(())
+    }
+    CatalogCommand::Show { catalog } => {
+      let details = CatalogDetails::read(store, catalog)
+        .map_err(error)?
+        .ok_or("this node does not know the catalog")?;
+      print_details(&details);
+      Ok(())
+    }
+    CatalogCommand::Edit {
+      catalog,
+      name,
+      contact,
+      description,
+      homepage,
+      languages,
+      coding,
+      healing_threshold,
+      audits_per_day,
+    } => {
+      let edit = CatalogEdit {
+        name,
+        contact,
+        description,
+        homepage,
+        languages: Some(languages).filter(|all| !all.is_empty()),
+        defaults: PublisherParams {
+          coding: coding.as_deref().map(parse_coding).transpose()?,
+          healing_threshold,
+          audits_per_holder_per_day: audits_per_day,
+          ..PublisherParams::default()
+        },
+      };
+      if edit == CatalogEdit::default() {
+        return Err("nothing to change; kimquy catalog edit --help lists the options".into());
+      }
+      change(store, config_path, Request::EditCatalog { catalog, edit })?;
+      eprintln!("catalog {catalog} is changed");
       Ok(())
     }
     CatalogCommand::RotateOwner { catalog } => {
@@ -183,7 +226,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       let (_, view) = catalogs
         .view::<Record>(&catalog)
         .map_err(error)?
-        .ok_or("this node does not know the catalog")?;
+        .ok_or("this node knows no catalog of files with this ID")?;
       for (key, visible) in view.iter() {
         let record = &visible.entry;
         println!(
@@ -252,6 +295,48 @@ fn print_status(status: &CatalogStatus) {
     .saturating_sub(status.listed.len() as u64);
   if unlisted > 0 {
     println!("  and {unlisted} more");
+  }
+}
+
+fn print_details(details: &CatalogDetails) {
+  let header = &details.header;
+  println!("name          {}", header.name);
+  println!("kind          {}", header.kind.name());
+  println!("contact       {}", header.contact);
+  for (name, text) in [
+    ("description", &header.description),
+    ("homepage", &header.homepage),
+  ] {
+    if let Some(text) = text {
+      println!("{name:<12}  {text}");
+    }
+  }
+  if !header.languages.is_empty() {
+    println!("languages     {}", header.languages.join(", "));
+  }
+  if let Some(coding) = header.defaults.coding {
+    println!("coding        {}+{}", coding.data(), coding.parity());
+  }
+  if let Some(threshold) = header.defaults.healing_threshold {
+    println!("healing below {threshold} shards");
+  }
+  println!("version       {}", header.seq);
+  println!("signers");
+  for signer in &details.signers {
+    let version = match signer.version {
+      Some(version) => format!("version {version}"),
+      None => "published nothing yet".into(),
+    };
+    let owner = if signer.owner { ", owner" } else { "" };
+    let own = if details.own_key == Some(signer.key) {
+      ", this node"
+    } else {
+      ""
+    };
+    println!(
+      "  {}  {}  ({version}{owner}{own})",
+      signer.key, signer.label
+    );
   }
 }
 

@@ -6,7 +6,7 @@ use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_
 
 use crate::record::{MAX_ENTRY, RemovalReason};
 use crate::tree::Key;
-use crate::{CatalogError, CatalogId, Entry, License, check_count, check_len, ensure};
+use crate::{CatalogError, CatalogId, CatalogKind, Entry, License, check_count, check_len, ensure};
 
 const MAX_NAME: usize = 256;
 const MAX_DESCRIPTION: usize = 16 * 1024;
@@ -42,6 +42,7 @@ pub struct DirectoryEntry {
 }
 
 impl Entry for DirectoryEntry {
+  const KIND: CatalogKind = CatalogKind::Directory;
   const KEY_NAME: &'static str = "CatalogID";
 
   fn key(&self) -> Key {
@@ -150,6 +151,7 @@ pub struct BlockEntry {
 }
 
 impl Entry for BlockEntry {
+  const KIND: CatalogKind = CatalogKind::Blocklist;
   const KEY_NAME: &'static str = "ContentID";
 
   fn key(&self) -> Key {

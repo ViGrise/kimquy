@@ -69,8 +69,9 @@ impl Catalogs {
   }
 
   /// The verified header and merged view of `catalog` from the trees the
-  /// node holds; `None` when it keeps no head for it. `E` is the entry kind
-  /// the header names: [`kimquy_catalog::Record`] for a content catalog.
+  /// node holds. `E` is what the catalog lists: [`kimquy_catalog::Record`] for
+  /// a content catalog. `None` when the node keeps no head of the catalog, or
+  /// when the catalog is of another kind.
   pub fn view<E: Entry>(
     &self,
     catalog: &CatalogId,
@@ -79,6 +80,9 @@ impl Catalogs {
       return Ok(None);
     };
     let (verified, roots) = head.verify()?;
+    if verified.header.kind != E::KIND {
+      return Ok(None);
+    }
     let nodes = self.nodes();
     let branches = roots
       .iter()

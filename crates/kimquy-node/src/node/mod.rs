@@ -172,6 +172,8 @@ pub struct Node {
   ip_download: ip_download::IpDownload,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
+  /// Held while the blocklist is read again.
+  refreshing: Mutex<()>,
   /// When each catalog the node publishes was last checked for alerts.
   checked: Mutex<HashMap<CatalogId, u64>>,
   /// Sources and identifiers that returned bytes failing the layout
@@ -279,6 +281,7 @@ impl Node {
       ip_data: RwLock::new(Arc::new(ip_download::open(folder, &config)?)),
       ip_download: ip_download::IpDownload::default(),
       blocklist,
+      refreshing: Mutex::new(()),
       bad_sources: Mutex::new(HashMap::new()),
       source_pace: Mutex::new(HashMap::new()),
       checked: Mutex::new(HashMap::new()),
@@ -428,6 +431,7 @@ impl Node {
       old.bittorrent.stop().await;
     }
     *self.config.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(config);
+    self.refresh_blocklist()?;
     if !seeds.is_empty() {
       let cached = load_peers(&self.folder.join(PEERS_FILE))?;
       self.network.join(&cached, &seeds).await;
@@ -467,7 +471,15 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
-    self.blocklist.refresh(&self.config(), &self.catalogs)?;
+    // Other signers publish in catalogs of this node, too.
+    for catalog in self.published()? {
+      if self.has_other_signers(catalog)?
+        && let Err(e) = sync_catalog(&self.network, &self.catalogs, catalog).await
+      {
+        report.failed.push((catalog, e.to_string()));
+      }
+    }
+    self.refresh_blocklist()?;
     if let Err(e) = self.refresh_ip_data() {
       // Without IP data the node places nobody, and it tries again later.
       self.activity.add(None, Event::Trouble(e.to_string()));
@@ -499,7 +511,7 @@ impl Node {
       let due = lock(&self.checked)
         .get(&catalog)
         .is_none_or(|at| now().saturating_sub(*at) >= ALERT_EVERY);
-      if !due {
+      if !due || !self.lists_files(catalog)? {
         continue;
       }
       lock(&self.checked).insert(catalog, now());
@@ -562,6 +574,32 @@ impl Node {
     } else {
       quota
     })
+  }
+
+  /// Reads the blocklist again. One caller at a time takes the configuration
+  /// and writes what it says, so the blocklist ends as the latest
+  /// configuration has it.
+  fn refresh_blocklist(&self) -> Result<(), NodeError> {
+    let _refreshing = lock(&self.refreshing);
+    self.blocklist.refresh(&self.config(), &self.catalogs)?;
+    Ok(())
+  }
+
+  /// Whether a node other than this one may publish in `catalog`, which this
+  /// node publishes.
+  fn has_other_signers(&self, catalog: CatalogId) -> Result<bool, NodeError> {
+    let Some(head) = self.catalogs.head(&catalog)? else {
+      return Ok(false);
+    };
+    Ok(self.publisher.signs(catalog) && head.verify()?.0.header.signers.len() > 1)
+  }
+
+  /// Whether `catalog` lists files.
+  fn lists_files(&self, catalog: CatalogId) -> Result<bool, NodeError> {
+    let Some(head) = self.catalogs.head(&catalog)? else {
+      return Ok(false);
+    };
+    Ok(head.verify()?.0.header.kind == kimquy_catalog::CatalogKind::Content)
   }
 
   /// Catalogs the node publishes: those whose heads it keeps without

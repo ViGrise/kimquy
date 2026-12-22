@@ -7,11 +7,13 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kimquy_catalog::{CatalogId, CatalogKind, DirectoryEntry, Record};
+use kimquy_catalog::{
+  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, KeyId, Record, RemovalReason,
+};
 use kimquy_content::ContentId;
 use kimquy_node::{
-  Catalogs, ConfigEdit, ControlClient, FileInfo, NodeConfig, NodeError, Reply, Request,
-  SEARCH_FOLDER, Scope, Value, parse_license,
+  CatalogDetails, CatalogEdit, Catalogs, ConfigEdit, ControlClient, FileInfo, ListingInfo,
+  NodeConfig, NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value, parse_license,
 };
 use kimquy_search::{Search, SearchIndex};
 use serde::Serialize;
@@ -25,6 +27,9 @@ const START_WAIT: Duration = Duration::from_secs(30);
 
 /// Files per page of [`Call::Files`].
 const PAGE: usize = 200;
+
+/// Most entries [`Call::Entries`] shows.
+const ENTRIES: usize = 500;
 
 /// Where a node keeps its files.
 #[derive(Debug, Clone)]
@@ -94,6 +99,10 @@ fn id<T: FromStr>(text: &str, what: &str) -> Result<T, ApiError> {
 
 fn catalog_id(text: &str) -> Result<CatalogId, ApiError> {
   id(text, "a catalog ID, 64 hexadecimal digits")
+}
+
+fn key_id(text: &str) -> Result<KeyId, ApiError> {
+  id(text, "a key ID, 64 hexadecimal digits")
 }
 
 /// A path on the node's machine. `~/` stands for the home folder of the
@@ -208,6 +217,99 @@ impl Api {
       Call::Unfollow { catalog } => self.change(&[ConfigEdit::Unfollow(catalog_id(&catalog)?)]),
       Call::CreateCatalog(new) => self.create_catalog(new),
       Call::PublishFile(new) => self.publish_file(new),
+      Call::Details { catalog } => {
+        let details = CatalogDetails::read(&self.places.store, catalog_id(&catalog)?)?
+          .ok_or_else(|| refused("no node that has the catalog answered yet"))?;
+        Ok(view::details(&details))
+      }
+      Call::Entries { catalog } => self.entries(catalog_id(&catalog)?),
+      Call::EditCatalog(edited) => self.sign(Request::EditCatalog {
+        catalog: catalog_id(&edited.catalog)?,
+        edit: CatalogEdit {
+          name: edited.name,
+          contact: edited.contact,
+          description: edited.description,
+          homepage: edited.homepage,
+          languages: edited.languages,
+          defaults: Default::default(),
+        },
+      }),
+      Call::SignerKey { catalog } => {
+        let catalog = catalog_id(&catalog)?;
+        match self.ask(&Request::SignerKey { catalog })? {
+          Reply::Key(key) => Ok(json!({ "key": key.to_string() })),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::AddSigner {
+        catalog,
+        key,
+        label,
+      } => self.sign(Request::AddSigner {
+        catalog: catalog_id(&catalog)?,
+        key: key_id(&key)?,
+        label,
+      }),
+      Call::RevokeSigner {
+        catalog,
+        key,
+        discard,
+      } => self.sign(Request::RevokeSigner {
+        catalog: catalog_id(&catalog)?,
+        key: key_id(&key)?,
+        discard,
+      }),
+      Call::RotateOwner { catalog } => self.sign(Request::RotateOwner {
+        catalog: catalog_id(&catalog)?,
+      }),
+      Call::RecoverCatalog {
+        catalog,
+        recovery,
+        recovery_out,
+      } => self.sign(Request::RecoverCatalog {
+        catalog: catalog_id(&catalog)?,
+        recovery: path(&recovery)?,
+        next_recovery_out: path(&recovery_out)?,
+      }),
+      Call::ListCatalog {
+        directory,
+        catalog,
+        name,
+        description,
+      } => self.sign(Request::ListCatalog {
+        directory: catalog_id(&directory)?,
+        catalog: catalog_id(&catalog)?,
+        info: ListingInfo { name, description },
+      }),
+      Call::UnlistCatalog { directory, catalog } => self.sign(Request::UnlistCatalog {
+        directory: catalog_id(&directory)?,
+        catalog: catalog_id(&catalog)?,
+      }),
+      Call::Block {
+        blocklist,
+        content,
+        reason,
+        note,
+      } => self.sign(Request::Block {
+        blocklist: catalog_id(&blocklist)?,
+        content: content_id(&content)?,
+        reason: RemovalReason::from_name(&reason)?,
+        note,
+      }),
+      Call::Unblock { blocklist, content } => self.sign(Request::Unblock {
+        blocklist: catalog_id(&blocklist)?,
+        content: content_id(&content)?,
+      }),
+      Call::UnpublishFile {
+        catalog,
+        content,
+        reason,
+      } => self.sign(Request::Unpublish {
+        catalog: catalog_id(&catalog)?,
+        content: content_id(&content)?,
+        reason: RemovalReason::from_name(&reason)?,
+        note: None,
+      }),
       Call::Folders => match self.ask(&Request::FolderStatus)? {
         Reply::Folders(folders) => Ok(folders.iter().map(view::folder).collect()),
         _ => Err(unexpected()),
@@ -425,6 +527,7 @@ impl Api {
 
   fn create_catalog(&self, new: NewCatalog) -> Result<Json, ApiError> {
     let request = Request::CreateCatalog {
+      kind: CatalogKind::from_name(&new.kind)?,
       name: new.name,
       contact: new.contact,
       defaults: Default::default(),
@@ -434,6 +537,44 @@ impl Api {
       Reply::Catalog(catalog) => Ok(json!({ "id": catalog.to_string() })),
       _ => Err(unexpected()),
     }
+  }
+
+  /// Has the node sign a change to a catalog.
+  fn sign(&self, request: Request) -> Result<Json, ApiError> {
+    match self.ask(&request)? {
+      Reply::Catalog(_) | Reply::Removed => Ok(json!({ "signed": true })),
+      _ => Err(unexpected()),
+    }
+  }
+
+  /// The first entries of a directory or a blocklist, and how many it has.
+  fn entries(&self, catalog: CatalogId) -> Result<Json, ApiError> {
+    let catalogs = Catalogs::open(&self.places.store)?;
+    let (total, entries): (usize, Vec<Json>) =
+      if let Some((_, view)) = catalogs.view::<DirectoryEntry>(&catalog)? {
+        let shown = view.iter().take(ENTRIES).map(|(_, visible)| {
+          let entry = &visible.entry;
+          json!({
+            "id": entry.catalog.to_string(),
+            "name": entry.name,
+            "about": entry.description,
+          })
+        });
+        (view.len(), shown.collect())
+      } else if let Some((_, view)) = catalogs.view::<BlockEntry>(&catalog)? {
+        let shown = view.iter().take(ENTRIES).map(|(_, visible)| {
+          let entry = &visible.entry;
+          json!({
+            "id": entry.content_id.to_string(),
+            "name": entry.reason.name(),
+            "about": entry.note,
+          })
+        });
+        (view.len(), shown.collect())
+      } else {
+        (0, Vec::new())
+      };
+    Ok(json!({ "total": total, "entries": entries }))
   }
 
   fn publish_file(&self, new: NewFile) -> Result<Json, ApiError> {

@@ -73,13 +73,53 @@ impl Commands {
     let publisher = &self.publisher;
     match request {
       Request::CreateCatalog {
+        kind,
         name,
         contact,
         defaults,
         recovery_out,
       } => publisher
-        .create_catalog(&name, &contact, defaults, &recovery_out)
+        .create(kind, &name, &contact, defaults, &recovery_out)
         .map(Reply::Catalog),
+      Request::EditCatalog { catalog, edit } => publisher
+        .edit_catalog(catalog, edit)
+        .map(|()| Reply::Catalog(catalog)),
+      Request::SignerKey { catalog } => publisher.signer_key(catalog).map(Reply::Key),
+      Request::AddSigner {
+        catalog,
+        key,
+        label,
+      } => publisher
+        .add_signer(catalog, key, label)
+        .map(|()| Reply::Catalog(catalog)),
+      Request::RevokeSigner {
+        catalog,
+        key,
+        discard,
+      } => publisher
+        .revoke_signer(catalog, key, discard)
+        .map(|()| Reply::Catalog(catalog)),
+      Request::ListCatalog {
+        directory,
+        catalog,
+        info,
+      } => publisher
+        .list_catalog(directory, catalog, info)
+        .map(|()| Reply::Catalog(directory)),
+      Request::UnlistCatalog { directory, catalog } => publisher
+        .unlist_catalog(directory, catalog)
+        .map(|()| Reply::Catalog(directory)),
+      Request::Block {
+        blocklist,
+        content,
+        reason,
+        note,
+      } => publisher
+        .block(blocklist, content, reason, note)
+        .map(|()| Reply::Catalog(blocklist)),
+      Request::Unblock { blocklist, content } => publisher
+        .unblock(blocklist, content)
+        .map(|()| Reply::Catalog(blocklist)),
       Request::RotateOwner { catalog } => publisher
         .rotate_owner(catalog)
         .map(|()| Reply::Catalog(catalog)),

@@ -9,6 +9,8 @@ mod catalogs;
 mod commands;
 mod config;
 mod control;
+mod editing;
+mod entries;
 mod folder;
 mod import;
 mod license;
@@ -29,6 +31,8 @@ pub use config::{
   option_info, parse_size,
 };
 pub use control::{CONTROL_FILE, ControlClient};
+pub use editing::{CatalogDetails, CatalogEdit, SignerDetails};
+pub use entries::ListingInfo;
 pub use folder::{
   FileSettings, FolderReport, IGNORE_FILE, Names, PublishFolder, PublishFolders, Retire,
   SIDECAR_SUFFIX,

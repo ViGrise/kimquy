@@ -40,17 +40,6 @@ const LABEL: &[u8] = b"COMPSIG-MLDSA65-Ed25519-SHA512";
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CatalogId(pub [u8; HASH_LEN]);
 
-impl std::str::FromStr for CatalogId {
-  type Err = CatalogError;
-
-  /// Reads a CatalogID written as 64 hexadecimal digits.
-  fn from_str(text: &str) -> Result<Self, CatalogError> {
-    read_hex(text)
-      .map(Self)
-      .ok_or_else(|| CatalogError::Invalid(format!("{text:?} is not a CatalogID")))
-  }
-}
-
 /// The BLAKE3 hash of a [`PublicKey`], which names the key wherever the key
 /// itself is not needed to check a signature.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -227,8 +216,25 @@ macro_rules! hex_display {
   };
 }
 
+macro_rules! hex_parse {
+  ($name:ident, $what:literal) => {
+    impl std::str::FromStr for $name {
+      type Err = CatalogError;
+
+      /// Reads an identifier written as 64 hexadecimal digits.
+      fn from_str(text: &str) -> Result<Self, CatalogError> {
+        read_hex(text)
+          .map(Self)
+          .ok_or_else(|| CatalogError::Invalid(format!("{text:?} is not a {}", $what)))
+      }
+    }
+  };
+}
+
 hex_display!(CatalogId);
 hex_display!(KeyId);
+hex_parse!(CatalogId, "CatalogID");
+hex_parse!(KeyId, "KeyID");
 
 impl fmt::Debug for PublicKey {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

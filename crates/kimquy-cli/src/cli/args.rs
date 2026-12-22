@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use kimquy_catalog::CatalogId;
+use kimquy_catalog::{CatalogId, CatalogKind, KeyId};
 
 /// Kimquy, a data preservation network: keeps openly licensed and
 /// public-domain content on many independent nodes.
@@ -59,6 +59,21 @@ pub enum Command {
   Catalog {
     #[command(subcommand)]
     command: CatalogCommand,
+  },
+  /// Lets several nodes publish in one catalog, each with a key of its own.
+  Signer {
+    #[command(subcommand)]
+    command: SignerCommand,
+  },
+  /// Changes which catalogs a directory of this node lists.
+  Directory {
+    #[command(subcommand)]
+    command: DirectoryCommand,
+  },
+  /// Changes which files a blocklist of this node blocks.
+  Blocklist {
+    #[command(subcommand)]
+    command: BlocklistCommand,
   },
   /// Publishes a file in a catalog this node publishes.
   Publish(PublishArgs),
@@ -136,6 +151,86 @@ pub enum StoreCommand {
 }
 
 #[derive(Subcommand)]
+pub enum SignerCommand {
+  /// Prints the KeyID with which this node publishes in a catalog that
+  /// another node owns, and makes the key on first use. Send the KeyID to the
+  /// owner; the key itself stays on this node.
+  Key {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Lets the node with a KeyID publish in a catalog this node owns.
+  Add {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// The KeyID that kimquy signer key prints on the other node.
+    key: KeyId,
+    /// Whose it is, such as a person, team or machine.
+    #[arg(long)]
+    label: String,
+  },
+  /// Stops a signer. What it published stays, unless --discard is given.
+  Revoke {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// The signer's KeyID, as kimquy catalog show lists it.
+    key: KeyId,
+    /// Drops everything the signer published, such as after a theft of its
+    /// key. Holders then delete the files no other signer lists.
+    #[arg(long)]
+    discard: bool,
+  },
+}
+
+#[derive(Subcommand)]
+pub enum DirectoryCommand {
+  /// Lists a catalog, or changes what the directory says about it.
+  Add {
+    /// The directory, as 64 hexadecimal digits.
+    directory: CatalogId,
+    /// The catalog to list, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// Its name; taken from the catalog when this node knows it.
+    #[arg(long)]
+    name: Option<String>,
+    /// What it holds; taken from the catalog when this node knows it.
+    #[arg(long)]
+    description: Option<String>,
+  },
+  /// Takes a catalog off the directory.
+  Remove {
+    /// The directory, as 64 hexadecimal digits.
+    directory: CatalogId,
+    /// The listed catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+}
+
+#[derive(Subcommand)]
+pub enum BlocklistCommand {
+  /// Blocks a file on every node that follows the blocklist.
+  Add {
+    /// The blocklist, as 64 hexadecimal digits.
+    blocklist: CatalogId,
+    /// The file's ContentID, as 64 hexadecimal digits.
+    content_id: String,
+    /// copyright, legal, error, superseded or other.
+    #[arg(long, default_value = "other")]
+    reason: String,
+    /// Free text about the block, such as the complaint it answers.
+    #[arg(long)]
+    note: Option<String>,
+  },
+  /// Lifts the block of a file.
+  Remove {
+    /// The blocklist, as 64 hexadecimal digits.
+    blocklist: CatalogId,
+    /// The file's ContentID, as 64 hexadecimal digits.
+    content_id: String,
+  },
+}
+
+#[derive(Subcommand)]
 pub enum FolderCommand {
   /// Shows, for each publish folder, its published files, the files pending
   /// a license, the files that left it, and those its next scan checks.
@@ -166,6 +261,10 @@ pub enum CatalogCommand {
     /// Address for copyright complaints.
     #[arg(long)]
     contact: String,
+    /// What it lists: content (files), directory (other catalogs) or
+    /// blocklist (files its followers refuse).
+    #[arg(long, default_value = "content")]
+    kind: CatalogKind,
     /// New file for the recovery key. Move it offline: it is the only way
     /// to take the catalog back if the owner key is lost or stolen.
     #[arg(long)]
@@ -181,6 +280,41 @@ pub enum CatalogCommand {
     #[arg(long)]
     audits_per_day: Option<u32>,
   },
+  /// Shows a catalog's name, contact address, settings and signers.
+  Show {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Changes what a catalog this node owns says about itself, and the
+  /// settings of files published from now on. What is not given stays.
+  Edit {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// Name shown to people who browse or subscribe.
+    #[arg(long)]
+    name: Option<String>,
+    /// Address for copyright complaints.
+    #[arg(long)]
+    contact: Option<String>,
+    /// What the catalog holds; "" removes it.
+    #[arg(long)]
+    description: Option<String>,
+    /// Home page of the publisher; "" removes it.
+    #[arg(long)]
+    homepage: Option<String>,
+    /// Main language of the content, such as vi or en; repeat it for more.
+    #[arg(long = "language")]
+    languages: Vec<String>,
+    /// Data and parity shards per group, such as 10+30.
+    #[arg(long)]
+    coding: Option<String>,
+    /// Live shards per group below which holders rebuild the group.
+    #[arg(long)]
+    healing_threshold: Option<u16>,
+    /// Audits each holder receives a day, from all others together.
+    #[arg(long)]
+    audits_per_day: Option<u32>,
+  },
   /// Hands a catalog this node publishes to a new owner key, such as when
   /// people who could read the old one leave. What it lists stays.
   RotateOwner {
@@ -189,8 +323,8 @@ pub enum CatalogCommand {
   },
   /// Takes a catalog back with its recovery key after the owner key was lost
   /// or stolen. It continues from the version this node holds, with a new
-  /// owner key on this node as its only signer; what a stolen key signs after
-  /// that version no longer counts.
+  /// owner key on this node; what a stolen key signs after that version no
+  /// longer counts. Its other signers stay.
   Recover {
     /// The catalog, as 64 hexadecimal digits.
     catalog: CatalogId,

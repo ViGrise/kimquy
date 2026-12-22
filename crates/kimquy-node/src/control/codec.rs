@@ -5,15 +5,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ciborium::Value;
-use kimquy_catalog::{CatalogId, CatalogKind, License, PublisherParams, RemovalReason, SourceRef};
+use kimquy_catalog::{
+  CatalogId, CatalogKind, KeyId, License, PublisherParams, RemovalReason, SourceRef,
+};
 use kimquy_content::ContentId;
-use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
+use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};
 
 use crate::locate::Location;
 use crate::{
-  Activity, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, FolderReport,
-  HolderStanding, HolderStatus, Imported, Listing, Names, Need, NodeError, Overview, ReadReport,
-  Reply, Request, StoredFile,
+  Activity, CatalogEdit, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, FolderReport,
+  HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Names, Need, NodeError, Overview,
+  ReadReport, Reply, Request, StoredFile,
 };
 use kimquy_store::ReindexReport;
 
@@ -52,16 +54,84 @@ pub(super) fn encode_request(
   let map = MapBuilder::new().uint("v", VERSION).bytes("cookie", cookie);
   let map = match request {
     Request::CreateCatalog {
+      kind,
       name,
       contact,
       defaults,
       recovery_out,
     } => map
       .text("op", "create-catalog")
+      .text("kind", kind.name())
       .text("name", name)
       .text("contact", contact)
       .value("defaults", defaults.encode()?)
       .text("recovery_out", path_text(recovery_out)?),
+    Request::EditCatalog { catalog, edit } => {
+      let text = |text: &Option<String>| text.clone().map(Value::Text);
+      map
+        .text("op", "edit-catalog")
+        .bytes("catalog", &catalog.0)
+        .opt("name", text(&edit.name))
+        .opt("contact", text(&edit.contact))
+        .opt("description", text(&edit.description))
+        .opt("homepage", text(&edit.homepage))
+        .opt(
+          "languages",
+          edit
+            .languages
+            .as_ref()
+            .map(|all| Value::Array(all.iter().cloned().map(Value::Text).collect())),
+        )
+        .value("defaults", edit.defaults.encode()?)
+    }
+    Request::SignerKey { catalog } => map.text("op", "signer-key").bytes("catalog", &catalog.0),
+    Request::AddSigner {
+      catalog,
+      key,
+      label,
+    } => map
+      .text("op", "add-signer")
+      .bytes("catalog", &catalog.0)
+      .bytes("key", &key.0)
+      .text("label", label),
+    Request::RevokeSigner {
+      catalog,
+      key,
+      discard,
+    } => map
+      .text("op", "revoke-signer")
+      .bytes("catalog", &catalog.0)
+      .bytes("key", &key.0)
+      .bool("discard", *discard),
+    Request::ListCatalog {
+      directory,
+      catalog,
+      info,
+    } => map
+      .text("op", "list-catalog")
+      .bytes("directory", &directory.0)
+      .bytes("catalog", &catalog.0)
+      .opt("name", info.name.clone().map(Value::Text))
+      .opt("description", info.description.clone().map(Value::Text)),
+    Request::UnlistCatalog { directory, catalog } => map
+      .text("op", "unlist-catalog")
+      .bytes("directory", &directory.0)
+      .bytes("catalog", &catalog.0),
+    Request::Block {
+      blocklist,
+      content,
+      reason,
+      note,
+    } => map
+      .text("op", "block")
+      .bytes("catalog", &blocklist.0)
+      .bytes("content", &content.0)
+      .text("reason", reason.name())
+      .opt("note", note.clone().map(Value::Text)),
+    Request::Unblock { blocklist, content } => map
+      .text("op", "unblock")
+      .bytes("catalog", &blocklist.0)
+      .bytes("content", &content.0),
     Request::RotateOwner { catalog } => map.text("op", "rotate-owner").bytes("catalog", &catalog.0),
     Request::RecoverCatalog {
       catalog,
@@ -156,10 +226,62 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
   let op = fields.text("op").map_err(cbor)?;
   let request = match op.as_str() {
     "create-catalog" => Request::CreateCatalog {
+      kind: CatalogKind::from_name(&fields.text("kind").map_err(cbor)?)?,
       name: fields.text("name").map_err(cbor)?,
       contact: fields.text("contact").map_err(cbor)?,
       defaults: PublisherParams::decode(fields.take("defaults").map_err(cbor)?)?,
       recovery_out: absolute(fields.text("recovery_out").map_err(cbor)?)?,
+    },
+    "edit-catalog" => Request::EditCatalog {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      edit: CatalogEdit {
+        name: fields.text_opt("name").map_err(cbor)?,
+        contact: fields.text_opt("contact").map_err(cbor)?,
+        description: fields.text_opt("description").map_err(cbor)?,
+        homepage: fields.text_opt("homepage").map_err(cbor)?,
+        languages: fields
+          .array_opt("languages")
+          .map_err(cbor)?
+          .map(|all| all.into_iter().map(|v| as_text(v, "language")).collect())
+          .transpose()
+          .map_err(cbor)?,
+        defaults: PublisherParams::decode(fields.take("defaults").map_err(cbor)?)?,
+      },
+    },
+    "signer-key" => Request::SignerKey {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
+    "add-signer" => Request::AddSigner {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      key: KeyId(fields.hash("key").map_err(cbor)?),
+      label: fields.text("label").map_err(cbor)?,
+    },
+    "revoke-signer" => Request::RevokeSigner {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      key: KeyId(fields.hash("key").map_err(cbor)?),
+      discard: fields.bool_opt("discard").map_err(cbor)? == Some(true),
+    },
+    "list-catalog" => Request::ListCatalog {
+      directory: CatalogId(fields.hash("directory").map_err(cbor)?),
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      info: ListingInfo {
+        name: fields.text_opt("name").map_err(cbor)?,
+        description: fields.text_opt("description").map_err(cbor)?,
+      },
+    },
+    "unlist-catalog" => Request::UnlistCatalog {
+      directory: CatalogId(fields.hash("directory").map_err(cbor)?),
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
+    "block" => Request::Block {
+      blocklist: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      content: ContentId(fields.hash("content").map_err(cbor)?),
+      reason: RemovalReason::from_name(&fields.text("reason").map_err(cbor)?)?,
+      note: fields.text_opt("note").map_err(cbor)?,
+    },
+    "unblock" => Request::Unblock {
+      blocklist: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      content: ContentId(fields.hash("content").map_err(cbor)?),
     },
     "rotate-owner" => Request::RotateOwner {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
@@ -251,6 +373,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
 pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, NodeError> {
   let map = match reply {
     Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
+    Ok(Reply::Key(key)) => MapBuilder::new().bytes("key", &key.0),
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
     Ok(Reply::Mounted) => MapBuilder::new().bool("mounted", true),
@@ -416,6 +539,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(catalog) = fields.hash_opt("catalog").map_err(cbor)? {
     return Ok(Reply::Catalog(CatalogId(catalog)));
+  }
+  if let Some(key) = fields.hash_opt("key").map_err(cbor)? {
+    return Ok(Reply::Key(KeyId(key)));
   }
   if let Some(content) = fields.hash_opt("content").map_err(cbor)? {
     return Ok(Reply::Content(ContentId(content)));
@@ -596,18 +722,9 @@ fn decode_file_status(value: Value) -> Result<FileStatus, NodeError> {
   })
 }
 
-const KINDS: [(CatalogKind, &str); 3] = [
-  (CatalogKind::Content, "content"),
-  (CatalogKind::Directory, "directory"),
-  (CatalogKind::Blocklist, "blocklist"),
-];
-
 fn encode_overview(overview: &Overview) -> Value {
   let catalogs = overview.catalogs.iter().map(|c| {
-    let kind = KINDS
-      .iter()
-      .find(|(kind, _)| Some(*kind) == c.kind)
-      .map(|(_, name)| Value::Text((*name).into()));
+    let kind = c.kind.map(|kind| Value::Text(kind.name().into()));
     MapBuilder::new()
       .bytes("catalog", &c.catalog.0)
       .text("name", &c.name)
@@ -673,10 +790,7 @@ fn decode_overview(value: Value) -> Result<Overview, NodeError> {
     catalogs.push(CatalogOverview {
       catalog: CatalogId(c.hash("catalog").map_err(cbor)?),
       name: c.text("name").map_err(cbor)?,
-      kind: KINDS
-        .iter()
-        .find(|(_, name)| Some(*name) == kind.as_deref())
-        .map(|(kind, _)| *kind),
+      kind: kind.as_deref().map(CatalogKind::from_name).transpose()?,
       entries: c.uint("entries").map_err(cbor)?,
       quota: c.uint("quota").map_err(cbor)?,
       used: c.uint("used").map_err(cbor)?,

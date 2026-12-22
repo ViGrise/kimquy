@@ -278,6 +278,7 @@ impl Record {
 }
 
 impl Entry for Record {
+  const KIND: crate::CatalogKind = crate::CatalogKind::Content;
   const KEY_NAME: &'static str = "ContentID";
 
   fn key(&self) -> Key {

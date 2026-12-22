@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use kimquy_catalog::{CatalogId, CatalogKind, Record};
+use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::{ContentId, OriginalWriter};
 use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
 use kimquy_replicate::standing::LOST_FOR;
@@ -83,12 +83,6 @@ impl Node {
   /// the node keeps; a tombstoned file is listed by none.
   fn find(&self, content: ContentId) -> Result<Option<(CatalogId, Record)>, NodeError> {
     for catalog in self.catalogs.known()? {
-      let Some(head) = self.catalogs.head(&catalog)? else {
-        continue;
-      };
-      if head.verify()?.0.header.kind != CatalogKind::Content {
-        continue;
-      }
       if let Ok(Some((_, view))) = self.catalogs.view::<Record>(&catalog)
         && let Some(visible) = view.get(&content.0)
       {

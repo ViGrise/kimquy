@@ -8,6 +8,7 @@ mod folder;
 mod follow;
 mod get;
 mod import;
+mod lists;
 mod mount;
 mod pin;
 mod publish;
@@ -43,6 +44,9 @@ pub fn run(cli: Cli) -> Result<(), String> {
     Command::Store { command } => store::store(&store, &config_path, command),
     Command::Pin { catalog, none } => pin::pin(&store, &config_path, catalog, none),
     Command::Catalog { command } => catalog::catalog(&store, &config_path, command),
+    Command::Signer { command } => lists::signer(&store, &config_path, command),
+    Command::Directory { command } => lists::directory(&store, &config_path, command),
+    Command::Blocklist { command } => lists::blocklist(&store, &config_path, command),
     Command::Publish(args) => publish::publish(&store, &config_path, args),
     Command::Unpublish {
       content_id,

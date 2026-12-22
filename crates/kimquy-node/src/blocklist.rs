@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use kimquy_catalog::{BlockEntry, CatalogKind};
+use kimquy_catalog::BlockEntry;
 use kimquy_content::ContentId;
 
 use crate::{Catalogs, NodeConfig, NodeError};
@@ -34,12 +34,6 @@ impl Blocklist {
     *write(&self.local) = config.blocklist_local()?.into_iter().collect();
     let mut blocked = HashSet::new();
     for feed in config.blocklist_feeds()? {
-      let Some(head) = catalogs.head(&feed)? else {
-        continue;
-      };
-      if head.verify()?.0.header.kind != CatalogKind::Blocklist {
-        continue;
-      }
       if let Some((_, view)) = catalogs.view::<BlockEntry>(&feed)? {
         blocked.extend(view.iter().map(|(_, visible)| visible.entry.content_id));
       }

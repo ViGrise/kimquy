@@ -38,6 +38,33 @@ pub enum CatalogKind {
   Blocklist,
 }
 
+impl CatalogKind {
+  /// The kind's name on the wire and in commands.
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Content => "content",
+      Self::Directory => "directory",
+      Self::Blocklist => "blocklist",
+    }
+  }
+
+  /// The kind with name `name`.
+  pub fn from_name(name: &str) -> Result<Self, CatalogError> {
+    [Self::Content, Self::Directory, Self::Blocklist]
+      .into_iter()
+      .find(|kind| kind.name() == name)
+      .ok_or_else(|| CatalogError::Invalid(format!("unknown catalog kind {name}")))
+  }
+}
+
+impl std::str::FromStr for CatalogKind {
+  type Err = CatalogError;
+
+  fn from_str(name: &str) -> Result<Self, CatalogError> {
+    Self::from_name(name)
+  }
+}
+
 /// A key allowed to publish a branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signer {
@@ -153,16 +180,11 @@ impl Header {
     let owner = PublicKey::take(&mut fields, "owner")?;
     let seq = fields.uint("seq")?;
     let time = fields.uint("time")?;
-    let kind = match fields.text_opt("kind")?.as_deref() {
-      None | Some("content") => CatalogKind::Content,
-      Some("directory") => CatalogKind::Directory,
-      Some("blocklist") => CatalogKind::Blocklist,
-      Some(other) => {
-        return Err(CatalogError::Invalid(format!(
-          "unknown catalog kind {other}"
-        )));
-      }
-    };
+    let kind = fields
+      .text_opt("kind")?
+      .map_or(Ok(CatalogKind::Content), |name| {
+        CatalogKind::from_name(&name)
+      })?;
     let name = fields.text("name")?;
     let description = fields.text_opt("description")?;
     let homepage = fields.text_opt("homepage")?;
@@ -299,11 +321,7 @@ impl Header {
         .bytes("signature", &s.signature)
         .build()
     });
-    let kind = match self.kind {
-      CatalogKind::Content => None,
-      CatalogKind::Directory => Some(Value::Text("directory".into())),
-      CatalogKind::Blocklist => Some(Value::Text("blocklist".into())),
-    };
+    let kind = (self.kind != CatalogKind::Content).then(|| Value::Text(self.kind.name().into()));
     Ok(
       MapBuilder::new()
         .uint("format", CATALOG_FORMAT)

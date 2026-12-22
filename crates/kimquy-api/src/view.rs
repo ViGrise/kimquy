@@ -1,9 +1,8 @@
 //! The node's answers as the interface reads them in JSON.
 
-use kimquy_catalog::CatalogKind;
 use kimquy_node::{
-  Applies, CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names, Need, Origin,
-  Overview, StoredFile, Value, option_info,
+  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names,
+  Need, Origin, Overview, StoredFile, Value, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -12,12 +11,26 @@ fn hex(bytes: &[u8]) -> String {
   bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn kind_name(kind: CatalogKind) -> &'static str {
-  match kind {
-    CatalogKind::Content => "content",
-    CatalogKind::Directory => "directory",
-    CatalogKind::Blocklist => "blocklist",
-  }
+pub(crate) fn details(details: &CatalogDetails) -> Json {
+  let header = &details.header;
+  let signers = details.signers.iter().map(|signer| {
+    json!({
+      "key": signer.key.to_string(),
+      "label": signer.label,
+      "owner": signer.owner,
+      "thisNode": details.own_key == Some(signer.key),
+      "published": signer.version.is_some(),
+    })
+  });
+  json!({
+    "name": header.name,
+    "contact": header.contact,
+    "description": header.description,
+    "homepage": header.homepage,
+    "languages": header.languages,
+    "signers": signers.collect::<Vec<_>>(),
+    "owned": details.owned,
+  })
 }
 
 pub(crate) fn overview(overview: &Overview) -> Json {
@@ -25,7 +38,7 @@ pub(crate) fn overview(overview: &Overview) -> Json {
     json!({
       "id": c.catalog.to_string(),
       "name": c.name,
-      "kind": c.kind.map(kind_name),
+      "kind": c.kind.map(|kind| kind.name()),
       "entries": c.entries,
       "quota": c.quota,
       "used": c.used,

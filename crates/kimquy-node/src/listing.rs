@@ -1,7 +1,7 @@
 //! What the store keeps of each file the content catalogs list, page by
 //! page, so a listing of any size fits the control channel.
 
-use kimquy_catalog::{CatalogId, CatalogKind, Record};
+use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::ContentId;
 use kimquy_store::Store;
 
@@ -57,12 +57,9 @@ pub(crate) fn list(
     if after.is_some_and(|(at, _)| catalog < at) {
       continue;
     }
-    let Some((verified, view)) = catalogs.view::<Record>(&catalog)? else {
+    let Some((_, view)) = catalogs.view::<Record>(&catalog)? else {
       continue;
     };
-    if verified.header.kind != CatalogKind::Content {
-      continue;
-    }
     let mut records: Vec<&Record> = view.iter().map(|(_, v)| &v.entry).collect();
     records.sort_by_key(|r| r.content_id.0);
     for record in records {

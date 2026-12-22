@@ -109,6 +109,68 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   let (_, files) = ask(json!({ "method": "files", "params": { "catalog": catalog } }))?;
   assert_eq!(files["files"][0]["held"], "whole");
 
+  // The page changes what the catalog says, lets another node publish in it
+  // and stops it again.
+  let run = |method: &str, params: Value| -> Result<Value, Box<dyn Error>> {
+    let (status, answer) = ask(json!({ "method": method, "params": params }))?;
+    if status == 200 {
+      Ok(answer)
+    } else {
+      Err(format!("{method}: {status} {answer}").into())
+    }
+  };
+  run(
+    "editCatalog",
+    json!({ "catalog": catalog, "description": "Thơ" }),
+  )?;
+  let other = "ab".repeat(32);
+  run(
+    "addSigner",
+    json!({ "catalog": catalog, "key": other, "label": "laptop" }),
+  )?;
+  let details = run("details", json!({ "catalog": catalog }))?;
+  assert_eq!(
+    (&details["name"], &details["description"], &details["owned"]),
+    (&json!("Sóng"), &json!("Thơ"), &json!(true))
+  );
+  assert_eq!(details["signers"][1]["label"], "laptop");
+  assert_eq!(details["signers"][0]["thisNode"], true);
+  run("revokeSigner", json!({ "catalog": catalog, "key": other }))?;
+  run("rotateOwner", json!({ "catalog": catalog }))?;
+  let next = work.join("next.key");
+  run(
+    "recoverCatalog",
+    json!({ "catalog": catalog, "recovery": key, "recoveryOut": next }),
+  )?;
+
+  let new = |kind: &str| {
+    json!({
+      "kind": kind, "name": kind, "contact": "takedown@example.org",
+      "recoveryOut": work.join(kind),
+    })
+  };
+  let directory = run("createCatalog", new("directory"))?["id"].clone();
+  run(
+    "listCatalog",
+    json!({ "directory": directory, "catalog": catalog }),
+  )?;
+  let listed = run("entries", json!({ "catalog": directory }))?;
+  assert_eq!(listed["entries"][0]["name"], "Sóng");
+  run(
+    "unlistCatalog",
+    json!({ "directory": directory, "catalog": catalog }),
+  )?;
+  let blocklist = run("createCatalog", new("blocklist"))?["id"].clone();
+  run(
+    "block",
+    json!({ "blocklist": blocklist, "content": content, "reason": "legal" }),
+  )?;
+  assert_eq!(run("entries", json!({ "catalog": blocklist }))?["total"], 1);
+  run(
+    "unblock",
+    json!({ "blocklist": blocklist, "content": content }),
+  )?;
+
   let url = format!("{base}/api/files/{content}");
   assert!(
     ureq::get(&url).call().is_err(),
@@ -120,6 +182,13 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
     .to_string();
   assert!(named.starts_with("attachment;"), "{named}");
   assert_eq!(answer.body_mut().read_to_string()?, text);
+
+  run(
+    "unpublishFile",
+    json!({ "catalog": catalog, "content": content, "reason": "error" }),
+  )?;
+  let files = run("files", json!({ "catalog": catalog }))?;
+  assert_eq!(files["files"], json!([]));
 
   // A setting the node would refuse changes nothing.
   let options = |value: Value| json!({ "method": "setOptions", "params": { "options": value } });
