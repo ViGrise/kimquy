@@ -6,6 +6,7 @@ export const GROUPS = [
   "sharing",
   "serve",
   "web",
+  "compute",
   "audits",
   "healing",
   "blocklist",
