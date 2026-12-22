@@ -25,7 +25,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `ed25519-dalek`, `ciborium` |
 | `kimquy-search` | Local full-text index, metadata and content text | `tantivy` |
 | `kimquy-net` | Iroh endpoints and relays, Kademlia DHT, shard transfer, the relay server (feature `relay`) | `iroh`, `iroh-relay` |
-| `kimquy-sources` | Source contract, shared verification, HTTP, iroh-blobs, offline import, plugin host | `ureq`, `rustls`, `serde_json`, `iroh-blobs` |
+| `kimquy-sources` | Source contract, shared verification, HTTP, iroh-blobs, offline import, plugin host | `ureq`, `serde_json`, `iroh`, `iroh-blobs` |
 | `kimquy-bittorrent` | BitTorrent source: fetching, then torrent creation and seeding | `librqbit` |
 | `kimquy-wire` | Pluggable transport processes; custom Wire if needed | custom Wire: `snow`, `quinn`, `rustls` |
 | `kimquy-replicate` | Placement, diversity limits, audits, self-healing | |

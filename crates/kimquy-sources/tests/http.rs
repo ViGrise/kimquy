@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use kimquy_content::{CodecChoice, CompressionOptions};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_sources::{HttpSource, Source, SourceError, group_shards};
+use rustls::NamedGroup;
+use rustls::server::Acceptor;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -61,6 +63,32 @@ fn serve(body: Vec<u8>) -> Result<String, Box<dyn Error>> {
     }
   });
   Ok(format!("http://{address}/file"))
+}
+
+/// The key exchange groups an HTTPS client offers in its first message, read
+/// before the certificate, which this server does not have.
+fn offered_groups(listener: &TcpListener) -> Result<Vec<NamedGroup>, Box<dyn Error>> {
+  let (mut stream, _) = listener.accept()?;
+  let mut acceptor = Acceptor::default();
+  loop {
+    acceptor.read_tls(&mut stream)?;
+    if let Some(accepted) = acceptor.accept().map_err(|(e, _)| e)? {
+      let hello = accepted.client_hello();
+      return Ok(hello.named_groups().unwrap_or_default().to_vec());
+    }
+  }
+}
+
+#[test]
+fn https_offers_the_post_quantum_key_exchange_first() -> TestResult {
+  let listener = TcpListener::bind("127.0.0.1:0")?;
+  let url = format!("https://{}/file", listener.local_addr()?);
+  let client = std::thread::spawn(move || HttpSource::new().length(&url).is_err());
+  let groups = offered_groups(&listener)?;
+  assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
+  assert!(groups.contains(&NamedGroup::X25519));
+  assert!(client.join().is_ok_and(|refused| refused));
+  Ok(())
 }
 
 struct Keep(Vec<(ShardId, Vec<u8>)>);

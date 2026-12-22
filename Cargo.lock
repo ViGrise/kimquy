@@ -3000,6 +3000,7 @@ dependencies = [
  "kimquy-content",
  "kimquy-erasure",
  "n0-future",
+ "rustls",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

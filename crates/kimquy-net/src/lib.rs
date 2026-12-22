@@ -30,6 +30,9 @@ use kimquy_content::cbor::CborError;
 
 pub use config::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig};
 pub use iroh::EndpointAddr as PeerAddr;
+/// The TLS cryptography of a node's connections, for other TLS clients of the
+/// same program.
+pub use iroh::tls::default_provider as tls_crypto_provider;
 pub use limits::ServeLimits;
 pub use network::Network;
 pub use peer::{Peer, Route};

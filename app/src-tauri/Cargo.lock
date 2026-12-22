@@ -3632,6 +3632,7 @@ name = "kimquy-app"
 version = "0.0.0"
 dependencies = [
  "kimquy-api",
+ "kimquy-net",
  "kimquy-node",
  "kimquy-search",
  "rustls",
@@ -3769,7 +3770,6 @@ dependencies = [
  "iroh-blobs",
  "kimquy-content",
  "kimquy-erasure",
- "rustls",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

@@ -11,7 +11,11 @@ use kimquy_content::ContentId;
 use kimquy_content::proof::verify_chunk;
 use kimquy_erasure::ShardId;
 use kimquy_net::audit::{Answer, Challenge};
-use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, NetError, Network, Provider};
+use kimquy_net::{
+  AddressMode, DEFAULT_DHT_PER_RANGE, FETCH_ALPN, NetConfig, NetError, Network, Provider,
+};
+use rustls::NamedGroup;
+use rustls::crypto::CryptoProvider;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -209,6 +213,39 @@ async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
   for node in [server, liar, client] {
     node.shutdown().await?;
   }
+  Ok(())
+}
+
+/// The groups two nodes agree on are the ones a node offers and accepts, so a
+/// peer that knows the post-quantum hybrid alone tests both directions.
+#[tokio::test]
+async fn nodes_connect_with_the_post_quantum_key_exchange_alone() -> TestResult {
+  let node = Network::bind(&config(1, AddressMode::Public, vec![]), provider(false)).await?;
+  let mut hybrid: CryptoProvider = (*iroh::tls::default_provider()).clone();
+  hybrid
+    .kx_groups
+    .retain(|group| group.name() == NamedGroup::X25519MLKEM768);
+  let peer = config(2, AddressMode::Public, vec![])
+    .endpoint_builder()?
+    .crypto_provider(Arc::new(hybrid))
+    .alpns(vec![FETCH_ALPN.to_vec()])
+    .bind()
+    .await?;
+
+  peer.connect(node.addr(), FETCH_ALPN).await?;
+
+  let accepting = peer.clone();
+  let accepted = tokio::spawn(async move {
+    match accepting.accept().await {
+      Some(incoming) => incoming.await.map_err(|e| e.to_string()),
+      None => Err("the endpoint closed".into()),
+    }
+  });
+  let _to_peer = node.connect(peer.addr()).await?;
+  accepted.await??;
+
+  peer.close().await;
+  node.shutdown().await?;
   Ok(())
 }
 

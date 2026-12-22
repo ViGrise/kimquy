@@ -25,6 +25,7 @@ tokio = { workspace = true, features = ["rt", "time"] }
 relay = ["dep:iroh-relay"]
 
 [dev-dependencies]
+rustls.workspace = true
 tempfile.workspace = true
 iroh = { workspace = true, features = ["test-utils"] }
 serde_json.workspace = true

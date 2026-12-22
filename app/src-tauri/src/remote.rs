@@ -8,7 +8,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -50,11 +50,8 @@ impl Remotes {
       Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
       Err(e) => return Err(format!("{}: {e}", file.display())),
     };
-    // rustls offers its ring provider only through this function.
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
     let tls = TlsConfig::builder()
-      .unversioned_rustls_crypto_provider(Arc::new(provider))
+      .unversioned_rustls_crypto_provider(kimquy_net::tls_crypto_provider())
       .build();
     let agent = Agent::config_builder()
       .tls_config(tls)
@@ -224,7 +221,36 @@ fn write(file: &Path, nodes: &[Saved]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-  use super::parse_address;
+  use std::error::Error;
+  use std::net::TcpListener;
+
+  use rustls::NamedGroup;
+  use rustls::server::Acceptor;
+
+  use super::{Remotes, parse_address};
+
+  #[test]
+  fn calls_over_https_offer_the_post_quantum_key_exchange_first() -> Result<(), Box<dyn Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("https://{}/#{}", listener.local_addr()?, "a".repeat(64));
+    let remotes = Remotes::open(std::env::temp_dir().join("kimquy-no-such-folder/remotes.json"))?;
+    let client = std::thread::spawn(move || remotes.add("node", &address).is_err());
+
+    let (mut stream, _) = listener.accept()?;
+    let mut acceptor = Acceptor::default();
+    let groups = loop {
+      acceptor.read_tls(&mut stream)?;
+      if let Some(accepted) = acceptor.accept().map_err(|(e, _)| e)? {
+        let hello = accepted.client_hello();
+        break hello.named_groups().unwrap_or_default().to_vec();
+      }
+    };
+    // The server ends here without a certificate, so the node is not saved.
+    drop(stream);
+    assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
+    assert!(client.join().is_ok_and(|refused| refused));
+    Ok(())
+  }
 
   #[test]
   fn the_line_kimquy_run_prints_is_an_address() {

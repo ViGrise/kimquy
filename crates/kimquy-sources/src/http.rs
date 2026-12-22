@@ -3,7 +3,6 @@
 
 use std::io::{self, Write};
 use std::ops::Range;
-use std::sync::Arc;
 use std::time::Duration;
 
 use ureq::tls::TlsConfig;
@@ -39,7 +38,7 @@ impl Default for HttpSource {
 
 impl HttpSource {
   /// A client that verifies servers against the Mozilla root certificates
-  /// with `ring` for TLS.
+  /// with the TLS cryptography of the node's own connections.
   pub fn new() -> Self {
     Self::default()
   }
@@ -52,13 +51,8 @@ impl HttpSource {
   }
 
   fn with(proxy: Option<Proxy>) -> Self {
-    // rustls offers its ring provider only through this function. What a
-    // source returns is checked against hashes, so key exchange without
-    // post-quantum groups does not change which bytes are accepted.
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
     let tls = TlsConfig::builder()
-      .unversioned_rustls_crypto_provider(Arc::new(provider))
+      .unversioned_rustls_crypto_provider(iroh::tls::default_provider())
       .build();
     let proxied = proxy.is_some();
     let agent = Agent::config_builder()

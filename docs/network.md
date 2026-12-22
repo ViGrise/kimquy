@@ -1,12 +1,24 @@
 # Network
 
-A node is a key pair. A new node joins through several independent paths, none mandatory. This page covers identity, node roles, discovery, the fetch protocol, bootstrap, the wire layer and the defenses against Sybil and poisoning attacks. The formats and protocols are in the [specification](spec.md#4-network).
+A node is a key pair. A new node joins through several independent paths, none mandatory. This page covers identity, connection encryption, node roles, discovery, the fetch protocol, bootstrap, the wire layer and the defenses against Sybil and poisoning attacks. The formats and protocols are in the [specification](spec.md#4-network).
 
 ## Identity
 
 - Node: an Ed25519 key pair, which is also its Iroh endpoint key. `NodeID = BLAKE3(pubkey)`.
 - Catalog: an owner key, one signer key per publishing machine and an offline recovery key, all unlinkable to node keys, and a CatalogID that survives key changes ([keys and identity](catalogs.md#keys-and-identity)).
 - No accounts, registration or CA.
+
+## Connection encryption
+
+Connections between nodes are QUIC with TLS 1.3, encrypted end to end, also when a relay forwards them. Each side proves its node key, and the connection keys come from a fresh key exchange.
+
+| Part | Algorithm | Against a quantum computer |
+| --- | --- | --- |
+| Key exchange | X25519MLKEM768, a hybrid of X25519 and ML-KEM-768, offered first; X25519 and other elliptic curves for a peer without it | With the hybrid, recorded traffic stays unreadable |
+| Node keys and signatures on catalogs, address and holder records, and ratings | Ed25519 | Could be forged |
+| ContentIDs, catalog trees and chunk proofs | BLAKE3, 256 bits | Remain sound |
+
+The HTTP source, and the desktop app when it calls a node on another machine over HTTPS, offer the same key exchange. The server, or the HTTPS proxy in front of a node or relay, decides whether it is used.
 
 ## Node roles
 
