@@ -8,10 +8,8 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
 
-use kimquy_bittorrent::{
-  BitTorrentClient, BitTorrentOptions, BitTorrentSource, PIECE_LEN, torrent_of_file,
-};
-use kimquy_content::{CodecChoice, CompressionOptions};
+use kimquy_bittorrent::{BitTorrentClient, BitTorrentOptions, BitTorrentSource, torrent_of_file};
+use kimquy_content::{BlockSize, CodecChoice, CompressionOptions};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_sources::{Source, group_shards};
 use librqbit::spawn_utils::BlockingSpawner;
@@ -33,6 +31,7 @@ fn encode(file: &Path, stored: &Path) -> Result<(LayoutRecord, Shards), Box<dyn 
   let mut keep = Keep(Vec::new());
   let options = EncodeOptions {
     coding: CodingParams::new(4, 4)?,
+    block_size: None,
     compression: CompressionOptions {
       choice: CodecChoice::None,
       ..CompressionOptions::default()
@@ -60,12 +59,12 @@ async fn a_seeded_file_is_read_from_the_swarm_as_shards() -> TestResult {
 
   // The torrent a publisher creates is the one any BitTorrent tool makes
   // from the same file, name and piece length.
-  let torrent = torrent_of_file(&path, "noise.bin")?;
+  let torrent = torrent_of_file(&path, "noise.bin", BlockSize::MIN)?;
   let reference = create_torrent(
     &path,
     CreateTorrentOptions {
       name: Some("noise.bin"),
-      piece_length: Some(PIECE_LEN as u32),
+      piece_length: Some(BlockSize::MIN.bytes() as u32),
       ..Default::default()
     },
     &BlockingSpawner::new(1),
@@ -124,12 +123,17 @@ async fn a_seeded_file_is_read_from_the_swarm_as_shards() -> TestResult {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_reads_the_rest_of_a_torrent_it_seeds_pieces_of() -> TestResult {
+  reads_the_rest(BlockSize::MIN).await?;
+  reads_the_rest(BlockSize::new(4 << 20).ok_or("no such block")?).await
+}
+
+async fn reads_the_rest(piece_size: BlockSize) -> TestResult {
   let work = tempfile::tempdir()?;
-  let mut noise = vec![0; 3 * PIECE_LEN + 77];
+  let mut noise = vec![0; 3 * piece_size.bytes() + 77];
   blake3::Hasher::new().finalize_xof().fill(&mut noise);
   let path = work.path().join("noise.bin");
   fs::write(&path, &noise)?;
-  let torrent = torrent_of_file(&path, "noise.bin")?;
+  let torrent = torrent_of_file(&path, "noise.bin", piece_size)?;
   let client = |name: &str, peers| {
     Arc::new(BitTorrentClient::new(
       BitTorrentOptions {
@@ -148,7 +152,7 @@ async fn a_client_reads_the_rest_of_a_torrent_it_seeds_pieces_of() -> TestResult
   let peer = whole.listen_addr().ok_or("the seeder does not listen")?;
 
   let holder = client("holder", vec![peer]);
-  let first = noise[..PIECE_LEN].to_vec();
+  let first = noise[..piece_size.bytes()].to_vec();
   holder
     .seed_pieces(&torrent, [0].into(), Arc::new(move |_| Ok(first.clone())))
     .await?;

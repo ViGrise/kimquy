@@ -4,7 +4,7 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use kimquy_bittorrent::torrent_of_file;
-use kimquy_content::ContentId;
+use kimquy_content::{BlockSize, ContentId};
 use serde_json::Value;
 
 #[test]
@@ -19,7 +19,10 @@ fn torrents_match_the_vectors() -> Result<(), Box<dyn Error>> {
     std::fs::write(&file, &bytes)?;
     let name = ContentId::of_file(&file)?.to_string();
     assert_eq!(name, vector["name"].as_str().ok_or("no name")?);
-    let torrent = torrent_of_file(&file, &name)?;
+    let torrent = {
+      let piece = vector["piece_length"].as_u64().and_then(BlockSize::new);
+      torrent_of_file(&file, &name, piece.ok_or("no piece length")?)?
+    };
     assert_eq!(
       torrent.btih(),
       vector["btih"].as_str().ok_or("no btih")?,

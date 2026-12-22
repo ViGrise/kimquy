@@ -5,12 +5,13 @@
 //! with `x-` are extensions: decoding keeps them and encoding writes them back.
 
 use std::fmt;
+use std::ops::Range;
 
 use ciborium::Value;
 use kimquy_content::cbor::{Fields, MapBuilder, canonical_bytes, decode_canonical};
-use kimquy_content::{BLOCK_SIZE, Codec, ContentId, HASH_LEN, group_count, group_range, write_hex};
+use kimquy_content::{BlockSize, Codec, ContentId, HASH_LEN, group_count, group_range, write_hex};
 
-use crate::{CodingParams, ErasureError, shard_size};
+use crate::{CodingParams, ErasureError, auto_block_size, shard_size};
 
 /// Version of the layout record format. Bump it with every change to the format.
 pub const LAYOUT_FORMAT: u64 = 1;
@@ -44,17 +45,29 @@ pub struct LayoutShape {
   pub stored_len: u64,
   /// Coding parameters of every group.
   pub params: CodingParams,
+  /// Bytes of a full shard.
+  pub block_size: BlockSize,
 }
 
 impl LayoutShape {
+  /// Bytes of a full group of the stored stream.
+  pub fn group_size(&self) -> u64 {
+    self.block_size.group_size(self.params.data())
+  }
+
   /// Number of groups.
   pub fn group_count(&self) -> usize {
-    group_count(self.stored_len, self.params.data()) as usize
+    group_count(self.stored_len, self.group_size()) as usize
   }
 
   /// Length of group `group` of the stored stream.
   pub fn group_len(&self, group: usize) -> Option<u64> {
-    group_range(self.stored_len, self.params.data(), group as u64).map(|r| r.end - r.start)
+    self.group_range(group).map(|r| r.end - r.start)
+  }
+
+  /// Where group `group` lies in the stored stream.
+  pub fn group_range(&self, group: usize) -> Option<Range<u64>> {
+    group_range(self.stored_len, self.group_size(), group as u64)
   }
 
   /// Length of each shard of group `group`.
@@ -71,6 +84,7 @@ pub struct LayoutRecord {
   codec: Codec,
   stored_len: u64,
   params: CodingParams,
+  block_size: BlockSize,
   shard_hashes: Vec<[u8; HASH_LEN]>,
   extensions: Vec<(String, Value)>,
 }
@@ -84,6 +98,7 @@ impl LayoutRecord {
     codec: Codec,
     stored_len: u64,
     params: CodingParams,
+    block_size: BlockSize,
     shard_hashes: Vec<[u8; HASH_LEN]>,
   ) -> Result<Self, ErasureError> {
     let layout = Self {
@@ -92,6 +107,7 @@ impl LayoutRecord {
       codec,
       stored_len,
       params,
+      block_size,
       shard_hashes,
       extensions: Vec::new(),
     };
@@ -125,6 +141,21 @@ impl LayoutRecord {
     self.stored_len
   }
 
+  /// Bytes of a full shard.
+  pub fn block_size(&self) -> BlockSize {
+    self.block_size
+  }
+
+  /// Bytes of a piece of the file's torrent. Of a file stored as it is,
+  /// every data shard of a full group is a piece; a compressed file, whose
+  /// shards are no part of the original, takes the pieces its original would.
+  pub fn piece_size(&self) -> BlockSize {
+    match self.codec {
+      Codec::None => self.block_size,
+      Codec::ZstdSeekable { .. } => auto_block_size(&Codec::None, self.original_len, self.params),
+    }
+  }
+
   /// Coding parameters of every group.
   pub fn params(&self) -> CodingParams {
     self.params
@@ -136,6 +167,7 @@ impl LayoutRecord {
       original_len: self.original_len,
       stored_len: self.stored_len,
       params: self.params,
+      block_size: self.block_size,
     }
   }
 
@@ -177,7 +209,7 @@ impl LayoutRecord {
       .uint("original_len", self.original_len)
       .value("codec", codec.build())
       .uint("stored_len", self.stored_len)
-      .uint("block_size", BLOCK_SIZE as u64)
+      .uint("block_size", self.block_size.bytes() as u64)
       .uint("data", self.params.data() as u64)
       .uint("parity", self.params.parity() as u64)
       .bytes("shard_hashes", &self.shard_hashes.concat())
@@ -199,11 +231,9 @@ impl LayoutRecord {
         "unsupported layout format {format}"
       )));
     }
-    if fields.uint("block_size")? != BLOCK_SIZE as u64 {
-      return Err(ErasureError::Layout(
-        "block size differs from this format version".into(),
-      ));
-    }
+    let block_size = BlockSize::new(fields.uint("block_size")?).ok_or_else(|| {
+      ErasureError::Layout("the block size is not a power of two from 1 to 16 MiB".into())
+    })?;
     let content_id = ContentId(fields.hash("content_id")?);
     let original_len = fields.uint("original_len")?;
     let stored_len = fields.uint("stored_len")?;
@@ -242,6 +272,7 @@ impl LayoutRecord {
       codec,
       stored_len,
       params,
+      block_size,
       shard_hashes,
     )?;
     layout.extensions = fields.finish()?;
@@ -263,6 +294,7 @@ mod tests {
       codec,
       3_000_000,
       params,
+      BlockSize::MIN,
       hashes,
     )
   }
@@ -324,6 +356,7 @@ mod tests {
       Codec::None,
       10,
       params,
+      BlockSize::MIN,
       vec![[0; HASH_LEN]],
     );
     assert!(matches!(result, Err(ErasureError::Layout(_))));

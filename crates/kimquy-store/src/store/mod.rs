@@ -14,13 +14,13 @@ mod tables;
 mod whole;
 
 use std::collections::HashMap;
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN, replace_file};
-use kimquy_erasure::{LayoutId, LayoutRecord, LayoutShape, ShardId};
+use kimquy_content::{BlockSize, ContentId, HASH_LEN, replace_file};
+use kimquy_erasure::{HeldShards, LayoutId, LayoutRecord, LayoutShape, ShardId};
 use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
 use compressed::CompressedFrames;
@@ -36,6 +36,9 @@ use tables::{
 pub use whole::LinkedFile;
 
 type Hash = [u8; HASH_LEN];
+
+/// Groups that [`Store::held`] lists at a time when it holds single shards.
+const HELD_RUNS: usize = 1 << 16;
 
 /// Who keeps a file in the store: a subscribed catalog, by its CatalogID, or
 /// a pin. A file stays while any owner keeps it.
@@ -88,6 +91,25 @@ impl Store {
       Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
       Err(e) => Err(e.into()),
     }
+  }
+
+  /// At most `len` bytes of the encoded layout record with `id`, from byte
+  /// `from` on.
+  pub fn layout_part(
+    &self,
+    id: &LayoutId,
+    from: u64,
+    len: usize,
+  ) -> Result<Option<Vec<u8>>, StoreError> {
+    let mut file = match File::open(self.layout_path(&id.0)) {
+      Ok(file) => file,
+      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+      Err(e) => return Err(e.into()),
+    };
+    file.seek(SeekFrom::Start(from))?;
+    let mut part = Vec::new();
+    file.take(len as u64).read_to_end(&mut part)?;
+    Ok(Some(part))
   }
 
   /// Keeps the layout record of a file. Refuses a layout that differs from
@@ -154,7 +176,7 @@ impl Store {
     if self.whole_entry(id.content_id)?.is_some() {
       return self.add_owner(owner, id.content_id);
     }
-    let packed = shard.len() < BLOCK_SIZE;
+    let packed = shard.len() < BlockSize::MIN.bytes();
     let location = if packed {
       self.pack_location(&hash, shard)?
     } else {
@@ -264,6 +286,37 @@ impl Store {
       });
     }
     Ok(ids)
+  }
+
+  /// The shards of a file the store can serve of the groups from `from` on:
+  /// all of them, or the first [`HELD_RUNS`] runs.
+  pub fn held(&self, content: ContentId, from: u32) -> Result<HeldShards, StoreError> {
+    if self.whole_entry(content)?.is_some() {
+      let shape = self.shape(content)?.ok_or(StoreError::NoLayout(content))?;
+      let groups = u32::try_from(shape.group_count()).unwrap_or(u32::MAX);
+      let rest = groups.saturating_sub(from);
+      return Ok(HeldShards::whole(from, rest, shape.params));
+    }
+    let txn = self.db.begin_read()?;
+    let table = txn.open_table(SHARDS)?;
+    let (mut shards, mut groups, mut last, mut next) = (Vec::new(), 0, None, None);
+    for entry in table.range((content.0, from, 0)..=(content.0, u32::MAX, u16::MAX))? {
+      let (_, group, index) = entry?.0.value();
+      if last != Some(group) {
+        if groups == HELD_RUNS {
+          next = Some(group);
+          break;
+        }
+        groups += 1;
+        last = Some(group);
+      }
+      shards.push((group, index));
+    }
+    let mut held = HeldShards::from_sorted(shards);
+    if let Some(next) = next {
+      held.cut(next);
+    }
+    Ok(held)
   }
 
   /// The owners that keep a file.

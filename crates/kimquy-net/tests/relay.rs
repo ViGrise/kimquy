@@ -7,7 +7,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kimquy_erasure::ShardId;
+use kimquy_erasure::{HeldShards, ShardId};
 use kimquy_net::relay::RelayServer;
 use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, Network, Provider};
 
@@ -26,8 +26,8 @@ impl Provider for Objects {
     Ok(None)
   }
 
-  fn held(&self, _content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
-    Ok(vec![])
+  fn held(&self, _content: &[u8; 32], _from: u32) -> io::Result<HeldShards> {
+    Ok(HeldShards::default())
   }
 
   fn merge_head(

@@ -9,7 +9,8 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use kimquy_erasure::{EncodeOptions, ShardId, ShardSink, encode_file};
+use kimquy_content::BlockSize;
+use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_file};
 
 struct Hashes(HashMap<(u32, u16), String>);
 
@@ -43,6 +44,17 @@ fn input(spec: &serde_json::Value) -> Result<Vec<u8>, Box<dyn Error>> {
   }
 }
 
+/// The options a vector sets; the rest keep their defaults.
+fn options(spec: &serde_json::Value) -> Result<EncodeOptions, Box<dyn Error>> {
+  let mut options = EncodeOptions::default();
+  let count = |key: &str| spec[key].as_u64().map(|n| n as usize);
+  if let (Some(data), Some(parity)) = (count("data"), count("parity")) {
+    options.coding = CodingParams::new(data, parity)?;
+  }
+  options.block_size = spec["block_size"].as_u64().and_then(BlockSize::new);
+  Ok(options)
+}
+
 #[test]
 fn layout_vectors_match() -> Result<(), Box<dyn Error>> {
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/layout-v1.json");
@@ -56,7 +68,7 @@ fn layout_vectors_match() -> Result<(), Box<dyn Error>> {
     let encoded = encode_file(
       &original,
       &dir.path().join(format!("{name}.zst")),
-      &EncodeOptions::default(),
+      &options(&vector["options"])?,
       &mut hashes,
     )?;
     let expected = &vector["expected"];

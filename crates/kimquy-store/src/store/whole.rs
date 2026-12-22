@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use kimquy_content::{
   Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, compress_stored_frame,
-  group_range, prepare_stored_stream, read_stored_range, temporary_in,
+  prepare_stored_stream, read_stored_range, temporary_in,
 };
 use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId, shard_size};
 use redb::{ReadableDatabase, ReadableTable};
@@ -181,15 +181,18 @@ impl Store {
     let expected = *layout
       .shard_hash(id.group as usize, usize::from(id.index))
       .ok_or_else(corrupt)?;
-    let data = layout.params().data();
-    let range = group_range(layout.stored_len(), data, u64::from(id.group)).ok_or_else(corrupt)?;
+    let shape = layout.shape();
+    let range = shape.group_range(id.group as usize).ok_or_else(corrupt)?;
+    let group_size = usize::try_from(shape.group_size()).unwrap_or(usize::MAX);
     let frames = self.frames(id.content_id)?;
     let (path, codec) = (&entry.path, layout.codec());
     let read = |range| {
       read_stored_range(path, codec, frames.as_ref(), range, |numbers| {
-        self.compressed.get(id.content_id, numbers, |number| {
-          compress_stored_frame(path, codec, frames.as_ref(), number)
-        })
+        self
+          .compressed
+          .get(id.content_id, numbers, group_size, |number| {
+            compress_stored_frame(path, codec, frames.as_ref(), number)
+          })
       })
     };
     let index = usize::from(id.index);

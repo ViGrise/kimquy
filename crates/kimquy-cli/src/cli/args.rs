@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use kimquy_catalog::{CatalogId, CatalogKind, KeyId};
+use kimquy_catalog::{BlockChoice, CatalogId, CatalogKind, KeyId};
 
 /// Kimquy, a data preservation network: keeps openly licensed and
 /// public-domain content on many independent nodes.
@@ -272,6 +272,10 @@ pub enum CatalogCommand {
     /// Data and parity shards per group, such as 10+30.
     #[arg(long)]
     coding: Option<String>,
+    /// Size of a full shard: auto, by the length of each file, or 1, 2, 4, 8
+    /// or 16 MiB, such as "8 MiB".
+    #[arg(long, value_parser = block_size)]
+    block_size: Option<BlockChoice>,
     /// Live shards per group below which holders rebuild the group.
     #[arg(long)]
     healing_threshold: Option<u16>,
@@ -308,6 +312,10 @@ pub enum CatalogCommand {
     /// Data and parity shards per group, such as 10+30.
     #[arg(long)]
     coding: Option<String>,
+    /// Size of a full shard: auto, by the length of each file, or 1, 2, 4, 8
+    /// or 16 MiB, such as "8 MiB".
+    #[arg(long, value_parser = block_size)]
+    block_size: Option<BlockChoice>,
     /// Live shards per group below which holders rebuild the group.
     #[arg(long)]
     healing_threshold: Option<u16>,
@@ -468,4 +476,9 @@ pub struct BridgeArgs {
   /// Where the relay listens; looked up from its URL when left out.
   #[arg(long)]
   pub relay_addr: Option<SocketAddr>,
+}
+
+fn block_size(text: &str) -> Result<BlockChoice, String> {
+  kimquy_node::parse_block_size(text)
+    .ok_or_else(|| format!("expected {}", kimquy_node::BLOCK_SIZES))
 }

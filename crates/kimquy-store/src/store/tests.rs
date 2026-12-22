@@ -2,7 +2,9 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN};
+use kimquy_content::{BlockSize, ContentId, HASH_LEN};
+
+const BLOCK_SIZE: usize = BlockSize::MIN.bytes();
 use kimquy_erasure::{EncodeOptions, LayoutRecord, ShardId, decode_file, encode_file};
 
 use super::{Owner, Store, StoreError};

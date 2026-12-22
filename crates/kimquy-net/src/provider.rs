@@ -3,21 +3,36 @@
 use std::io;
 
 use kimquy_content::HASH_LEN;
-use kimquy_erasure::ShardId;
+use kimquy_erasure::{HeldShards, ShardId};
 
 /// What a node serves to peers. Each method returns `None` for anything the
 /// node does not hold or may not share. Methods run on a blocking thread.
 pub trait Provider: Send + Sync + 'static {
   /// Bytes whose BLAKE3 hash is `hash`.
   fn object(&self, hash: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
+  /// At most `len` of those bytes, from byte `from` on; none past the end.
+  /// A provider that keeps large objects reads only the part.
+  fn object_part(
+    &self,
+    hash: &[u8; HASH_LEN],
+    from: u64,
+    len: usize,
+  ) -> io::Result<Option<Vec<u8>>> {
+    Ok(self.object(hash)?.map(|bytes| {
+      let from = usize::try_from(from).map_or(bytes.len(), |from| from.min(bytes.len()));
+      let end = bytes.len().min(from.saturating_add(len));
+      bytes[from..end].to_vec()
+    }))
+  }
   /// A shard of a file.
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>>;
   /// What the node knows of a catalog's headers and branch roots.
   fn head(&self, catalog: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
-  /// The `(group, index)` of every shard of the file `content` the node can serve.
-  fn held(&self, content: &[u8; HASH_LEN]) -> io::Result<Vec<(u32, u16)>> {
-    let _ = content;
-    Ok(Vec::new())
+  /// The shards of the file `content` the node can serve of the groups from
+  /// `from` on; all of them, or a part that says where the next begins.
+  fn held(&self, content: &[u8; HASH_LEN], from: u32) -> io::Result<HeldShards> {
+    let _ = (content, from);
+    Ok(HeldShards::default())
   }
   /// Whether `peer` is a holder this node has audited. Such a peer is served
   /// under `serve.upload_rate` alone, outside the readers' limits. It is

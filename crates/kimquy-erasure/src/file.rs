@@ -5,7 +5,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use kimquy_content::{
-  CompressionOptions, ContentId, OriginalWriter, StoredStream, group_ranges, prepare_stored_stream,
+  BlockSize, Codec, CompressionOptions, ContentId, OriginalWriter, StoredStream, group_ranges,
+  prepare_stored_stream,
 };
 
 use crate::group::{GroupDecoder, GroupEncoder};
@@ -39,8 +40,38 @@ pub trait ShardSource {
 pub struct EncodeOptions {
   /// Data and parity shard counts.
   pub coding: CodingParams,
+  /// Bytes of a full shard; chosen by [`auto_block_size`] when `None`.
+  pub block_size: Option<BlockSize>,
   /// Compression of the stored stream.
   pub compression: CompressionOptions,
+}
+
+/// Groups of a file up to which [`auto_block_size`] keeps to smaller blocks.
+const FEW_GROUPS: u64 = 64;
+/// The largest block [`auto_block_size`] takes. A holder with a slow link
+/// still sends one within the time a shard may take.
+const LARGEST_AUTO: u64 = 8 << 20;
+/// Bytes of a group with its parity that [`auto_block_size`] stays within,
+/// since each thread that encodes holds one in memory.
+const LARGEST_AUTO_GROUP: u64 = 320 << 20;
+
+/// The block size of a file whose publisher chose none: the smallest that
+/// cuts its stored stream into 64 groups or fewer, up to 8 MiB. A compressed
+/// file keeps the smallest one, because a node with the original compresses
+/// every frame of a group again to make a shard of it.
+pub fn auto_block_size(codec: &Codec, stored_len: u64, params: CodingParams) -> BlockSize {
+  let mut block = BlockSize::MIN;
+  if !matches!(codec, Codec::None) {
+    return block;
+  }
+  while stored_len > FEW_GROUPS * block.group_size(params.data())
+    && let Some(double) = block.double()
+    && double.bytes() as u64 <= LARGEST_AUTO
+    && double.group_size(params.total()) <= LARGEST_AUTO_GROUP
+  {
+    block = double;
+  }
+  block
 }
 
 /// The result of encoding a file.
@@ -63,11 +94,14 @@ pub fn encode_file(
 ) -> Result<EncodedFile, ErasureError> {
   let stored = prepare_stored_stream(original, compressed_path, &options.compression)?;
   let params = options.coding;
+  let block_size = options
+    .block_size
+    .unwrap_or_else(|| auto_block_size(&stored.codec, stored.len, params));
   let mut input = File::open(&stored.path)?;
   let mut shard_hashes = Vec::new();
   let mut group_bytes = Vec::new();
   let mut encoder = GroupEncoder::new(params);
-  for (group, range) in group_ranges(stored.len, params.data()).enumerate() {
+  for (group, range) in group_ranges(stored.len, block_size.group_size(params.data())).enumerate() {
     group_bytes.resize((range.end - range.start) as usize, 0);
     input.seek(SeekFrom::Start(range.start))?;
     input.read_exact(&mut group_bytes)?;
@@ -83,6 +117,7 @@ pub fn encode_file(
     stored.codec.clone(),
     stored.len,
     params,
+    block_size,
     shard_hashes,
   )?;
   Ok(EncodedFile { layout, stored })
@@ -154,4 +189,36 @@ fn shard_id(content_id: ContentId, group: usize, index: usize) -> Result<ShardId
     group,
     index,
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn blocks_grow_with_the_file_within_what_a_thread_can_hold()
+  -> Result<(), crate::CodingParamsError> {
+    const MIB: u64 = 1 << 20;
+    let default = CodingParams::DEFAULT;
+    let auto = |len, params| auto_block_size(&Codec::None, len, params).bytes() as u64 / MIB;
+    for (len, block) in [
+      (0, 1),
+      (640 * MIB, 1),
+      (640 * MIB + 1, 2),
+      (1280 * MIB + 1, 4),
+      (2560 * MIB + 1, 8),
+      (1 << 50, 8),
+    ] {
+      assert_eq!(auto(len, default), block, "{len} bytes");
+    }
+    // 100 shards of 2 MiB fit, of 4 MiB do not.
+    assert_eq!(auto(1 << 50, CodingParams::new(50, 50)?), 2);
+    let zstd = Codec::ZstdSeekable {
+      library_version: "1.6.0".into(),
+      level: 19,
+      frame_size: 1 << 20,
+    };
+    assert_eq!(auto_block_size(&zstd, 1 << 50, default), BlockSize::MIN);
+    Ok(())
+  }
 }

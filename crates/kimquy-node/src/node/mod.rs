@@ -42,7 +42,6 @@ pub use overview::{Activity, CatalogOverview, Event, Overview};
 pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
-pub(crate) use reads::claims;
 pub use replicate::{Audits, Replication};
 pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
 

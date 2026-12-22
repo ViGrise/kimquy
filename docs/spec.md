@@ -31,7 +31,7 @@ A publisher chooses `zstd-seekable` when it saves at least the catalog's `compre
 
 ### Groups and shards
 
-- The stored stream is cut into groups of `data × 1 MiB` bytes, where `data` is the data shard count; the last group is shorter. A stream of length 0 has no groups.
+- The stored stream is cut into groups of `data × block_size` bytes, where `data` is the data shard count; the last group is shorter. The block size is a power of two from 1 MiB to 16 MiB that the publisher chooses for each file and the layout record carries; readers take it from there. How a publisher's node chooses one is no part of the format ([shard size](storage.md#shard-size)). A stream of length 0 has no groups.
 - Each group is coded into `data` data shards and `parity` parity shards. The shard size is `ceil(group length / data)`, at least 2, rounded up to an even number. Data shard `i` is bytes `[i × size, (i + 1) × size)` of the group, zero-padded to the shard size. Parity shards are the recovery shards of the Reed-Solomon code of `reed-solomon-simd` 3 (the Leopard algorithm over GF(2^16)) for those data shards. Any `data` shards rebuild the group.
 - Shards are numbered within a group from 0: data shards first, then parity shards. A shard is named by `(ContentID, group, index)`, with the group a 32-bit and the index a 16-bit number.
 
@@ -46,7 +46,7 @@ A layout record describes how a file is stored. It is an open CBOR map:
 | `original_len` | integer |
 | `codec` | closed map: `{name: "none"}` or `{name: "zstd-seekable", library_version: text, level: integer, frame_size: 1048576}` |
 | `stored_len` | integer |
-| `block_size` | 1048576 |
+| `block_size` | bytes of a full shard: 1048576, 2097152, 4194304, 8388608 or 16777216 |
 | `data`, `parity` | integers |
 | `shard_hashes` | bytes: the BLAKE3 hash of every shard, 32 bytes each, group by group and in index order within a group |
 
@@ -85,7 +85,7 @@ The header is an open map signed by the current owner key with the domain `kimqu
 | `successor` | optional closed map `{key, signature}`: the public key of the next owner and its signature, with the domain `kimquy-catalog-successor-v2`, over the closed map `{catalog, seq}` of this header |
 | `signature` | the signature of the owner |
 
-**Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect: in a header, the coding the map sets or the built-in 10+30; in a record, the coding of the file's layout record. A record is valid with any threshold of at least 2, and a reader that finds a threshold outside the range of the layout's coding uses the header's threshold if it fits, else 90% of the shards.
+**Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `coding.block_size` (`"auto"`, or a block size in bytes), `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect: in a header, the coding the map sets or the built-in 10+30; in a record, the coding of the file's layout record. A record is valid with any threshold of at least 2, and a reader that finds a threshold outside the range of the layout's coding uses the header's threshold if it fits, else 90% of the shards.
 
 ### Reset
 
@@ -122,18 +122,18 @@ Each branch holds its entries and tombstones in two Merkle search trees keyed by
 
 Nodes connect with Iroh over QUIC. Each protocol is an ALPN; a request opens its own bidirectional stream. An answer starts with a status byte: 0 found, followed by the bytes; 1 not found, with nothing after it; 2 error, followed by at most 1 KiB of UTF-8 text.
 
-### Fetch, `kimquy/fetch/1`
+### Fetch, `kimquy/fetch/2`
 
 A request is a map with exactly one key, at most 1 KiB:
 
 | Key | Asks for | Answer bytes |
 | --- | --- | --- |
-| `object` | the bytes whose BLAKE3 hash is these 32 bytes: a tree node or a layout record | the bytes, checked against the hash; at most 64 MiB |
+| `object`, `from` | the bytes whose BLAKE3 hash is these 32 bytes, a tree node or a layout record, from byte `from` on | the next 1,048,576 bytes; a shorter part, which may be empty, is the last. The parts together are checked against the hash |
 | `shard` | closed map `{content_id, group, index}` | the shard, checked against the layout record |
 | `head` | what the node knows of the catalog with this CatalogID | a catalog head |
-| `held` | which shards of the file with this ContentID the node can serve | a CBOR array of `[group, index]` pairs in ascending order |
+| `held`, `from` | which shards of the file with this ContentID the node can serve of the groups from `from` on | a closed CBOR map: `runs`, an array of `[first, count, indices]` in ascending order, each saying that the node can serve the shards `indices` of each of the `count` groups from `first` on, and `next`, absent in the last part, the group the next part starts from. `indices` is a bitmap in bytes, where shard `i` is bit `i mod 8`, counted from the lowest, of byte `i / 8`, and the last byte is not 0. At most 2 MiB |
 
-Vectors: `tests/vectors/fetch-v1.json`.
+Vectors: `tests/vectors/fetch-v2.json`.
 
 ### DHT, `kimquy/dht/1`
 
@@ -201,7 +201,7 @@ Vectors: `tests/vectors/plugin-v1.json`, with the request lines the node writes 
 
 ### Torrents
 
-The torrent a publisher creates for a file is a BitTorrent v1 single-file torrent whose bencoded info dictionary holds exactly `length` (the file's length in bytes), `name` (the file's ContentID in lowercase hexadecimal), `piece length` (1048576) and `pieces` (the SHA-1 of each 1 MiB piece, the last one shorter), with keys in sorted order. The infohash is the SHA-1 of that dictionary, and the record lists it as the `btih` source of the file in lowercase hexadecimal. The torrent file is a dictionary holding only `info`.
+The torrent a publisher creates for a file is a BitTorrent v1 single-file torrent whose bencoded info dictionary holds exactly `length` (the file's length in bytes), `name` (the file's ContentID in lowercase hexadecimal), `piece length` and `pieces` (the SHA-1 of each piece, the last one shorter), with keys in sorted order. The piece length is the block size of a file stored as `none`, and of a compressed file the block size its publisher's node would choose for the original file stored as `none` ([shard size](storage.md#shard-size)). The infohash is the SHA-1 of that dictionary, and the record lists it as the `btih` source of the file in lowercase hexadecimal. The torrent file is a dictionary holding only `info`.
 
 Vectors: `tests/vectors/torrent-v1.json`, with files of three lengths, their ContentIDs and infohashes.
 

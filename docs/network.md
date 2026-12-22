@@ -58,11 +58,11 @@ The test network (`scripts/testnet/run.py`, [development](development.md#test-ne
 
 ## Fetch protocol
 
-Nodes move data with one Iroh protocol, `kimquy/fetch/1`. Each request opens its own QUIC stream and names one thing: an object by its BLAKE3 hash (catalog tree nodes, layout records), a shard by `(ContentID, group, index)`, what a node knows of a catalog's headers and branch roots by CatalogID, or which shards of a file it can serve by ContentID (`held`, answered with sorted `[group, index]` pairs). The answer is a status byte (found, not found, error) followed by the bytes.
+Nodes move data with one Iroh protocol, `kimquy/fetch/2`. Each request opens its own QUIC stream and names one thing: an object by its BLAKE3 hash (catalog tree nodes, layout records), a shard by `(ContentID, group, index)`, what a node knows of a catalog's headers and branch roots by CatalogID, or which shards of a file it can serve by ContentID (`held`, answered with runs of groups of which it holds the same shards, so a node with the whole file answers in a few bytes). Objects and `held` answers come in parts of about 1 MiB, each a request of its own, so neither limits how long a file may be. The answer is a status byte (found, not found, error) followed by the bytes.
 
 - The receiver checks everything: an object against its hash, a shard against its layout record, and catalog headers against the [owner chain](catalogs.md#key-rotation-and-recovery), so a peer cannot pass off wrong data.
 - What a node serves is decided above the network layer: only content of the catalogs it subscribes to that its blocklists and license rules allow. A failure while reading reaches the peer as a generic error, without local details such as paths.
-- Requests are deterministic CBOR, covered by `tests/vectors/fetch-v1.json`. A change to the wire format takes a new ALPN version.
+- Requests are deterministic CBOR, covered by `tests/vectors/fetch-v2.json`. A change to the wire format takes a new ALPN version.
 
 ## Bootstrap without a server
 

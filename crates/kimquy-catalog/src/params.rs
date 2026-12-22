@@ -6,6 +6,7 @@
 //! and a catalog.
 
 use ciborium::Value;
+use kimquy_content::BlockSize;
 use kimquy_content::cbor::{Fields, MapBuilder};
 use kimquy_erasure::CodingParams;
 
@@ -32,12 +33,23 @@ impl CompressionCodec {
   }
 }
 
+/// Choice of `coding.block_size`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockChoice {
+  /// By the length of each file; see [`kimquy_erasure::auto_block_size`].
+  Auto,
+  /// The same for every file.
+  Fixed(BlockSize),
+}
+
 /// Publisher parameters. A parameter left `None` takes the value of the next
 /// wider scope, or its built-in default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PublisherParams {
   /// `coding.data` and `coding.parity`.
   pub coding: Option<CodingParams>,
+  /// `coding.block_size`: bytes of a full shard.
+  pub block_size: Option<BlockChoice>,
   /// `healing.threshold`: shards per group below which holders rebuild.
   pub healing_threshold: Option<u16>,
   /// `placement.max_share_per_country`, in percent.
@@ -62,6 +74,7 @@ impl PublisherParams {
   pub fn over(&self, base: &Self) -> Self {
     Self {
       coding: self.coding.or(base.coding),
+      block_size: self.block_size.or(base.block_size),
       healing_threshold: self.healing_threshold.or(base.healing_threshold),
       max_share_per_country: self.max_share_per_country.or(base.max_share_per_country),
       max_share_per_network: self.max_share_per_network.or(base.max_share_per_network),
@@ -84,6 +97,7 @@ impl PublisherParams {
   /// override; the others change the stored bytes and live in the layout record.
   pub fn is_replication_only(&self) -> bool {
     self.coding.is_none()
+      && self.block_size.is_none()
       && self.compression_codec.is_none()
       && self.compression_level.is_none()
       && self.compression_min_saving.is_none()
@@ -100,6 +114,13 @@ impl PublisherParams {
         .opt(
           "coding.parity",
           uint(self.coding.map(|c| c.parity() as u64)),
+        )
+        .opt(
+          "coding.block_size",
+          self.block_size.map(|choice| match choice {
+            BlockChoice::Auto => Value::Text("auto".into()),
+            BlockChoice::Fixed(size) => Value::Integer((size.bytes() as u64).into()),
+          }),
         )
         .opt(
           "healing.threshold",
@@ -154,8 +175,22 @@ impl PublisherParams {
         ));
       }
     };
+    let block_size = match fields.take_opt("coding.block_size") {
+      None => None,
+      Some(Value::Text(auto)) if auto == "auto" => Some(BlockChoice::Auto),
+      Some(value) => {
+        let bytes = value.as_integer().and_then(|n| u64::try_from(n).ok());
+        let size = bytes.and_then(BlockSize::new).ok_or_else(|| {
+          CatalogError::Invalid(
+            "coding.block_size must be \"auto\" or a power of two from 1 to 16 MiB".into(),
+          )
+        })?;
+        Some(BlockChoice::Fixed(size))
+      }
+    };
     let params = Self {
       coding,
+      block_size,
       healing_threshold: narrow_opt(fields.uint_opt("healing.threshold")?, "healing.threshold")?,
       max_share_per_country: narrow_opt(
         fields.uint_opt("placement.max_share_per_country")?,

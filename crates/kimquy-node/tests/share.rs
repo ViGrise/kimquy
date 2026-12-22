@@ -4,11 +4,14 @@
 use std::error::Error;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use kimquy_catalog::{CatalogId, License, PublisherParams, RemovalReason};
 use kimquy_content::ContentId;
 use kimquy_erasure::CodingParams;
 use kimquy_node::{FileInfo, HolderStanding, Node, NodeConfig};
+
+const PATIENCE: Duration = Duration::from_secs(5);
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -95,9 +98,9 @@ async fn a_reader_shares_what_it_read_until_the_catalog_removes_it() -> TestResu
 
   let second = reader(folders[3].path(), &publisher, catalog, "").await?;
   let peer = second.network().connect(first.network().addr()).await?;
-  assert_eq!(peer.held(&removed.0).await?.len(), 4);
+  assert_eq!(peer.held(&removed.0, PATIENCE).await?.len(), 4);
   let closed = second.network().connect(silent.network().addr()).await?;
-  assert!(closed.held(&kept.0).await?.is_empty());
+  assert!(closed.held(&kept.0, PATIENCE).await?.is_empty());
 
   // The reader is asked for shards, and counts toward no durability.
   let status = publisher.status(catalog).await?;
@@ -114,7 +117,7 @@ async fn a_reader_shares_what_it_read_until_the_catalog_removes_it() -> TestResu
     .unpublish_file(catalog, removed, RemovalReason::Error, None)?;
   publisher.upkeep().await?;
   first.upkeep().await?;
-  assert!(peer.held(&removed.0).await?.is_empty());
+  assert!(peer.held(&removed.0, PATIENCE).await?.is_empty());
 
   // With the publisher gone, the first reader is the only one with the file.
   publisher.shutdown().await?;
@@ -129,12 +132,12 @@ async fn a_reader_shares_what_it_read_until_the_catalog_removes_it() -> TestResu
   first.shutdown().await?;
   let again = reader(folders[1].path(), &second, catalog, "").await?;
   let peer = second.network().connect(again.network().addr()).await?;
-  assert_eq!(peer.held(&kept.0).await?.len(), 4);
+  assert_eq!(peer.held(&kept.0, PATIENCE).await?.len(), 4);
   again.shutdown().await?;
   let options = "\n[sharing]\ncache = 0\n";
   let emptied = reader(folders[1].path(), &second, catalog, options).await?;
   let peer = second.network().connect(emptied.network().addr()).await?;
-  assert!(peer.held(&kept.0).await?.is_empty());
+  assert!(peer.held(&kept.0, PATIENCE).await?.is_empty());
   emptied.shutdown().await?;
   second.shutdown().await?;
   Ok(())

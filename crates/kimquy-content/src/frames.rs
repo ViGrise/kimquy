@@ -209,7 +209,7 @@ fn zstd_error(e: zeekstd::Error) -> ContentError {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{BLOCK_SIZE, CodecChoice, CompressionOptions, prepare_stored_stream};
+  use crate::{CodecChoice, CompressionOptions, FRAME_SIZE, prepare_stored_stream};
   use std::error::Error;
   use std::fs;
 
@@ -217,10 +217,10 @@ mod tests {
   fn regenerated_ranges_match_the_published_stream_byte_for_byte() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let mut text = Vec::new();
-    for i in 0..(3 * BLOCK_SIZE / 40) {
+    for i in 0..(3 * FRAME_SIZE / 40) {
       text.extend_from_slice(format!("line {i:08} of the Kim Quy archive\n").as_bytes());
     }
-    for len in [text.len(), 2 * BLOCK_SIZE] {
+    for len in [text.len(), 2 * FRAME_SIZE] {
       let original = dir.path().join(format!("archive-{len}.txt"));
       fs::write(&original, &text[..len])?;
       let options = CompressionOptions {

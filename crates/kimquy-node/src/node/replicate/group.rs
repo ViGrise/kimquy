@@ -103,7 +103,7 @@ impl GroupRound<'_, '_> {
 
   pub(super) async fn run(&mut self) -> Result<(), NodeError> {
     let total = self.layout.params().total();
-    let shard_len = shard_size(self.group_len()?, self.layout.params()) as u64;
+    let shard_len = self.shard_len()?;
     let content = self.layout.content_id();
     let placed = self.holders.place(&content, self.group, total);
     let threshold = self.holders.threshold(self.layout, self.record);
@@ -177,12 +177,13 @@ impl GroupRound<'_, '_> {
       return self.keep(wanted, &bytes);
     }
     let hash = self.hash(wanted)?;
+    let len = self.shard_len()?;
     let mut undelivered = false;
     loop {
       match decide(placed, wanted, claims, counted, threshold) {
         Heal::Fetch(holder) => {
           let key = self.holders.keys[holder];
-          if let Some(bytes) = self.peers.shard(key, self.id(wanted), &hash).await {
+          if let Some(bytes) = self.peers.shard(key, self.id(wanted), &hash, len).await {
             self.pace.spend(bytes.len() as u64).await;
             self.keep(wanted, &bytes)?;
             self.report.fetched += 1;
@@ -215,6 +216,10 @@ impl GroupRound<'_, '_> {
     }
   }
 
+  fn shard_len(&self) -> Result<u64, NodeError> {
+    Ok(shard_size(self.group_len()?, self.layout.params()) as u64)
+  }
+
   fn group_len(&self) -> Result<u64, NodeError> {
     self
       .layout
@@ -233,6 +238,7 @@ impl GroupRound<'_, '_> {
     claims: &[Option<BTreeSet<usize>>],
   ) -> Result<bool, NodeError> {
     let params = self.layout.params();
+    let len = self.shard_len()?;
     let mut shards: Vec<Option<Vec<u8>>> = vec![None; params.total()];
     let mut found = 0;
     for (index, slot) in shards.iter_mut().enumerate() {
@@ -247,7 +253,10 @@ impl GroupRound<'_, '_> {
         let mut bytes = None;
         for (holder, claim) in claims.iter().enumerate().skip(1) {
           if bytes.is_none() && claim.as_ref().is_some_and(|s| s.contains(&index)) {
-            bytes = self.peers.shard(self.holders.keys[holder], id, &hash).await;
+            bytes = self
+              .peers
+              .shard(self.holders.keys[holder], id, &hash, len)
+              .await;
             if let Some(bytes) = &bytes {
               self.pace.spend(bytes.len() as u64).await;
             }

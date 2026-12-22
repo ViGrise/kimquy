@@ -33,7 +33,7 @@ pub use header::{CatalogKind, Genesis, Header, Reset, Revoked, Signer, Successor
 pub use keys::{CatalogId, KeyId, PUBLIC_KEY_LEN, PublicKey, SECRET_KEY_LEN, SigningKey};
 pub use license::{Jurisdictions, License};
 pub use merge::{MergedView, Visible};
-pub use params::{CompressionCodec, PublisherParams};
+pub use params::{BlockChoice, CompressionCodec, PublisherParams};
 pub use record::{Record, RemovalReason, SourceRef, Tombstone};
 
 use std::fmt;

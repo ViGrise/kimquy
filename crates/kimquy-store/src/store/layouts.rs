@@ -86,16 +86,25 @@ fn size(layout: &LayoutRecord) -> usize {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use kimquy_content::{Codec, ContentId};
+  use kimquy_content::{BlockSize, Codec, ContentId};
   use kimquy_erasure::{CodingParams, ErasureError};
 
   /// The layout of a file whose shard hashes take 32 MiB.
   fn large(n: u8) -> Result<Arc<LayoutRecord>, ErasureError> {
     let params = CodingParams::new(4, 4)?;
     let groups = (32 << 20) / (params.total() * HASH_LEN);
-    let len = groups as u64 * kimquy_content::group_size(params.data());
+    let len = groups as u64 * BlockSize::MIN.group_size(params.data());
     let hashes = vec![[n; HASH_LEN]; groups * params.total()];
-    LayoutRecord::new(ContentId([n; 32]), len, Codec::None, len, params, hashes).map(Arc::new)
+    LayoutRecord::new(
+      ContentId([n; 32]),
+      len,
+      Codec::None,
+      len,
+      params,
+      BlockSize::MIN,
+      hashes,
+    )
+    .map(Arc::new)
   }
 
   #[test]

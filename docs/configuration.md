@@ -37,7 +37,7 @@ A running node reads the configuration file again when the desktop app, the web 
 
 - **Operator options** live in the node's configuration file and affect only that node. Each `[catalog."<CatalogID>"]` table subscribes the node to that catalog and holds its catalog-scope options; an empty table subscribes with the global values.
 - **Publisher parameters** are signed into the catalog and the layout records, so every holder follows the same values. A publisher sets them per catalog, per publish folder, and per file in a `.kimquy.toml` sidecar. Holders cannot weaken them for content they hold; they only choose whether to hold it.
-- **Protocol constants** are fixed by the format version and are not options: BLAKE3, the 1 MiB block and torrent piece size, 1 MiB compression frames, 1 KiB audit chunks and 8 chunks per challenge.
+- **Protocol constants** are fixed by the format version and are not options: BLAKE3, 1 MiB compression frames, 1 KiB audit chunks and 8 chunks per challenge.
 
 ## Operator option reference
 
@@ -129,7 +129,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `compute.threads` (threads that hash and encode files to publish and compute placement; encoding takes about 40 MiB of memory per thread at the default coding) | global | 0: half of the machine's threads |
+| `compute.threads` (threads that hash and encode files to publish and compute placement; encoding takes 40 MiB of memory per thread at the default coding, and up to 320 MiB for files in 8 MiB blocks) | global | 0: half of the machine's threads |
 
 ### `audits`
 
@@ -170,12 +170,13 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 ## Publisher parameters
 
-Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --healing-threshold --audits-per-day` sets `coding`, `healing.threshold` and `audits.per_holder_per_day` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). A folder or file `healing.threshold` is carried by the file's record and must fit the file's coding; a catalog threshold outside the range of a file's own coding gives way to 90% of that file's shards.
+Every parameter below is part of the signed catalog format. `kimquy catalog create --coding --block-size --healing-threshold --audits-per-day` sets `coding`, `coding.block_size`, `healing.threshold` and `audits.per_holder_per_day` for a catalog; a publish folder's `[[folder]]` table and a file's `.kimquy.toml` sidecar set the folder and file scopes ([publish folders](production.md#publish-folders)). A folder or file `healing.threshold` is carried by the file's record and must fit the file's coding; a catalog threshold outside the range of a file's own coding gives way to 90% of that file's shards.
 
 | Publisher parameter | Scopes | Default |
 | --- | --- | --- |
 | `license` (`default_license` in a folder) | catalog, folder, file | none: files without a license stay pending |
 | `coding.data`, `coding.parity` | catalog, folder, file | 10, 30 |
+| `coding.block_size` (`auto`, or `"1 MiB"`, `"2 MiB"`, `"4 MiB"`, `"8 MiB"` or `"16 MiB"`; [shard size](storage.md#shard-size)) | catalog, folder, file | `auto`: by the length of each file |
 | `healing.threshold` | catalog, folder, file | 36 (90% of the shards) |
 | `placement.max_share_per_country`, `placement.max_share_per_network` | catalog | 25% |
 | `audits.per_holder_per_day` | catalog | 20 |

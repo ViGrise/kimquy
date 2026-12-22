@@ -7,13 +7,14 @@ use std::fs;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kimquy_bittorrent::{
-  BitTorrentClient, BitTorrentOptions, BitTorrentSource, PIECE_LEN, torrent_of_file,
-};
+use kimquy_bittorrent::{BitTorrentClient, BitTorrentOptions, BitTorrentSource, torrent_of_file};
 use kimquy_catalog::{License, PublisherParams, RemovalReason};
+use kimquy_content::BlockSize;
 use kimquy_erasure::CodingParams;
 use kimquy_node::{FileInfo, Node, NodeConfig};
 use kimquy_sources::Source;
+
+const PIECE_LEN: usize = BlockSize::MIN.bytes();
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -168,7 +169,7 @@ async fn a_shard_holder_seeds_the_pieces_it_holds() -> TestResult {
     .map(|id| id.group as usize)
     .collect();
   let (first, last) = (pieces[0], pieces[pieces.len() - 1]);
-  let torrent = torrent_of_file(&path, &content.to_string())?;
+  let torrent = torrent_of_file(&path, &content.to_string(), BlockSize::MIN)?;
   let peer = holder
     .bittorrent_addr()
     .ok_or("the holder does not accept peers")?;
@@ -278,7 +279,7 @@ async fn gives_back(file: &[u8]) -> TestResult {
   let peer = node
     .bittorrent_addr()
     .ok_or("the node does not accept peers")?;
-  let torrent = torrent_of_file(&path, &content.to_string())?;
+  let torrent = torrent_of_file(&path, &content.to_string(), BlockSize::MIN)?;
   let reader = BitTorrentSource::new(Arc::new(BitTorrentClient::new(
     BitTorrentOptions {
       folder: work.path().join("reader"),

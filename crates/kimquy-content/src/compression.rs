@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use zeekstd::{EncodeOptions, FrameSizePolicy};
 
-use crate::{BLOCK_SIZE, ContentError, ContentId};
+use crate::{ContentError, ContentId, FRAME_SIZE};
 
 /// How a file's bytes are stored. Recorded in the layout record so readers
 /// decode the stream and healers can produce the same bytes again.
@@ -16,7 +16,7 @@ pub enum Codec {
   /// The stored stream is the original file.
   None,
   /// The stored stream is the zstd seekable format, one frame per
-  /// [`BLOCK_SIZE`] of original data.
+  /// [`FRAME_SIZE`] of original data.
   ZstdSeekable {
     /// Version of libzstd that produced the stream, such as `1.6.0`.
     library_version: String,
@@ -146,7 +146,7 @@ fn zstd_codec(level: i32) -> Codec {
   Codec::ZstdSeekable {
     library_version: zstd::zstd_safe::version_string().to_string(),
     level,
-    frame_size: BLOCK_SIZE as u32,
+    frame_size: FRAME_SIZE as u32,
   }
 }
 
@@ -155,7 +155,7 @@ fn zstd_codec(level: i32) -> Codec {
 pub(crate) fn encode_options(level: i32) -> EncodeOptions<'static> {
   EncodeOptions::new()
     .compression_level(level)
-    .frame_size_policy(FrameSizePolicy::Uncompressed(BLOCK_SIZE as u32))
+    .frame_size_policy(FrameSizePolicy::Uncompressed(FRAME_SIZE as u32))
 }
 
 fn hash_and_compress(
@@ -169,7 +169,7 @@ fn hash_and_compress(
     .into_encoder(output)
     .map_err(|e| ContentError::Zstd(e.to_string()))?;
   let mut hasher = blake3::Hasher::new();
-  let mut buf = vec![0u8; BLOCK_SIZE];
+  let mut buf = vec![0u8; FRAME_SIZE];
   loop {
     let n = input.read(&mut buf)?;
     if n == 0 {
@@ -319,7 +319,7 @@ mod tests {
   #[test]
   fn incompressible_data_is_stored_as_it_is() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
-    let mut noise = vec![0u8; 3 * BLOCK_SIZE];
+    let mut noise = vec![0u8; 3 * FRAME_SIZE];
     blake3::Hasher::new()
       .update(b"noise")
       .finalize_xof()

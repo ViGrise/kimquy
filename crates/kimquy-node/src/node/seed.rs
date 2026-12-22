@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kimquy_bittorrent::{BitTorrentClient, PIECE_LEN, PieceReader, Share, Torrent};
+use kimquy_bittorrent::{BitTorrentClient, PieceReader, Share, Torrent};
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
-use kimquy_content::{Codec, ContentId, replace_file};
+use kimquy_content::{BlockSize, Codec, ContentId, replace_file};
 use kimquy_erasure::{LayoutRecord, ShardId};
 use kimquy_sources::SourceError;
 use kimquy_store::Store;
@@ -58,7 +58,7 @@ impl Node {
     let bittorrent = self.bittorrent();
     let mut wanted: HashMap<[u8; 20], (Torrent, Kept)> = HashMap::new();
     // Torrents whose pieces the node holds, by infohash, with file lengths.
-    let mut pieced: HashMap<String, u64> = HashMap::new();
+    let mut pieced: HashMap<String, (u64, BlockSize)> = HashMap::new();
     for catalog in self.held()? {
       let Some(head) = self.catalogs.head(&catalog)? else {
         continue;
@@ -101,9 +101,13 @@ impl Node {
           .map_err(|e| NodeError::Unavailable(e.to_string()))?;
         let original = || self.reads.original(&content);
         if let Some(path) = path.filter(|_| seeds).or_else(original) {
+          let Some(piece_size) = self.piece_size(content)? else {
+            continue;
+          };
           let folder = self.folder.clone();
           let file = path.clone();
-          let torrent = tokio::task::spawn_blocking(move || torrent_file(&folder, content, &file))
+          let create = move || torrent_file(&folder, content, &file, piece_size);
+          let torrent = tokio::task::spawn_blocking(create)
             .await
             .map_err(|e| NodeError::Unavailable(e.to_string()))??;
           if listed.contains(&torrent.btih()) {
@@ -126,7 +130,7 @@ impl Node {
               .entry(torrent.infohash)
               .or_insert((torrent, Kept::Pieces(pieces.clone(), content, data)));
           }
-          pieced.insert(btih, layout.original_len());
+          pieced.insert(btih, (layout.original_len(), layout.piece_size()));
         }
       }
     }
@@ -169,6 +173,20 @@ impl Node {
     )
   }
 
+  /// Bytes of a piece of the torrent of `content`, whose layout the node's
+  /// store or its reads hold.
+  fn piece_size(&self, content: ContentId) -> Result<Option<BlockSize>, NodeError> {
+    for store in [&*self.store, &**self.reads.store()] {
+      let layout = store
+        .layout(content)
+        .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+      if let Some(layout) = layout {
+        return Ok(Some(layout.piece_size()));
+      }
+    }
+    Ok(None)
+  }
+
   /// The pieces of the torrent of `content` that are data shards the node
   /// holds, with the file's layout; `None` when it holds none. Shards of the
   /// node's store count when `stored` is set, and those of its reads always.
@@ -197,7 +215,7 @@ impl Node {
       return Ok(None);
     }
     let data = layout.params().data();
-    let full = layout.stored_len() / (data * PIECE_LEN) as u64;
+    let full = layout.stored_len() / layout.shape().group_size();
     let pieces: BTreeSet<u32> = shards
       .into_iter()
       .filter(|id| usize::from(id.index) < data && u64::from(id.group) < full)
@@ -259,10 +277,11 @@ impl SwarmTorrents {
     Torrent::from_bytes(bytes).filter(|t| t.btih() == btih)
   }
 
-  /// Fetches the torrents in `wanted` (file lengths by infohash) that the
+  /// Fetches the torrents in `wanted` (file length and piece size by
+  /// infohash) that the
   /// node lacks, unless earlier fetches still run, and drops the kept ones
   /// that are not in it.
-  fn fetch(&self, client: &Arc<BitTorrentClient>, wanted: HashMap<String, u64>) {
+  fn fetch(&self, client: &Arc<BitTorrentClient>, wanted: HashMap<String, (u64, BlockSize)>) {
     let mut fetching = lock(&self.fetching);
     while fetching.try_join_next().is_some() {}
     if !fetching.is_empty() {
@@ -277,7 +296,7 @@ impl SwarmTorrents {
         let _ = std::fs::remove_file(entry.path());
       }
     }
-    let missing: VecDeque<(String, u64)> = {
+    let missing: VecDeque<(String, (u64, BlockSize))> = {
       let unfit = lock(&self.unfit);
       wanted
         .into_iter()
@@ -293,10 +312,13 @@ impl SwarmTorrents {
       let folder = self.folder.clone();
       fetching.spawn(async move {
         loop {
-          let Some((btih, length)) = lock(&missing).pop_front() else {
+          let Some((btih, (length, piece_size))) = lock(&missing).pop_front() else {
             return;
           };
-          match client.fetch_torrent(&btih, length, FETCH_TIMEOUT).await {
+          match client
+            .fetch_torrent(&btih, length, piece_size, FETCH_TIMEOUT)
+            .await
+          {
             Ok(torrent) => {
               let _ = replace_file(&folder.join(&btih), &torrent.bytes);
             }

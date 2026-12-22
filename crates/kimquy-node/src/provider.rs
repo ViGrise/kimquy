@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex};
 
 use kimquy_catalog::tree::{NodeHash, NodeSource};
 use kimquy_catalog::{CatalogHead, CatalogId};
-use kimquy_erasure::{LayoutId, ShardId};
+use kimquy_erasure::{HeldShards, LayoutId, ShardId};
 use kimquy_net::Provider;
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
-use crate::node::{SharedRatings, claims};
+use crate::node::SharedRatings;
 use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
@@ -101,6 +101,22 @@ impl Provider for NodeProvider {
     Ok(None)
   }
 
+  fn object_part(&self, hash: &[u8; 32], from: u64, len: usize) -> io::Result<Option<Vec<u8>>> {
+    // Layout records of large files are read a part at a time.
+    for store in self.stores() {
+      let part = store.layout_part(&LayoutId(*hash), from, len);
+      if let Some(part) = part.map_err(io::Error::other)? {
+        return Ok(Some(part));
+      }
+    }
+    let node = self.catalogs.nodes().node(&NodeHash(*hash));
+    Ok(node.map_err(io::Error::other)?.map(|bytes| {
+      let start = usize::try_from(from).map_or(bytes.len(), |from| from.min(bytes.len()));
+      let end = bytes.len().min(start.saturating_add(len));
+      bytes[start..end].to_vec()
+    }))
+  }
+
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>> {
     if self.blocked(&id.content_id.0) {
       return Ok(None);
@@ -113,13 +129,14 @@ impl Provider for NodeProvider {
     Ok(None)
   }
 
-  fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
+  fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {
+    let mut held = HeldShards::default();
     if self.blocked(content) {
-      return Ok(Vec::new());
+      return Ok(held);
     }
-    let mut held = Vec::new();
     for store in self.stores() {
-      held.extend(claims(store, kimquy_content::ContentId(*content))?);
+      let kept = store.held(kimquy_content::ContentId(*content), from);
+      held = held.union(kept.map_err(io::Error::other)?);
     }
     Ok(held)
   }

@@ -20,4 +20,4 @@ mod torrent;
 pub use client::{BitTorrentClient, BitTorrentOptions};
 pub use seed::{PieceReader, Share};
 pub use source::BitTorrentSource;
-pub use torrent::{PIECE_LEN, Torrent, torrent_of_file};
+pub use torrent::{Torrent, torrent_of_file};

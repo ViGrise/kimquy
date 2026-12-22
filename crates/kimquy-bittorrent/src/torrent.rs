@@ -1,15 +1,14 @@
 //! The torrent of a published file: a BitTorrent v1 single-file torrent
-//! with 1 MiB pieces whose name is the file's ContentID in hexadecimal, so
-//! anyone with the file computes the same infohash.
+//! whose name is the file's ContentID in hexadecimal and whose piece size
+//! follows from the file's layout, so anyone with both computes the same
+//! infohash.
 
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
+use kimquy_content::BlockSize;
 use sha1::{Digest, Sha1};
-
-/// Bytes per piece.
-pub const PIECE_LEN: usize = 1 << 20;
 
 /// A torrent file and its infohash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,18 +29,27 @@ impl Torrent {
     })
   }
 
+  /// Bytes per piece, as its info dictionary gives them.
+  pub fn piece_size(&self) -> Option<BlockSize> {
+    let key = b"12:piece lengthi";
+    let at = self.bytes.windows(key.len()).position(|w| w == key)? + key.len();
+    let digits = self.bytes[at..].split(|b| *b == b'e').next()?;
+    BlockSize::new(std::str::from_utf8(digits).ok()?.parse().ok()?)
+  }
+
   /// The infohash in lowercase hexadecimal, as `btih` identifiers write it.
   pub fn btih(&self) -> String {
     self.infohash.iter().map(|b| format!("{b:02x}")).collect()
   }
 }
 
-/// The torrent of the file at `path`, named `name`.
-pub fn torrent_of_file(path: &Path, name: &str) -> io::Result<Torrent> {
+/// The torrent of the file at `path`, named `name`, in pieces of
+/// `piece_size`.
+pub fn torrent_of_file(path: &Path, name: &str, piece_size: BlockSize) -> io::Result<Torrent> {
   let mut file = File::open(path)?;
   let mut pieces = Vec::new();
   let mut length: u64 = 0;
-  let mut piece = vec![0; PIECE_LEN];
+  let mut piece = vec![0; piece_size.bytes()];
   loop {
     let filled = fill(&mut file, &mut piece)?;
     if filled == 0 {
@@ -49,7 +57,7 @@ pub fn torrent_of_file(path: &Path, name: &str) -> io::Result<Torrent> {
     }
     length += filled as u64;
     pieces.extend_from_slice(&Sha1::digest(&piece[..filled]));
-    if filled < PIECE_LEN {
+    if filled < piece.len() {
       break;
     }
   }
@@ -61,7 +69,7 @@ pub fn torrent_of_file(path: &Path, name: &str) -> io::Result<Torrent> {
   bytes(&mut info, b"name");
   bytes(&mut info, name.as_bytes());
   bytes(&mut info, b"piece length");
-  integer(&mut info, PIECE_LEN as u64);
+  integer(&mut info, piece_size.bytes() as u64);
   bytes(&mut info, b"pieces");
   bytes(&mut info, &pieces);
   info.push(b'e');

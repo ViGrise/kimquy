@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use kimquy_catalog::{CatalogId, MergedView, Record};
 use kimquy_erasure::LayoutRecord;
+use kimquy_net::MAX_SMALL_OBJECT;
 use kimquy_store::{Owner, StoreError};
 
 use crate::node::pace::Pace;
@@ -133,7 +134,9 @@ impl Node {
   }
 
   /// The layout record of `record`'s file: from the store, memory or a
-  /// holder, checked against the record.
+  /// holder, checked against the record. It grows with the file: 128 bytes
+  /// for each MiB at the default coding and the smallest block. A holder that
+  /// sends far more than any coding in use makes of it is cut off.
   pub(super) async fn layout(
     &self,
     peers: &mut Peers<'_>,
@@ -150,10 +153,13 @@ impl Node {
       let Some(peer) = peers.get(key).await else {
         continue;
       };
-      let fetched = tokio::time::timeout(PEER_TIMEOUT, peer.object(&record.layout_id.0)).await;
+      let most = MAX_SMALL_OBJECT + record.size / 1024;
+      let fetched = peer
+        .object_within(&record.layout_id.0, most, Some(PEER_TIMEOUT))
+        .await;
       let bytes = match fetched {
-        Ok(Ok(Some(bytes))) => bytes,
-        Ok(Err(kimquy_net::NetError::HashMismatch)) => {
+        Ok(Some(bytes)) => bytes,
+        Err(kimquy_net::NetError::HashMismatch) => {
           peers.misbehaved(key);
           continue;
         }

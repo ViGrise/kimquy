@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Weak};
 
-use kimquy_content::{BLOCK_SIZE, Codec, OriginalReader, group_size};
+use kimquy_content::{Codec, FRAME_SIZE, OriginalReader};
 use tokio::runtime::Handle;
 
 use super::cache::GroupCache;
@@ -39,8 +39,8 @@ impl Decoded {
     let mut bytes = Vec::with_capacity(length);
     while bytes.len() < length {
       let at = offset + bytes.len() as u64;
-      let number = at / BLOCK_SIZE as u64;
-      let within = (at % BLOCK_SIZE as u64) as usize;
+      let number = at / FRAME_SIZE as u64;
+      let within = (at % FRAME_SIZE as u64) as usize;
       let block = self.block(number)?;
       let rest = block.get(within..).unwrap_or_default();
       if rest.is_empty() {
@@ -57,8 +57,8 @@ impl Decoded {
       Some(block) => block,
       None => {
         self.blocks.truncate(KEPT_BLOCKS - 1);
-        let start = number * BLOCK_SIZE as u64;
-        (number, self.reader.read_at(start, BLOCK_SIZE)?)
+        let start = number * FRAME_SIZE as u64;
+        (number, self.reader.read_at(start, FRAME_SIZE)?)
       }
     };
     self.blocks.push_front(block);
@@ -158,7 +158,7 @@ impl Read for StoredGroups {
     if buf.is_empty() || self.position >= self.found.layout.stored_len() {
       return Ok(0);
     }
-    let size = group_size(self.found.layout.params().data());
+    let size = self.found.layout.shape().group_size();
     let within = (self.position % size) as usize;
     let bytes = self.group((self.position / size) as usize)?;
     let rest = bytes.get(within..).unwrap_or_default();

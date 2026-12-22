@@ -35,8 +35,8 @@ pub use iroh::EndpointAddr as PeerAddr;
 pub use iroh::tls::default_provider as tls_crypto_provider;
 pub use limits::ServeLimits;
 pub use network::Network;
-pub use peer::{Peer, Route};
-pub use protocol::{FETCH_ALPN, Request};
+pub use peer::{MAX_SMALL_OBJECT, Peer, Route};
+pub use protocol::{FETCH_ALPN, OBJECT_PART, Request, decode_held, encode_held};
 pub use provider::Provider;
 
 /// Errors from the network layer.

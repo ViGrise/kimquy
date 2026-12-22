@@ -30,7 +30,7 @@ Signed by the owner key with the domain prefix `kimquy-catalog-header-v2`:
 | `languages` | Main languages of the content, as BCP 47 tags |
 | `signers` | KeyIDs of the signers allowed to publish branches, at most 64, each with a label (such as the machine or team) |
 | `revoked` | Former signers, at most 64, each with the last branch `seq` whose content stays valid |
-| `defaults` | Publisher parameters for every file that does not override them, under their configuration names: `coding.data`, `coding.parity`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network`, `audits.per_holder_per_day`, `compression.codec`, `compression.level`, `compression.min_saving`, `bittorrent.create_torrent` |
+| `defaults` | Publisher parameters for every file that does not override them, under their configuration names: `coding.data`, `coding.parity`, `coding.block_size`, `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network`, `audits.per_holder_per_day`, `compression.codec`, `compression.level`, `compression.min_saving`, `bittorrent.create_torrent` |
 | `successor` | Set in the last header signed by an owner key that is being retired: the next owner key, with a signature by that key over the CatalogID and `seq` |
 | `signature` | Signature by the owner key over all fields above |
 

@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use kimquy_catalog::{BlockEntry, CatalogKind, DirectoryEntry, PublisherParams, Record};
+use kimquy_catalog::{
+  BlockChoice, BlockEntry, CatalogKind, DirectoryEntry, PublisherParams, Record,
+};
 use kimquy_erasure::CodingParams;
 use kimquy_node::locate::Location;
 use kimquy_node::{
@@ -22,6 +24,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       kind,
       recovery_key_out,
       coding,
+      block_size,
       healing_threshold,
       audits_per_day,
     } => {
@@ -32,6 +35,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
         contact,
         defaults: PublisherParams {
           coding,
+          block_size,
           healing_threshold,
           audits_per_holder_per_day: audits_per_day,
           ..PublisherParams::default()
@@ -63,6 +67,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       homepage,
       languages,
       coding,
+      block_size,
       healing_threshold,
       audits_per_day,
     } => {
@@ -74,6 +79,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
         languages: Some(languages).filter(|all| !all.is_empty()),
         defaults: PublisherParams {
           coding: coding.as_deref().map(parse_coding).transpose()?,
+          block_size,
           healing_threshold,
           audits_per_holder_per_day: audits_per_day,
           ..PublisherParams::default()
@@ -316,6 +322,11 @@ fn print_details(details: &CatalogDetails) {
   }
   if let Some(coding) = header.defaults.coding {
     println!("coding        {}+{}", coding.data(), coding.parity());
+  }
+  match header.defaults.block_size {
+    None => {}
+    Some(BlockChoice::Auto) => println!("block size    auto"),
+    Some(BlockChoice::Fixed(size)) => println!("block size    {size}"),
   }
   if let Some(threshold) = header.defaults.healing_threshold {
     println!("healing below {threshold} shards");

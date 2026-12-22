@@ -11,7 +11,7 @@ use crate::audit::{Answer, Challenge};
 use crate::bans::{Guard, Visitor};
 use crate::exchange::respond;
 use crate::limits::Limiter;
-use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND};
+use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND, OBJECT_PART};
 use crate::work::WorkMessage;
 use crate::{NetError, Provider, Request};
 
@@ -80,10 +80,10 @@ fn refuse(visitor: &Visitor, error: &NetError) -> (u8, Vec<u8>) {
 
 fn answer(provider: &dyn Provider, request: Request) -> io::Result<Option<Vec<u8>>> {
   match request {
-    Request::Object(hash) => provider.object(&hash),
+    Request::Object(hash, from) => provider.object_part(&hash, from, OBJECT_PART),
     Request::Shard(id) => provider.shard(id),
     Request::Head(catalog) => provider.head(&catalog),
-    Request::Held(content) => protocol::encode_held(provider.held(&content)?)
+    Request::Held(content, from) => protocol::encode_held(provider.held(&content, from)?)
       .map(Some)
       .map_err(io::Error::other),
   }

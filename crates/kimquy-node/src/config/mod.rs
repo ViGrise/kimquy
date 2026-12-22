@@ -31,7 +31,7 @@ mod tests;
 pub use about::{OptionInfo, option_info};
 pub use edit::ConfigEdit;
 pub use options::{Applies, OPTIONS, OptionSpec};
-pub use parse::parse_size;
+pub use parse::{BLOCK_SIZES, parse_block_size, parse_size};
 
 use options::{PLUGIN, plugin_of, spec};
 use parse::{TableKind, config_error, read_options};

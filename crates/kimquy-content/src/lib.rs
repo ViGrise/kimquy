@@ -25,12 +25,12 @@ pub use compression::{
 };
 pub use content_id::{ContentId, read_hex, write_hex};
 pub use frames::{FrameTable, compress_stored_frame, read_stored_range};
-pub use groups::{group_count, group_range, group_ranges, group_size};
+pub use groups::{BlockSize, group_count, group_range, group_ranges};
 pub use reader::OriginalReader;
 pub use replace::{TEMPORARY_EXTENSION, replace_file, replace_file_synced, temporary_in};
 
-/// Size of one block, in bytes (1 MiB). A group holds one block per data shard.
-pub const BLOCK_SIZE: usize = 1024 * 1024;
+/// Bytes of original data in a compression frame (1 MiB).
+pub const FRAME_SIZE: usize = 1024 * 1024;
 
 /// Version of the content-addressing format. Bump it with every change to the format.
 pub const FORMAT_VERSION: u8 = 1;

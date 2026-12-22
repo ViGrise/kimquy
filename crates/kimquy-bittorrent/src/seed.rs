@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kimquy_content::BlockSize;
 use kimquy_sources::SourceError;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::dht::Id20;
@@ -19,7 +20,7 @@ use librqbit::{
 
 use crate::client::{BitTorrentClient, unavailable};
 use crate::identifier::infohash_of;
-use crate::torrent::{PIECE_LEN, Torrent};
+use crate::torrent::Torrent;
 
 /// What the client seeds of a torrent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,8 +53,12 @@ impl BitTorrentClient {
     held: BTreeSet<u32>,
     read: PieceReader,
   ) -> Result<(), SourceError> {
+    let piece_size = torrent
+      .piece_size()
+      .ok_or_else(|| unavailable("the torrent's pieces are no blocks of a file"))?;
     let storage = HeldPieces {
       held: held.clone(),
+      piece_len: piece_size.bytes(),
       read,
     };
     self
@@ -89,12 +94,13 @@ impl BitTorrentClient {
   }
 
   /// Fetches the torrent `btih` from its swarm, for seeding pieces of a
-  /// file of `length` bytes. A torrent of other files or other piece
-  /// lengths is [`SourceError::Mismatch`].
+  /// file of `length` bytes in pieces of `piece_size`. A torrent of other
+  /// files or other piece sizes is [`SourceError::Mismatch`].
   pub async fn fetch_torrent(
     &self,
     btih: &str,
     length: u64,
+    piece_size: BlockSize,
     timeout: Duration,
   ) -> Result<Torrent, SourceError> {
     let infohash = infohash_of(btih).ok_or_else(|| SourceError::Identifier(btih.into()))?;
@@ -102,7 +108,7 @@ impl BitTorrentClient {
     let lengths = listed.info.lengths();
     if listed.info.iter_file_lengths().count() != 1
       || lengths.total_length() != length
-      || lengths.default_piece_length() as usize != PIECE_LEN
+      || lengths.default_piece_length() as usize != piece_size.bytes()
     {
       return Err(SourceError::Mismatch);
     }
@@ -253,6 +259,7 @@ impl TorrentStorage for OpenWholeFile {
 #[derive(Clone)]
 struct HeldPieces {
   held: BTreeSet<u32>,
+  piece_len: usize,
   read: PieceReader,
 }
 
@@ -304,13 +311,14 @@ impl TorrentStorage for OpenPieces {
   }
 
   fn pread_exact(&self, _: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
+    let piece_len = self.pieces.piece_len;
     let mut at = offset;
     let mut rest = buf;
     while !rest.is_empty() {
-      let within = (at % PIECE_LEN as u64) as usize;
-      let take = rest.len().min(PIECE_LEN - within);
+      let within = (at % piece_len as u64) as usize;
+      let take = rest.len().min(piece_len - within);
       let (out, after) = rest.split_at_mut(take);
-      self.copy(u32::try_from(at / PIECE_LEN as u64)?, within, out)?;
+      self.copy(u32::try_from(at / piece_len as u64)?, within, out)?;
       at += take as u64;
       rest = after;
     }

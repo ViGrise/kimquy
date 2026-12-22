@@ -28,8 +28,8 @@ pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
 pub use config::{
-  Applies, ConfigEdit, NodeConfig, OPTIONS, OptionInfo, OptionSpec, Origin, Scope, Value,
-  option_info, parse_size,
+  Applies, BLOCK_SIZES, ConfigEdit, NodeConfig, OPTIONS, OptionInfo, OptionSpec, Origin, Scope,
+  Value, option_info, parse_block_size, parse_size,
 };
 pub use control::{CONTROL_FILE, ControlClient};
 pub use editing::{CatalogDetails, CatalogEdit, SignerDetails};

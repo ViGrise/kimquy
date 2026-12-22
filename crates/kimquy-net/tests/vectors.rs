@@ -6,14 +6,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use kimquy_content::ContentId;
-use kimquy_erasure::ShardId;
-use kimquy_net::Request;
+use kimquy_erasure::{CodingParams, HeldShards, ShardId};
 use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::dht::{
   AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
 };
 use kimquy_net::ratings::{self, Ratings};
 use kimquy_net::work::{Offer, WorkMessage};
+use kimquy_net::{Request, decode_held, encode_held};
 use serde_json::{Value, json};
 
 fn hex(bytes: &[u8]) -> String {
@@ -23,7 +23,7 @@ fn hex(bytes: &[u8]) -> String {
 #[test]
 fn fetch_request_vectors_match() -> Result<(), Box<dyn Error>> {
   let requests = [
-    ("object", Request::Object([0x11; 32])),
+    ("object", Request::Object([0x11; 32], 3 << 20)),
     (
       "shard",
       Request::Shard(ShardId {
@@ -33,7 +33,7 @@ fn fetch_request_vectors_match() -> Result<(), Box<dyn Error>> {
       }),
     ),
     ("head", Request::Head([0x33; 32])),
-    ("held", Request::Held([0x44; 32])),
+    ("held", Request::Held([0x44; 32], 70_000)),
   ];
   let mut actual = serde_json::Map::new();
   for (name, request) in requests {
@@ -41,8 +41,17 @@ fn fetch_request_vectors_match() -> Result<(), Box<dyn Error>> {
     assert_eq!(Request::decode(&bytes)?, request);
     actual.insert(name.into(), Value::String(hex(&bytes)));
   }
+  // A whole file of three groups coded 4+4, and part of a longer one.
+  let whole = HeldShards::whole(0, 3, CodingParams::new(4, 4)?);
+  let mut part = HeldShards::from_sorted([(5, 0), (5, 39), (6, 0), (6, 39), (9, 12)]);
+  part.cut(70_000);
+  for (name, held) in [("held_whole", whole), ("held_part", part)] {
+    let bytes = encode_held(held.clone())?;
+    assert_eq!(decode_held(&bytes, 0)?, held);
+    actual.insert(name.into(), Value::String(hex(&bytes)));
+  }
   let actual = json!(actual);
-  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/fetch-v1.json");
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/fetch-v2.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

@@ -44,6 +44,7 @@ fn encode(file: &Path) -> Result<(LayoutRecord, Shards), Box<dyn Error>> {
   let mut keep = Keep(Vec::new());
   let options = EncodeOptions {
     coding: CodingParams::new(4, 4)?,
+    block_size: None,
     compression: CompressionOptions {
       choice: CodecChoice::None,
       ..CompressionOptions::default()

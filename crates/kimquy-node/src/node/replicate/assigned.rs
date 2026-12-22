@@ -151,6 +151,7 @@ pub(super) struct Unsettled<'a> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use kimquy_content::BlockSize;
   use kimquy_erasure::CodingParams;
 
   type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -171,11 +172,12 @@ mod tests {
     let (holders, limits) = (holders(12), Limits::default());
     let placement = Arc::new(Placement::new(&holders, limits));
     let params = CodingParams::new(4, 4)?;
-    let len = 150 * kimquy_content::group_size(4);
+    let len = 150 * BlockSize::MIN.group_size(4);
     let shape = LayoutShape {
       original_len: len,
       stored_len: len,
       params,
+      block_size: BlockSize::MIN,
     };
     let (content, layout) = (ContentId([7; 32]), LayoutId([8; 32]));
     let mut assigned = Assigned::default();
@@ -227,6 +229,7 @@ mod tests {
       original_len: 10,
       stored_len: 10,
       params: CodingParams::new(4, 4)?,
+      block_size: BlockSize::MIN,
     };
     let (content, layout) = (ContentId([7; 32]), LayoutId([8; 32]));
     let mut entries = holders(9);

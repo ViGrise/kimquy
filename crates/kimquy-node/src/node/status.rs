@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::ContentId;
+use kimquy_erasure::HeldShards;
 use kimquy_replicate::healing::live;
 
 use super::Node;
@@ -124,7 +125,7 @@ impl Node {
       let params = layout.params();
       let mut claims_by_holder = vec![self.own_claims(content)?];
       for &key in &holders.keys[1..] {
-        claims_by_holder.push(peers.held(key, content).await.map(<[_]>::to_vec));
+        claims_by_holder.push(peers.held(key, content).await.cloned());
       }
       peers.forget_claims();
       let threshold = holders.threshold(&layout, record);
@@ -178,13 +179,14 @@ impl Node {
     Ok(status)
   }
 
-  /// The `(group, index)` of every shard of `content` this node holds.
-  fn own_claims(&self, content: ContentId) -> Result<Option<Vec<(u32, u16)>>, NodeError> {
-    let shards = self
-      .store
-      .shards_of(content)
-      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    Ok(Some(shards.iter().map(|id| (id.group, id.index)).collect()))
+  /// The shards of `content` this node holds.
+  fn own_claims(&self, content: ContentId) -> Result<Option<HeldShards>, NodeError> {
+    let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+    let mut held = self.store.held(content, 0).map_err(store_error)?;
+    while let Some(next) = held.next() {
+      held.append(self.store.held(content, next).map_err(store_error)?);
+    }
+    Ok(Some(held))
   }
 
   fn holder_statuses(

@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use kimquy_content::{ContentError, ContentId};
 
-/// Bytes of compressed frames kept.
+/// Bytes of compressed frames kept, or twice a group where that is more.
 const KEPT: usize = 64 << 20;
 
 /// Most frames compressed at once: each encoder takes tens of megabytes.
@@ -42,12 +42,12 @@ impl State {
     Some(Arc::clone(frame))
   }
 
-  fn keep(&mut self, key: Key, frame: Frame) {
+  fn keep(&mut self, key: Key, frame: Frame, most: usize) {
     self.turn += 1;
     self.bytes += frame.len();
     self.ready.insert(key, (frame, self.turn));
     self.by_turn.insert(self.turn, key);
-    while self.bytes > KEPT {
+    while self.bytes > most {
       let Some((_, oldest)) = self.by_turn.pop_first() else {
         break;
       };
@@ -80,13 +80,17 @@ impl CompressedFrames {
   }
 
   /// The frames `numbers` of `content`, from memory or made with `compress`,
-  /// several at once.
+  /// several at once. Memory has room for the frames of a group, whose
+  /// stored stream has `group_size` bytes, so holders that ask for its
+  /// shards one after another share the work.
   pub(super) fn get(
     &self,
     content: ContentId,
     numbers: Range<usize>,
+    group_size: usize,
     compress: impl Fn(usize) -> Result<Vec<u8>, ContentError> + Sync,
   ) -> Result<Vec<Frame>, ContentError> {
+    let most = KEPT.max(group_size.saturating_mul(2));
     let next = AtomicUsize::new(numbers.start);
     let work = || {
       let mut made = Vec::new();
@@ -95,7 +99,7 @@ impl CompressedFrames {
         if number >= numbers.end {
           return Ok(made);
         }
-        match self.frame((content, number), &compress) {
+        match self.frame((content, number), most, &compress) {
           Ok(frame) => made.push((number, frame)),
           Err(e) => {
             next.store(numbers.end, Ordering::Relaxed);
@@ -125,6 +129,7 @@ impl CompressedFrames {
   fn frame(
     &self,
     key: Key,
+    most: usize,
     compress: impl Fn(usize) -> Result<Vec<u8>, ContentError>,
   ) -> Result<Frame, ContentError> {
     let mut state = self.state();
@@ -141,7 +146,7 @@ impl CompressedFrames {
     drop(state);
     let place = Place { frames: self, key };
     let frame = Arc::new(compress(key.1)?);
-    self.state().keep(key, Arc::clone(&frame));
+    self.state().keep(key, Arc::clone(&frame), most);
     drop(place);
     Ok(frame)
   }
@@ -189,7 +194,7 @@ mod tests {
     };
     std::thread::scope(|scope| {
       let asks: Vec<_> = (0..20)
-        .map(|_| scope.spawn(|| frames.get(content, 3..9, compress)))
+        .map(|_| scope.spawn(|| frames.get(content, 3..9, 1, compress)))
         .collect();
       for ask in asks {
         let got = ask
@@ -209,9 +214,9 @@ mod tests {
     let frames = CompressedFrames::new();
     let content = ContentId([1; 32]);
     let fail = |_| Err(ContentError::Zstd("no".into()));
-    assert!(frames.get(content, 0..8, fail).is_err());
+    assert!(frames.get(content, 0..8, 1, fail).is_err());
     let quarter = |_| Ok(vec![0; KEPT / 4]);
-    assert_eq!(frames.get(content, 0..8, quarter)?.len(), 8);
+    assert_eq!(frames.get(content, 0..8, 1, quarter)?.len(), 8);
     assert!(frames.state().bytes <= KEPT);
     frames.forget(content);
     let state = frames.state();

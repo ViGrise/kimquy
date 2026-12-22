@@ -104,6 +104,7 @@ fn encode(file: &Path, choice: CodecChoice) -> Result<(LayoutRecord, Keep), Box<
   let mut keep = Keep(Vec::new());
   let options = EncodeOptions {
     coding: CodingParams::new(4, 4)?,
+    block_size: None,
     compression: CompressionOptions {
       choice,
       level: 3,

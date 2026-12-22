@@ -35,5 +35,51 @@
         "0/39": "b283859e6f8c64d95dbec1c80b5acfcd3c3424c0b7fa3f6263ed2cf87e297e07"
       }
     }
+  },
+  {
+    "name": "noise-4-mib-blocks",
+    "input": {
+      "kind": "blake3-xof",
+      "seed": "kimquy layout vector 3",
+      "len": 20971525
+    },
+    "options": {
+      "data": 4,
+      "parity": 4,
+      "block_size": 4194304
+    },
+    "expected": {
+      "content_id": "fe1340665dc98f81da52a0fd95f3daae40737723a8672bb14b4c55c8dfe2a478",
+      "stored_len": 20971525,
+      "layout_id": "6e4e1fcbd3e16113e6b38c516c255950ce4ec85988e4eb7d692e2d1a09e41761",
+      "shards": {
+        "0/0": "b2df0e8048c1ae5e1f09f0754f7a468f345f47ddf71c1c7cc07b0530256c5971",
+        "0/7": "84b5716cd396b2c98d1e75b712fd2efba590085293ddba444782f85d1dd2b37a",
+        "1/0": "10edae71929d92dd7e620b452b6735b6c35ac4e3d8538840769b3d40f94c301d",
+        "1/5": "add54615599ff409eebfddb3c2b8a855159eebe47acb77c6bf7d1ae9a1b8729a"
+      }
+    }
+  },
+  {
+    "name": "noise-auto-2-mib-blocks",
+    "input": {
+      "kind": "blake3-xof",
+      "seed": "kimquy layout vector 4",
+      "len": 67108865
+    },
+    "options": {
+      "data": 1,
+      "parity": 1
+    },
+    "expected": {
+      "content_id": "27d332c5d785b32a5a422fdd9e8167c3c0b5d7902b56e7285daf71e73f94f9af",
+      "stored_len": 67108865,
+      "layout_id": "38ffcadc012dc136034f8fe3e97c1d06e2612c109d359008ed98df94cb1342c6",
+      "shards": {
+        "0/0": "c903a277a03fe8dd359c0bf1f1f5c4deedd5d080f801aa73653e0c1e261827e6",
+        "0/1": "c903a277a03fe8dd359c0bf1f1f5c4deedd5d080f801aa73653e0c1e261827e6",
+        "32/0": "26774de08b1d512b307762d7f99a67ab17b71604fc97c20327830ec36235b15f"
+      }
+    }
   }
 ]

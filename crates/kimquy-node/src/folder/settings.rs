@@ -8,7 +8,7 @@ use kimquy_catalog::{CatalogId, CompressionCodec, License, PublisherParams, Sour
 use kimquy_erasure::CodingParams;
 use toml::{Table, Value};
 
-use crate::{NodeError, parse_license, parse_source};
+use crate::{BLOCK_SIZES, NodeError, parse_block_size, parse_license, parse_source};
 
 /// Suffix of a file's sidecar.
 pub const SIDECAR_SUFFIX: &str = ".kimquy.toml";
@@ -202,14 +202,20 @@ fn read_settings(
     let mut coding = coding;
     let data = take_count(&mut coding, "data")?;
     let parity = take_count(&mut coding, "parity")?;
+    settings.encoding.block_size = take_text(&mut coding, "block_size")?
+      .map(|text| {
+        parse_block_size(&text).ok_or_else(|| invalid(&name("coding.block_size"), BLOCK_SIZES))
+      })
+      .transpose()?;
     no_more(&coding, &name("coding"))?;
-    let (Some(data), Some(parity)) = (data, parity) else {
-      return Err(invalid(&name("coding"), "both data and parity"));
+    settings.encoding.coding = match (data, parity) {
+      (None, None) => None,
+      (Some(data), Some(parity)) => Some(
+        CodingParams::new(data, parity)
+          .map_err(|e| NodeError::Config(format!("{}: {e}", name("coding"))))?,
+      ),
+      _ => return Err(invalid(&name("coding"), "both data and parity")),
     };
-    settings.encoding.coding = Some(
-      CodingParams::new(data, parity)
-        .map_err(|e| NodeError::Config(format!("{}: {e}", name("coding"))))?,
-    );
   }
   if let Some(mut compression) = take_table(&mut table, "compression")? {
     settings.encoding.compression_codec = match take_text(&mut compression, "codec")?.as_deref() {

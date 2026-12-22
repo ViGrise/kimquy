@@ -6,12 +6,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kimquy_bittorrent::PIECE_LEN;
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, canonical_bytes, decode_canonical};
 use kimquy_content::{Codec, ContentId, replace_file};
@@ -269,7 +267,7 @@ impl SharedReads {
   /// compressed file, or of one smaller than a full group.
   pub(super) fn keep_original(&self, layout: &LayoutRecord, file: &Path) -> Result<(), NodeError> {
     let content = layout.content_id();
-    let full_group = (layout.params().data() * PIECE_LEN) as u64;
+    let full_group = layout.shape().group_size();
     let pieces = matches!(layout.codec(), Codec::None) && layout.stored_len() >= full_group;
     let length = layout.original_len();
     let owes = |kept: &Kept| kept.taken > 0 && kept.bytes + length <= self.limit();
@@ -470,12 +468,6 @@ impl Node {
     }
     Ok(())
   }
-}
-
-/// The shards of `content` in `store`, as peers are told of them.
-pub(crate) fn claims(store: &Store, content: ContentId) -> io::Result<Vec<(u32, u16)>> {
-  let shards = store.shards_of(content).map_err(io::Error::other)?;
-  Ok(shards.into_iter().map(|id| (id.group, id.index)).collect())
 }
 
 #[cfg(test)]

@@ -5,14 +5,16 @@ use std::error::Error;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use iroh::tls::CaTlsConfig;
 use kimquy_content::ContentId;
 use kimquy_content::proof::verify_chunk;
-use kimquy_erasure::ShardId;
+use kimquy_erasure::{HeldShards, ShardId};
 use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::{
-  AddressMode, DEFAULT_DHT_PER_RANGE, FETCH_ALPN, NetConfig, NetError, Network, Provider,
+  AddressMode, DEFAULT_DHT_PER_RANGE, FETCH_ALPN, NetConfig, NetError, Network, OBJECT_PART,
+  Provider,
 };
 use rustls::NamedGroup;
 use rustls::crypto::CryptoProvider;
@@ -56,15 +58,14 @@ impl Provider for Fixed {
     }))
   }
 
-  fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
-    Ok(
-      self
-        .shards
-        .keys()
-        .filter(|id| &id.content_id.0 == content)
-        .map(|id| (id.group, id.index))
-        .collect(),
-    )
+  fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {
+    let shards = self.shards.keys();
+    let mut held: Vec<_> = shards
+      .filter(|id| &id.content_id.0 == content && id.group >= from)
+      .map(|id| (id.group, id.index))
+      .collect();
+    held.sort_unstable();
+    Ok(HeldShards::from_sorted(held))
   }
 
   fn merge_head(
@@ -170,6 +171,35 @@ async fn readers_are_served_at_the_peer_rate_and_audited_holders_are_not() -> Te
 }
 
 #[tokio::test]
+async fn a_large_object_arrives_whole_in_parts() -> TestResult {
+  let mut fixed = Fixed::default();
+  let mut hashes = Vec::new();
+  for len in [2 * OBJECT_PART, 2 * OBJECT_PART + 77] {
+    let bytes: Vec<u8> = (0..len).map(|n| (n % 251) as u8).collect();
+    let hash = *blake3::hash(&bytes).as_bytes();
+    hashes.push((hash, bytes.clone()));
+    fixed.objects.insert(hash, bytes);
+  }
+  let server = Network::bind(&config(1, AddressMode::Public, vec![]), Arc::new(fixed)).await?;
+  let client = Network::bind(
+    &config(3, AddressMode::Public, vec![]),
+    Arc::new(Fixed::default()),
+  )
+  .await?;
+  let peer = client.connect(server.addr()).await?;
+  for (hash, bytes) in hashes {
+    assert!(peer.object(&hash).await? == Some(bytes), "wrong bytes");
+    let most = 2 * OBJECT_PART as u64 - 1;
+    let limited = peer.object_within(&hash, most, None).await;
+    assert!(matches!(limited, Err(NetError::Protocol(_))));
+  }
+  for node in [server, client] {
+    node.shutdown().await?;
+  }
+  Ok(())
+}
+
+#[tokio::test]
 async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
   let server = Network::bind(&config(1, AddressMode::Public, vec![]), provider(false)).await?;
   let liar = Network::bind(&config(2, AddressMode::Public, vec![]), provider(true)).await?;
@@ -194,8 +224,10 @@ async fn a_node_fetches_what_a_peer_holds_and_checks_objects() -> TestResult {
     index: 31,
   };
   assert_eq!(peer.shard(shard).await?, Some(vec![1, 2, 3, 4]));
-  assert_eq!(peer.held(&[7; 32]).await?, vec![(2, 31)]);
-  assert_eq!(peer.held(&[8; 32]).await?, vec![]);
+  let patience = Duration::from_secs(5);
+  let held = peer.held(&[7; 32], patience).await?;
+  assert_eq!(held, HeldShards::from_sorted([(2, 31)]));
+  assert!(peer.held(&[8; 32], patience).await?.is_empty());
   assert_eq!(peer.head(&[5; 32]).await?, Some(b"heads".to_vec()));
 
   // A provider failure reaches the peer without its local details.

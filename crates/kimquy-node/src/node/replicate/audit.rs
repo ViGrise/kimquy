@@ -138,13 +138,16 @@ impl Node {
       if claims.is_empty() {
         continue;
       }
-      let claims = claims.to_vec();
+      let claims = claims.clone();
       let Ok(Some(layout)) = self.layout(&mut peers, holders, record).await else {
         continue;
       };
-      let (group, mut index) = claims[pick(claims.len())];
+      let picked = claims.nth(pick(claims.len() as usize) as u64);
+      let Some((group, mut index)) = picked else {
+        continue;
+      };
       let params = layout.params();
-      if claims.iter().filter(|(g, _)| *g == group).count() >= params.total() {
+      if claims.of_group(group).len() >= params.total() {
         // A holder of the whole group computes parity shards from its data
         // shards, so a data shard proves as much at a fraction of the work.
         index = pick(params.data()) as u16;

@@ -9,13 +9,16 @@
 
 mod file;
 mod group;
+mod held;
 mod layout;
 mod params;
 
 pub use file::{
-  EncodeOptions, EncodedFile, ShardId, ShardSink, ShardSource, decode_file, encode_file,
+  EncodeOptions, EncodedFile, ShardId, ShardSink, ShardSource, auto_block_size, decode_file,
+  encode_file,
 };
 pub use group::{GroupDecoder, GroupEncoder, encode_group, reconstruct_group, shard_size};
+pub use held::{HeldRun, HeldShards};
 pub use layout::{LAYOUT_FORMAT, LayoutId, LayoutRecord, LayoutShape};
 pub use params::{CodingParams, CodingParamsError};
 

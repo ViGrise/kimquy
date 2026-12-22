@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
+use kimquy_catalog::BlockChoice;
+use kimquy_content::BlockSize;
 use toml::{Table, Value as Toml};
 
 use super::Value;
@@ -94,6 +96,17 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
     (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
     (Kind::Flag, _) => return Err(wrong("true or false")),
   })
+}
+
+/// The values [`parse_block_size`] takes, for messages.
+pub const BLOCK_SIZES: &str = "\"auto\", or 1, 2, 4, 8 or 16 MiB, such as \"8 MiB\"";
+
+/// A `coding.block_size`: `auto` or a size.
+pub fn parse_block_size(text: &str) -> Option<BlockChoice> {
+  if text.trim() == "auto" {
+    return Some(BlockChoice::Auto);
+  }
+  BlockSize::new(parse_size(text)?).map(BlockChoice::Fixed)
 }
 
 /// Reads a size such as `500 GiB`, `2 TB` or `1048576`.

@@ -12,12 +12,12 @@ use std::time::Instant;
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::{ContentId, OriginalWriter};
-use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId};
+use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId, shard_size};
 use kimquy_replicate::standing::LOST_FOR;
 use kimquy_sources::SourceError;
 
 use super::reads::SharedReads;
-use super::replicate::{Holders, Peers};
+use super::replicate::{Holders, Peers, of_group};
 use super::{Node, now};
 use crate::Scope;
 use crate::config::SourcePurpose;
@@ -259,6 +259,7 @@ impl Node {
     let params = layout.params();
     let content = layout.content_id();
     let group_len = layout.group_len(group).unwrap_or_default();
+    let shard_len = shard_size(group_len, params) as u64;
     let mut deadline = self
       .config()
       .reader_patience(catalog, group_len)?
@@ -300,14 +301,10 @@ impl Node {
         found = params.data();
         break 'holders;
       }
-      let claimed: Vec<usize> = match peers.held(key, content).await {
-        Some(pairs) => pairs
-          .iter()
-          .filter(|&&(g, _)| g as usize == group)
-          .map(|&(_, index)| usize::from(index))
-          .collect(),
-        None => continue,
+      let Some(claims) = peers.held(key, content).await else {
+        continue;
       };
+      let claimed = of_group(claims, group);
       for index in claimed {
         if found == params.data() {
           break;
@@ -324,7 +321,9 @@ impl Node {
           break 'holders;
         }
         if shards.get(index).is_some_and(Option::is_none)
-          && let Some(bytes) = peers.shard_before(key, id(index), hash, deadline).await
+          && let Some(bytes) = peers
+            .shard_before(key, id(index), hash, shard_len, deadline)
+            .await
         {
           shards[index] = Some(bytes);
           found += 1;

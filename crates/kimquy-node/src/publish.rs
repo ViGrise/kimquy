@@ -13,10 +13,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kimquy_bittorrent::{Torrent, torrent_of_file};
 use kimquy_catalog::tree::{self, FolderNodes, Key};
 use kimquy_catalog::{
-  Branch, BranchEdit, BranchRoot, CatalogHead, CatalogId, CatalogKind, CompressionCodec, Entry,
-  KeyId, License, PublicKey, PublisherParams, Record, RemovalReason, SourceRef, Tombstone,
+  BlockChoice, Branch, BranchEdit, BranchRoot, CatalogHead, CatalogId, CatalogKind,
+  CompressionCodec, Entry, KeyId, License, PublicKey, PublisherParams, Record, RemovalReason,
+  SourceRef, Tombstone,
 };
-use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file, temporary_in};
+use kimquy_content::{
+  BlockSize, CodecChoice, CompressionOptions, ContentId, replace_file, temporary_in,
+};
 use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
@@ -626,7 +629,7 @@ impl Publisher {
     }
     let mut sources = info.sources;
     if params.create_torrent.unwrap_or(true) {
-      let btih = torrent_file(&self.folder, content_id, file)?.btih();
+      let btih = torrent_file(&self.folder, content_id, file, layout.piece_size())?.btih();
       if !sources.iter().any(|s| s.scheme == "btih" && s.id == btih) {
         sources.push(SourceRef {
           scheme: "btih".into(),
@@ -752,6 +755,10 @@ pub(crate) fn encode_options(params: &PublisherParams) -> EncodeOptions {
   let compression = defaults.compression;
   EncodeOptions {
     coding: params.coding.unwrap_or(defaults.coding),
+    block_size: match params.block_size {
+      None | Some(BlockChoice::Auto) => None,
+      Some(BlockChoice::Fixed(size)) => Some(size),
+    },
     compression: CompressionOptions {
       choice: match params.compression_codec {
         None => compression.choice,
@@ -840,17 +847,21 @@ pub(crate) fn kept_torrent(store_folder: &Path, content: ContentId) -> Option<St
 
 /// The torrent of `file`, whose ContentID is `content`: kept in the store
 /// folder, or created from the file and kept. A torrent depends only on the
-/// file's bytes, so a kept one stays valid.
+/// file's bytes and the size of its pieces, so a kept one of that size stays
+/// valid.
 pub(crate) fn torrent_file(
   store_folder: &Path,
   content: ContentId,
   file: &Path,
+  piece_size: BlockSize,
 ) -> Result<Torrent, NodeError> {
   let kept = store_folder.join(TORRENTS_FOLDER).join(content.to_string());
-  if let Some(torrent) = fs::read(&kept).ok().and_then(Torrent::from_bytes) {
+  if let Some(torrent) = fs::read(&kept).ok().and_then(Torrent::from_bytes)
+    && torrent.piece_size() == Some(piece_size)
+  {
     return Ok(torrent);
   }
-  let torrent = torrent_of_file(file, &content.to_string())?;
+  let torrent = torrent_of_file(file, &content.to_string(), piece_size)?;
   replace_file(&kept, &torrent.bytes)?;
   Ok(torrent)
 }

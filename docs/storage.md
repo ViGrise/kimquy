@@ -14,13 +14,26 @@ libzstd gives the same output for the same version and parameters, but not acros
 
 ## Groups and erasure coding
 
-The stored stream (compressed or original) is cut into groups of up to one 1 MiB block per data shard, 10 MiB at the default. The last group of a file is usually shorter.
+The stored stream (compressed or original) is cut into groups of one block per data shard: 10 MiB with the default 10 data shards and the smallest block, 1 MiB. The last group of a file is usually shorter.
 
-Each group is Reed-Solomon coded into data and parity shards; the catalog sets the counts, by default 10 data + 30 parity. Shard size is the group length divided by the data shard count, rounded up to an even number of bytes, so a short group is never padded to 10 MiB. Any set of shards as large as the data shard count reconstructs the group. At the default the network stores 4x the stored stream, and each holder keeps at most one shard of a group, a tenth of it. Every file is coded this way, however small: whole copies would need 18 copies to match the default [durability target](replication.md#durability-target).
+Each group is Reed-Solomon coded into data and parity shards; the catalog sets the counts, by default 10 data + 30 parity. Shard size is the group length divided by the data shard count, rounded up to an even number of bytes, so a short group is never padded to a full one. Any set of shards as large as the data shard count reconstructs the group. At the default the network stores 4x the stored stream, and each holder keeps at most one shard of a group, a tenth of it. Every file is coded this way, however small: whole copies would need 18 copies to match the default [durability target](replication.md#durability-target).
+
+### Shard size
+
+A full shard holds one block, and `coding.block_size` sets its size for a catalog, a folder or a file: `auto`, the default, or 1, 2, 4, 8 or 16 MiB. With `auto` the publisher's node takes the smallest block that cuts the stored stream into 64 groups or fewer. At the default coding:
+
+| Stored stream | Block |
+| --- | --- |
+| up to 640 MiB | 1 MiB |
+| up to 1.25 GiB | 2 MiB |
+| up to 2.5 GiB | 4 MiB |
+| longer | 8 MiB |
+
+Larger blocks mean fewer shards to place, count and list, and layout records that take less memory. They cost memory while a group is encoded, about 40 blocks per thread at the default coding, and a reader of a small range fetches a larger group. `auto` therefore stops at 8 MiB, and earlier where a group with its parity would take more than 320 MiB. A compressed file keeps 1 MiB blocks with `auto`, because a node with the original compresses the frames of a group again to make a shard of it. The layout record carries the size, so files of any size live side by side in a catalog, and a file keeps the one it was published with.
 
 ## Layout record
 
-Per ContentID, the codec, the stored stream length, the coding parameters and the BLAKE3 hash of every shard of every group. `LayoutID = BLAKE3(layout record)`, and the catalog record signed by the publisher carries both ContentID and LayoutID. Every shard, parity shards included, is verified against the layout before it is used or stored, and audits check shards against it. A record takes about 1.3 KB for each 10 MiB of the stored stream at the default coding; a node keeps the records it used last in memory, up to 128 MiB, and reads the others from the store folder when it needs them. A reader that has read a whole file also checks the decompressed bytes against the ContentID, which catches a layout that does not match its file.
+Per ContentID, the codec, the stored stream length, the coding parameters and the BLAKE3 hash of every shard of every group. `LayoutID = BLAKE3(layout record)`, and the catalog record signed by the publisher carries both ContentID and LayoutID. Every shard, parity shards included, is verified against the layout before it is used or stored, and audits check shards against it. A record takes about 1.3 KB for each group at the default coding, 16 MB for each TB of a file in 8 MiB blocks, and it is fetched in parts, so the length of a file is limited by the memory for its record alone; a node keeps the records it used last in memory, up to 128 MiB, and reads the others from the store folder when it needs them. A reader that has read a whole file also checks the decompressed bytes against the ContentID, which catches a layout that does not match its file.
 
 ## Whole files on a node
 

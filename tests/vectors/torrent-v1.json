@@ -1,20 +1,29 @@
 {
-  "description": "BitTorrent v1 single-file torrents a publisher creates: 1 MiB pieces, named by the file's ContentID in hexadecimal. Each file is `length` bytes where byte i is i mod 251.",
+  "description": "BitTorrent v1 single-file torrents a publisher creates: pieces of `piece_length` bytes, named by the file's ContentID in hexadecimal. Each file is `length` bytes where byte i is i mod 251.",
   "files": [
     {
       "length": 3,
       "name": "e1be4d7a8ab5560aa4199eea339849ba8e293d55ca0a81006726d184519e647f",
-      "btih": "9d951443f4f9222b2d0c1843fa9ff15e2cef494d"
+      "btih": "9d951443f4f9222b2d0c1843fa9ff15e2cef494d",
+      "piece_length": 1048576
     },
     {
       "length": 1048576,
       "name": "74cb441fd087764ca9c3694da742ebe30cbeb3060a17009ca81825c7a8d10343",
-      "btih": "a8aa56de3b652ca8e240a103ae59460c68c5856f"
+      "btih": "a8aa56de3b652ca8e240a103ae59460c68c5856f",
+      "piece_length": 1048576
     },
     {
       "length": 2098152,
       "name": "31aaee92a392200b0efcd369ee9c552a71a0379ef4a154bed6dfa5228c923d99",
-      "btih": "2b27e6e6f0992daae3a9fd10bf702ba152b295be"
+      "btih": "2b27e6e6f0992daae3a9fd10bf702ba152b295be",
+      "piece_length": 1048576
+    },
+    {
+      "length": 9437189,
+      "piece_length": 4194304,
+      "name": "e11450dc26fdc8b2c25371e1ba3938ff1251e865968608e20140add7c40a6fde",
+      "btih": "76befd1731bb528ec2f626e29214164ebd3853b1"
     }
   ]
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kimquy_catalog::{CatalogId, License, PublisherParams, SourceRef};
-use kimquy_erasure::{CodingParams, ShardId};
+use kimquy_erasure::{CodingParams, HeldShards, ShardId};
 use kimquy_net::{AddressMode, NetConfig, Network, Provider};
 use kimquy_node::locate::Location;
 use kimquy_node::{
@@ -49,8 +49,8 @@ impl Provider for Liar {
     })
   }
 
-  fn held(&self, content: &[u8; 32]) -> io::Result<Vec<(u32, u16)>> {
-    self.0.held(content)
+  fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {
+    self.0.held(content, from)
   }
 
   fn head(&self, catalog: &[u8; 32]) -> io::Result<Option<Vec<u8>>> {

@@ -80,7 +80,7 @@ mod tests {
   use std::fs::{self, File};
 
   use super::*;
-  use crate::{BLOCK_SIZE, prepare_stored_stream};
+  use crate::{FRAME_SIZE, prepare_stored_stream};
 
   #[test]
   fn any_range_of_a_compressed_file_reads_as_the_original() -> Result<(), Box<dyn Error>> {
@@ -102,8 +102,8 @@ mod tests {
     for (offset, length) in [
       (10, 100),
       (5_000, 100),
-      (BLOCK_SIZE - 50, 100),
-      (2 * BLOCK_SIZE + 7, 300_000),
+      (FRAME_SIZE - 50, 100),
+      (2 * FRAME_SIZE + 7, 300_000),
       (0, 64),
       (text.len() - 10, 100),
       (text.len() + 5, 100),

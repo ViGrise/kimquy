@@ -169,6 +169,10 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
     data.join("own.txt.kimquy.toml"),
     "coding = { data = 2, parity = 2 }\nhealing.threshold = 3\nbittorrent.create_torrent = true\n",
   )?;
+  fs::write(
+    data.join("folder.txt.kimquy.toml"),
+    "coding.block_size = \"8 MiB\"\n",
+  )?;
   let config = NodeConfig::parse(&format!(
     "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\nhealing.threshold = 30\nbittorrent.create_torrent = false\n",
     data.display()
@@ -193,6 +197,12 @@ async fn healing_and_torrent_settings_follow_the_folder_and_the_sidecar() -> Tes
   assert_eq!(folder.published.first, ["folder.txt", "own.txt"]);
   assert_eq!(folder.skipped.total, 1, "{:?}", folder.skipped);
   assert_eq!(listed("folder.txt")?, (Some(30), false));
+  let block_size = |name: &str| -> Result<usize, Box<dyn Error>> {
+    let content = kimquy_content::ContentId::of_file(&data.join(name))?;
+    let layout = publisher.store().layout(content)?.ok_or("no layout")?;
+    Ok(layout.block_size().bytes() >> 20)
+  };
+  assert_eq!((block_size("folder.txt")?, block_size("own.txt")?), (8, 1));
   assert_eq!(listed("own.txt")?, (Some(3), true));
 
   // Settings that change reach the record, though the content stays the same;
