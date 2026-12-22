@@ -8,8 +8,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kimquy_sources::SourceError;
+use librqbit::dht::DhtPersistenceConfig;
 use librqbit::limits::LimitsConfig;
-use librqbit::{ListenerOptions, Session, SessionOptions};
+use librqbit::{DhtSessionConfig, ListenerOptions, Session, SessionOptions};
 use tokio::runtime::Handle;
 use tokio::sync::OnceCell;
 
@@ -47,6 +48,10 @@ pub struct BitTorrentClient {
   pub(crate) reading: tokio::sync::Mutex<()>,
 }
 
+/// File in the client's folder that keeps its DHT node ID, port and routing
+/// table across runs.
+const DHT_FILE: &str = "dht.json";
+
 pub(crate) fn unavailable(e: impl std::fmt::Display) -> SourceError {
   SourceError::Unavailable(e.to_string())
 }
@@ -77,7 +82,15 @@ impl BitTorrentClient {
       .get_or_try_init(|| async {
         std::fs::create_dir_all(&self.options.folder)?;
         let options = SessionOptions {
-          dht: self.options.dht.then(Default::default),
+          // The DHT state stays in the client's folder: the default place is
+          // one per account, which only one client at a time may hold.
+          dht: self.options.dht.then(|| DhtSessionConfig {
+            persistence: Some(DhtPersistenceConfig {
+              config_filename: Some(self.options.folder.join(DHT_FILE)),
+              ..Default::default()
+            }),
+            ..Default::default()
+          }),
           persistence: None,
           listen: self.options.listen.map(|listen_addr| ListenerOptions {
             listen_addr,
