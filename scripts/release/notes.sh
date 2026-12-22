@@ -2,7 +2,8 @@
 # Prints the Markdown body of the GitHub Release for a version: the install and
 # verify commands, the changes since the previous release grouped by pull request
 # label and Conventional Commit type and sorted by scope, with the author and
-# pull request of each change, and the first-time contributors. A stable release
+# pull request of each change, what each breaking change asks of users, and the
+# first-time contributors. A stable release
 # compares with the previous stable release; a prerelease compares with the
 # previous tag. The first release has no previous one and lists no changes.
 #
@@ -89,6 +90,15 @@ labels() {
   gh api "repos/$repo/issues/${ref#\#}/labels" -q '.[].name'
 }
 
+# Prints what a breaking change asks of users, from the BREAKING CHANGE
+# paragraph of its commit, on one line.
+breaking_text() {
+  git log -1 --format=%B "$1" |
+    sed -nE '/^BREAKING[ -]CHANGE:/,/^$/p' |
+    sed -E 's/^BREAKING[ -]CHANGE: *//' |
+    tr '\n' ' ' | sed -E 's/ +$//'
+}
+
 declare -A groups=()
 position=0
 breaking=0
@@ -123,7 +133,9 @@ while IFS=$'\t' read -r sha subject; do
   # Each entry starts with its scope and commit position as sort keys. "~"
   # sorts after every scope, so items without a scope come last.
   position=$((position + 1))
-  groups[$group]+="${scope:-~}"$'\t'"$position"$'\t'"- ${scope:+**$scope:** }${description^} ($(author "$sha") $ref)"$'\n'
+  detail=""
+  ((is_breaking)) && detail="$(breaking_text "$sha")"
+  groups[$group]+="${scope:-~}"$'\t'"$position"$'\t'"- ${scope:+**$scope:** }${description^} ($(author "$sha") $ref)${detail:+. ${detail^}}"$'\n'
 done < <([[ -z "$previous" ]] || git log --reverse --format='%H%x09%s' "$previous..$tag")
 
 # GitHub's generated notes name the first-time contributors of the release.
