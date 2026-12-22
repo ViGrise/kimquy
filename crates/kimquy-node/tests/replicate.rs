@@ -254,14 +254,22 @@ async fn no_file_is_lost_when_30_percent_of_holders_stop() -> TestResult {
     "a group fell below the threshold: {below:?}"
   );
 
-  // Three audit rounds take the stopped holders' standing away; the
-  // survivors then place the stopped holders' shards among themselves.
-  for _ in 0..3 {
-    for audits in n0_future::join_all(survivors.iter().map(|n| n.audit_holders(catalog))).await {
+  // Audits take the stopped holders' standing away; the survivors then place
+  // the stopped holders' shards among themselves. Three failures in a row do
+  // so, and a holder that failed an audit just before it stopped needs fewer.
+  let mut lost = vec![0; survivors.len()];
+  for _ in 0..MOST_ROUNDS {
+    let round = n0_future::join_all(survivors.iter().map(|n| n.audit_holders(catalog))).await;
+    for (lost, audits) in lost.iter_mut().zip(round) {
       let audits = audits?;
-      assert_eq!(audits.failed, STOPPED, "{audits:?}");
+      assert!(audits.failed <= STOPPED, "{audits:?}");
+      *lost += audits.lost;
+    }
+    if lost.iter().all(|&lost| lost >= STOPPED) {
+      break;
     }
   }
+  assert_eq!(lost, vec![STOPPED; survivors.len()]);
   let healed = |nodes: &[Node]| -> Result<bool, Box<dyn Error>> {
     for &content in files.keys() {
       if live(nodes, content)? < THRESHOLD {
