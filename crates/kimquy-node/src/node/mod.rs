@@ -461,7 +461,6 @@ impl Node {
       let seeds = self.config().net_config([0; 32])?.seed_records().await?;
       self.network.join(&cached, &seeds).await;
     }
-    let _ = self.network.dht().publish_address().await;
     let mut followed = self.config().subscriptions();
     for feed in self.config().blocklist_feeds()? {
       if !followed.contains(&feed) {
@@ -487,19 +486,9 @@ impl Node {
       // Without IP data the node places nobody, and it tries again later.
       self.activity.add(None, Event::Trouble(e.to_string()));
     }
-    let location = self.own_location().await;
-    for catalog in self.held()? {
-      let space = self.space(catalog)?;
-      if space > 0
-        && self.catalogs.head(&catalog)?.is_some()
-        && !report.announced.contains(&catalog)
-      {
-        match publish_catalog(&self.network, &self.catalogs, catalog, space, &location).await {
-          Ok(()) => report.announced.push(catalog),
-          Err(e) => report.failed.push((catalog, e.to_string())),
-        }
-      }
-    }
+    let (announced, failed) = self.announce().await?;
+    report.announced = announced;
+    report.failed.extend(failed);
     for catalog in self.held()? {
       let quota = self.config().quota(catalog)?;
       match self.maintain(catalog, quota, true, false).await {
@@ -549,6 +538,37 @@ impl Node {
     )?;
     self.activity.round(&report);
     Ok(report)
+  }
+
+  /// Publishes the node's address record, and the head and a holder record of
+  /// each catalog it gives space to. Returns the catalogs published and
+  /// those that failed, with the reason.
+  async fn announce(&self) -> Result<(Vec<CatalogId>, Vec<(CatalogId, String)>), NodeError> {
+    let _ = self.network.dht().publish_address().await;
+    let location = self.own_location().await;
+    let (mut announced, mut failed) = (Vec::new(), Vec::new());
+    for catalog in self.held()? {
+      let space = self.space(catalog)?;
+      if space > 0 && self.catalogs.head(&catalog)?.is_some() && !announced.contains(&catalog) {
+        match publish_catalog(&self.network, &self.catalogs, catalog, space, &location).await {
+          Ok(()) => announced.push(catalog),
+          Err(e) => failed.push((catalog, e.to_string())),
+        }
+      }
+    }
+    Ok((announced, failed))
+  }
+
+  /// Announces the node every `interval` while a round of upkeep runs. The
+  /// first replication of a large catalog takes longer than the records of
+  /// its holders last.
+  async fn keep_announced(self: Arc<Self>, interval: Duration) {
+    loop {
+      tokio::time::sleep(interval).await;
+      // A failure shows in the next round's report, which announces, too.
+      let _ = self.announce().await;
+      let _ = self.announce_reads().await;
+    }
   }
 
   /// Audits every other holder of `catalog` once. Upkeep audits a sample
@@ -621,7 +641,8 @@ impl Node {
   }
 
   /// Runs upkeep every `interval`, and after each change that arrives over
-  /// the control channel, until `stop` completes; then shuts down. Each
+  /// the control channel, until `stop` completes; then shuts down. A round
+  /// that takes longer than `interval` leaves the node announced. Each
   /// round's report goes to `after_round`. Network
   /// failures are reported per catalog by [`Node::upkeep`]; only a failure
   /// of the node's own files stops it.
@@ -653,7 +674,12 @@ impl Node {
         () = changed.notified() => {}
         () = &mut stop => break Ok(()),
       }
-      match node.upkeep().await {
+      // In a task of its own, since a round may keep its thread busy.
+      let announcing = tokio::spawn(Arc::clone(&node).keep_announced(interval));
+      let round = node.upkeep().await;
+      announcing.abort();
+      let _ = announcing.await;
+      match round {
         Ok(report) => after_round(&report),
         Err(e) => break Err(e),
       }

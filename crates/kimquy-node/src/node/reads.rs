@@ -306,12 +306,12 @@ impl SharedReads {
     }
   }
 
-  /// Keeps of `catalog` only the files `stays` accepts; how many are left.
+  /// Keeps of `catalog` only the files `stays` accepts.
   fn retain(
     &self,
     catalog: CatalogId,
     stays: impl Fn(&ContentId) -> bool,
-  ) -> Result<usize, NodeError> {
+  ) -> Result<(), NodeError> {
     let mut files = self.files();
     let of_catalog = |kept: &Kept| kept.catalog == catalog;
     let gone: Vec<ContentId> = files
@@ -323,7 +323,7 @@ impl SharedReads {
       self.release(content, catalog)?;
       files.remove(&content);
     }
-    Ok(files.values().filter(|kept| of_catalog(kept)).count())
+    Ok(())
   }
 
   fn catalogs(&self) -> HashMap<CatalogId, usize> {
@@ -429,7 +429,7 @@ impl Node {
 
   /// Drops shared reads that catalogs no longer list, that are blocked or
   /// that the options no longer let the node share, and announces the node
-  /// for the others where it gives the catalog no space.
+  /// for the others.
   pub(super) async fn share_reads(&self) -> Result<(), NodeError> {
     let shared = &self.reads;
     let followed = self.held()?;
@@ -452,14 +452,23 @@ impl Node {
       }
       let (percent, seconds) = self.config().gives_back(catalog)?;
       shared.drop_paid(catalog, percent, seconds);
-      let left = shared.retain(catalog, |content| listed.contains(&content.0))?;
-      if left > 0 && self.space(catalog)? == 0 {
+      shared.retain(catalog, |content| listed.contains(&content.0))?;
+    }
+    self.announce_reads().await?;
+    shared.save()
+  }
+
+  /// Announces the node for the catalogs whose files it read and shares
+  /// where it gives them no space.
+  pub(super) async fn announce_reads(&self) -> Result<(), NodeError> {
+    for (catalog, _) in self.reads.catalogs() {
+      if self.space(catalog)? == 0 {
         let dht = self.network.dht();
         // The next round announces again when no DHT node took the record.
         let _ = dht.announce_holder(catalog.0, 0, None, None).await;
       }
     }
-    shared.save()
+    Ok(())
   }
 }
 
