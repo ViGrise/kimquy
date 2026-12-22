@@ -186,38 +186,29 @@ async fn a_source_is_read_at_its_rate() -> TestResult {
   )?;
   publisher.upkeep().await?;
 
-  // Two readers that keep nothing sync the catalog; one limits the archive
-  // to 2 MiB/s. The file is three groups of 2, 2 and 1 MiB.
-  let seed = publisher.network().invite()?;
-  let mut readers = Vec::new();
-  for extra in ["", "sources.http.rate = \"2 MiB\"\n"] {
-    let folder = tempfile::tempdir()?;
-    let reader = Node::start(
-      folder.path(),
-      NodeConfig::parse(&format!(
-        "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n{extra}"
-      ))?,
-    )
-    .await?;
-    reader.upkeep().await?;
-    readers.push((folder, reader));
-  }
-  publisher.shutdown().await?;
+  // A reader that keeps nothing and has no patience with holders limits the
+  // archive to 2 MiB/s. The publisher stays, since looking for a holder that
+  // is gone takes longer than the limit does. The file is three groups of 2, 2 and 1 MiB, so the third may
+  // begin two seconds after the first, however slow the machine is.
+  let folder = tempfile::tempdir()?;
+  let reader = Node::start(
+    folder.path(),
+    NodeConfig::parse(&format!(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\nseeds = [\"{}\"]\n\n[sources]\nhttp.rate = \"2 MiB\"\nreader_wait = 0\nreader_min_rate = \"1 TiB\"\n\n[catalog.\"{catalog}\"]\nstorage.quota = 0\n",
+      publisher.network().invite()?
+    ))?,
+  )
+  .await?;
+  reader.upkeep().await?;
 
-  let mut times = Vec::new();
-  for (folder, reader) in &readers {
-    let out = folder.path().join("out.bin");
-    let start = std::time::Instant::now();
-    reader.read(content, &out).await?;
-    times.push(start.elapsed());
-    assert_eq!(fs::read(&out)?, bytes);
-  }
-  assert!(
-    times[1] >= times[0] + std::time::Duration::from_millis(1500),
-    "{times:?}"
-  );
-  for (_, reader) in readers {
-    reader.shutdown().await?;
-  }
+  let out = folder.path().join("out.bin");
+  let start = std::time::Instant::now();
+  let report = reader.read(content, &out).await?;
+  let took = start.elapsed();
+  assert_eq!(fs::read(&out)?, bytes);
+  assert_eq!(report.from_sources, 3, "{report:?}");
+  assert!(took >= std::time::Duration::from_secs(2), "{took:?}");
+  reader.shutdown().await?;
+  publisher.shutdown().await?;
   Ok(())
 }
