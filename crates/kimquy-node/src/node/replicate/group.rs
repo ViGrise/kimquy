@@ -1,6 +1,6 @@
 //! The replication work on one group of a file.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_erasure::{LayoutRecord, ShardId, encode_group, reconstruct_group, shard_size};
@@ -8,7 +8,7 @@ use kimquy_replicate::healing::{Heal, decide, live};
 use kimquy_store::Owner;
 
 use super::holders::Holders;
-use super::peers::Peers;
+use super::peers::{Peers, of_group};
 use super::{Replication, store_error};
 use crate::NodeError;
 use crate::config::SourcePurpose;
@@ -25,7 +25,8 @@ pub(super) struct GroupRound<'a, 'b> {
   pub(super) owner: Owner,
   pub(super) quota: u64,
   pub(super) used: &'b mut u64,
-  pub(super) held: &'b HashSet<ShardId>,
+  /// The shards of the group the store held as its round began.
+  pub(super) held: &'b [ShardId],
   /// `healing.enabled`: whether this node rebuilds groups.
   pub(super) healing: bool,
   /// `healing.bandwidth`, over the shards and source bytes fetched.
@@ -91,23 +92,11 @@ impl GroupRound<'_, '_> {
   /// own first; `None` for a holder that did not answer.
   async fn claims(&mut self) -> Vec<Option<BTreeSet<usize>>> {
     let content = self.layout.content_id();
-    let group = self.group as u32;
-    let mine: BTreeSet<usize> = self
-      .held
-      .iter()
-      .filter(|id| id.group == group)
-      .map(|id| usize::from(id.index))
-      .collect();
+    let mine: BTreeSet<usize> = self.held.iter().map(|id| usize::from(id.index)).collect();
     let mut claims = vec![Some(mine)];
     for &key in &self.holders.keys[1..] {
-      let answer = self.peers.held(key, content).await.map(|pairs| {
-        pairs
-          .iter()
-          .filter(|&&(g, _)| g == group)
-          .map(|&(_, index)| usize::from(index))
-          .collect()
-      });
-      claims.push(answer);
+      let answer = self.peers.held(key, content).await;
+      claims.push(answer.map(|claims| of_group(claims, self.group)));
     }
     claims
   }

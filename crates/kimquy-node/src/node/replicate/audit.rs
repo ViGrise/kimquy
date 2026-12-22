@@ -90,7 +90,7 @@ impl Node {
     let results: Vec<([u8; 32], bool)> =
       n0_future::join_all(chosen.into_iter().map(|key| async move {
         let _turn = turns.acquire().await.ok()?;
-        let passed = match self.audit_holder(key, records).await {
+        let passed = match self.audit_holder(key, records, holders).await {
           Target::Shard(id, hash, len) => Some(self.challenge(key, id, &hash, len).await),
           Target::Unreachable => Some(false),
           Target::Nothing => None,
@@ -118,8 +118,8 @@ impl Node {
   }
 
   /// A shard to challenge `key` for: one it says it holds, from files
-  /// picked at random among those whose layout this node knows.
-  async fn audit_holder(&self, key: [u8; 32], records: &[&Record]) -> Target {
+  /// picked at random.
+  async fn audit_holder(&self, key: [u8; 32], records: &[&Record], holders: &Holders) -> Target {
     let mut peers = Peers::new(self);
     if peers.get(key).await.is_none() {
       // A holder this node may not call has failed nothing. It stays in
@@ -132,19 +132,16 @@ impl Node {
     }
     for _ in 0..AUDIT_PICKS.min(records.len() * 2) {
       let record = records[pick(records.len())];
-      let layout = match self.store.layout(record.content_id) {
-        Ok(Some(layout)) => Some(layout),
-        _ => lock(&self.layouts).get(&record.layout_id).cloned(),
-      };
-      let Some(layout) = layout else {
-        continue;
-      };
       let Some(claims) = peers.held(key, record.content_id).await else {
         return Target::Unreachable;
       };
       if claims.is_empty() {
         continue;
       }
+      let claims = claims.to_vec();
+      let Ok(Some(layout)) = self.layout(&mut peers, holders, record).await else {
+        continue;
+      };
       let (group, mut index) = claims[pick(claims.len())];
       let params = layout.params();
       if claims.iter().filter(|(g, _)| *g == group).count() >= params.total() {

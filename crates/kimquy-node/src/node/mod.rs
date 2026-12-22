@@ -12,13 +12,13 @@ use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::BitTorrentClient;
 use kimquy_catalog::CatalogId;
-use kimquy_erasure::{LayoutId, LayoutRecord};
+use kimquy_erasure::LayoutId;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_net::dht::NodeId;
 use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_store::Store;
+use kimquy_store::{LayoutCache, Store};
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
@@ -152,7 +152,9 @@ pub struct Node {
   /// What the nodes its operator trusts say.
   trusted: ratings::TrustedRatings,
   /// Layout records of files this node holds no shard of.
-  layouts: Mutex<HashMap<LayoutId, Arc<LayoutRecord>>>,
+  layouts: Mutex<LayoutCache<LayoutId>>,
+  /// The shards placement assigns to this node, by catalog.
+  assigned: Mutex<HashMap<CatalogId, replicate::Assigned>>,
   /// When each catalog's holders were last audited.
   audited: Mutex<HashMap<CatalogId, u64>>,
   /// External sources, used when holders cannot rebuild a group, with the
@@ -275,7 +277,8 @@ impl Node {
       shared_ratings,
       rated: Mutex::default(),
       trusted: ratings::TrustedRatings::load(folder, &config.trusted_nodes()?),
-      layouts: Mutex::new(HashMap::new()),
+      layouts: Mutex::default(),
+      assigned: Mutex::default(),
       audited: Mutex::new(HashMap::new()),
       sources: RwLock::new(Arc::new(sources)),
       torrents: seed::SwarmTorrents::new(folder),

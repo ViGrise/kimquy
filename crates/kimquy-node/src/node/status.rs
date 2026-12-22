@@ -8,7 +8,7 @@ use kimquy_content::ContentId;
 use kimquy_replicate::healing::live;
 
 use super::Node;
-use super::replicate::Peers;
+use super::replicate::{Peers, of_group};
 use crate::NodeError;
 use crate::locate::Location;
 use crate::lock;
@@ -126,6 +126,7 @@ impl Node {
       for &key in &holders.keys[1..] {
         claims_by_holder.push(peers.held(key, content).await.map(<[_]>::to_vec));
       }
+      peers.forget_claims();
       let threshold = holders.threshold(&layout, record);
       status.shards_per_group = status.shards_per_group.max(params.total() as u32);
       let mut file = FileStatus {
@@ -139,19 +140,17 @@ impl Node {
       for group in 0..layout.group_count() {
         let claims: Vec<Option<BTreeSet<usize>>> = claims_by_holder
           .iter()
-          .map(|pairs| {
-            pairs.as_ref().map(|pairs| {
-              pairs
-                .iter()
-                .filter(|&&(g, _)| g as usize == group)
-                .map(|&(_, index)| usize::from(index))
-                .collect()
-            })
-          })
+          .map(|pairs| pairs.as_ref().map(|pairs| of_group(pairs, group)))
           .collect();
-        let placed = holders.place(&content, group, params.total());
-        let target = threshold.min(placed.iter().flatten().count()) as u32;
         let alive = live(&claims, &counted).len() as u32;
+        // A group that reaches the threshold is healthy wherever its shards
+        // are placed, so a healthy file costs one placement.
+        let target = if group == 0 || (alive as usize) < threshold {
+          let placed = holders.place(&content, group, params.total());
+          threshold.min(placed.iter().flatten().count()) as u32
+        } else {
+          0
+        };
         file.target = file.target.max(target);
         file.fewest_live = file.fewest_live.min(alive);
         if alive < target {

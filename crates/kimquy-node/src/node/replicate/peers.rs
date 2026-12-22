@@ -1,6 +1,6 @@
 //! Connections to holders and their claims, kept for the length of one round.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use kimquy_content::ContentId;
@@ -13,7 +13,8 @@ use crate::node::Node;
 /// How long a shard takes from a holder that readers queue for.
 const SLOW: Duration = Duration::from_secs(2);
 
-/// The `(group, index)` of the shards of a file a holder says it holds.
+/// The `(group, index)` of the shards of a file a holder says it holds,
+/// sorted.
 type Claims = Vec<(u32, u16)>;
 
 /// Connections opened during one round; `None` for a holder that could not
@@ -55,7 +56,13 @@ impl<'a> Peers<'a> {
     self.open.get(key).map(Option::is_some)
   }
 
-  /// The shards of `content` the holder `key` says it holds, or `None` when
+  /// Drops what holders said they hold, once the work on a file is done, so
+  /// a round over a large catalog keeps the claims of one file at a time.
+  pub(in crate::node) fn forget_claims(&mut self) {
+    self.held.clear();
+  }
+
+  /// The shards of `content` the holder `key` says it holds, sorted, or `None` when
   /// it does not answer.
   pub(in crate::node) async fn held(
     &mut self,
@@ -70,7 +77,11 @@ impl<'a> Peers<'a> {
           let answer = tokio::time::timeout(PEER_TIMEOUT, peer.held(&content.0))
             .await
             .ok()
-            .and_then(Result::ok);
+            .and_then(Result::ok)
+            .map(|mut claims| {
+              claims.sort_unstable();
+              claims
+            });
           // After an exchange, when a direct path has had time to open.
           if first {
             node.observe(key, peer).await;
@@ -147,4 +158,14 @@ impl<'a> Peers<'a> {
     crate::lock(&self.node.standing).misbehaved(key, crate::node::now());
     self.open.insert(key, None);
   }
+}
+
+/// The shard indices of `group` among sorted claims.
+pub(in crate::node) fn of_group(claims: &[(u32, u16)], group: usize) -> BTreeSet<usize> {
+  let from = claims.partition_point(|&(g, _)| (g as usize) < group);
+  claims[from..]
+    .iter()
+    .take_while(|&&(g, _)| g as usize == group)
+    .map(|&(_, index)| usize::from(index))
+    .collect()
 }

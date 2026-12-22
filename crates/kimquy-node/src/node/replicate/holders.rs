@@ -1,11 +1,13 @@
 //! The holders placement uses for a catalog, and how a node finds them.
 
 use kimquy_catalog::{CatalogId, PublisherParams, Record};
+use std::sync::Arc;
+
 use kimquy_content::ContentId;
 use kimquy_erasure::{CodingParams, LayoutRecord};
 use kimquy_net::dht::NodeId;
 use kimquy_replicate::healing::default_threshold;
-use kimquy_replicate::placement::{Holder, Limits, place_group};
+use kimquy_replicate::placement::{Holder, Limits, Placement};
 
 use crate::locate::Location;
 use crate::node::{Node, lock, now};
@@ -18,8 +20,10 @@ const READERS_ASKED: usize = 8;
 /// holder with a current record whose shards this node counts.
 pub(in crate::node) struct Holders {
   pub(in crate::node) keys: Vec<[u8; 32]>,
-  placement: Vec<Holder>,
+  entries: Vec<Holder>,
   limits: Limits,
+  /// Places shards on `entries` within `limits`.
+  pub(super) placement: Arc<Placement>,
   /// `healing.threshold`, when the catalog sets it.
   threshold: Option<u16>,
 }
@@ -28,7 +32,7 @@ impl Holders {
   /// The placement entry of holder `index`: its capacity and the country
   /// and network it counts under.
   pub(in crate::node) fn entry(&self, index: usize) -> Option<&Holder> {
-    self.placement.get(index)
+    self.entries.get(index)
   }
 
   /// Whether holder `index` gives the catalog space, so placement uses it
@@ -43,13 +47,18 @@ impl Holders {
     group: usize,
     shards: usize,
   ) -> Vec<Option<usize>> {
-    place_group(
-      &self.placement,
-      &content.0,
-      group as u32,
-      shards as u16,
-      self.limits,
-    )
+    self
+      .placement
+      .place(&content.0, group as u32, shards as u16)
+  }
+
+  /// What placement depends on, in an order that does not follow the one
+  /// the DHT gave the holders in.
+  pub(super) fn placed_by(&self) -> (Vec<Holder>, Limits) {
+    let mut entries = self.entries.clone();
+    entries.retain(|holder| holder.capacity > 0);
+    entries.sort_by_key(|holder| holder.node);
+    (entries, self.limits)
   }
 
   /// The live shards each group of a file should keep: the threshold its
@@ -82,7 +91,7 @@ impl Node {
     let me = self.network.public_key();
     let mut keys = vec![me];
     let own = self.own_location().await;
-    let mut placement = vec![Holder {
+    let mut entries = vec![Holder {
       node: NodeId::of(&me).0,
       capacity: space,
       country: own.country,
@@ -117,22 +126,24 @@ impl Node {
       };
       if standing.counts(&record.public_key, now()) {
         keys.push(record.public_key);
-        placement.push(holder);
+        entries.push(holder);
       }
     }
-    let limits = Limits::default();
+    let defaults = Limits::default();
+    let limits = Limits {
+      max_share_per_country: params
+        .max_share_per_country
+        .unwrap_or(defaults.max_share_per_country),
+      max_share_per_network: params
+        .max_share_per_network
+        .unwrap_or(defaults.max_share_per_network),
+    };
     Holders {
       keys,
-      placement,
+      placement: Arc::new(Placement::new(&entries, limits)),
+      entries,
+      limits,
       threshold: params.healing_threshold,
-      limits: Limits {
-        max_share_per_country: params
-          .max_share_per_country
-          .unwrap_or(limits.max_share_per_country),
-        max_share_per_network: params
-          .max_share_per_network
-          .unwrap_or(limits.max_share_per_network),
-      },
     }
   }
 }
@@ -146,8 +157,9 @@ mod tests {
   -> Result<(), Box<dyn std::error::Error>> {
     let holders = Holders {
       keys: vec![],
-      placement: vec![],
+      entries: vec![],
       limits: Limits::default(),
+      placement: Arc::new(Placement::new(&[], Limits::default())),
       threshold: Some(38),
     };
     let unset = PublisherParams::default();
