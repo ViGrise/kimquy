@@ -51,6 +51,15 @@ export interface Details {
   owned: boolean
 }
 
+/** The files of a locked catalog that wait for approval. */
+export interface WaitingFiles {
+  /** Names the version of the catalog, so an approval covers what was shown. */
+  version: string
+  total: number
+  /** The first of them. */
+  files: { content: string; path: string; title: string; license: string; size: number }[]
+}
+
 /** A catalog a directory lists, or a file a blocklist blocks. */
 export interface Entry {
   id: string

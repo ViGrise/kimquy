@@ -56,7 +56,7 @@
       "idInvalid": "An ID has 64 digits and letters from a to f.",
       "spaceNote": "The space holds pieces of the catalog’s files for everyone. You can search and read the catalog either way.",
       "submit": "Follow",
-      "done": "Following. Its files appear once another node has sent them."
+      "done": "Following. Its files appear once another node has sent them. Files added later wait for you."
     },
     "sharing": {
       "readsOn": "Files you read are shared.",
@@ -278,8 +278,24 @@
       "wholeNote": "As ordinary files you can read offline, within the space you give",
       "wholeOn": "Files are kept whole.",
       "wholeOff": "Pieces only.",
+      "lock": "Check new files first",
+      "lockNote": "Files the publisher adds wait until you approve them. Files it removes go at once.",
+      "lockOn": "New files wait for you.",
+      "lockOff": "New files are taken without asking.",
       "share": "Share files you read",
       "shareNote": "Others can fetch them from you, and see which"
+    },
+    "waiting": {
+      "title_one": "{{count, number}} new file waits for you",
+      "title_other": "{{count, number}} new files wait for you",
+      "note": "The publisher added them after you followed the catalog. This node neither holds nor reads them until you approve them. Kimquy does not check files for viruses.",
+      "approve": "Approve",
+      "approveAll_one": "Approve {{count, number}} file",
+      "approveAll_other": "Approve all {{count, number}} files",
+      "more_one": "{{count, number}} more file waits.",
+      "more_other": "{{count, number}} more files wait.",
+      "done_one": "{{count, number}} file approved.",
+      "done_other": "{{count, number}} files approved."
     },
     "files": {
       "title": "Files",
@@ -649,6 +665,7 @@
     "groups": {
       "network": "Network",
       "storage": "Storage",
+      "updates": "New files",
       "licenses": "Licenses",
       "sharing": "Sharing",
       "serve": "Serving",

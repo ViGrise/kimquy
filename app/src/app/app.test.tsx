@@ -245,6 +245,27 @@ test("a follower cannot change a catalog, and may ask to publish in it", async (
   expect(sent(asked, "signerKey")).toEqual({ catalog: "01".repeat(32) })
 })
 
+test("new files of a locked catalog are approved as the page showed them", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${"01".repeat(32)}`)
+  const row = (await screen.findByText("new/atlas.pdf")).closest("tr") as HTMLElement
+  fireEvent.click(within(row).getByRole("button", { name: "Approve" }))
+  await waitFor(() =>
+    expect(sent(asked, "approve")).toEqual({
+      catalog: "01".repeat(32),
+      version: "46".repeat(32),
+      files: ["47".repeat(32)],
+    }),
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "Approve all 2 files" }))
+  await waitFor(() =>
+    expect(sent(asked, "approve")).toEqual({
+      catalog: "01".repeat(32),
+      version: "46".repeat(32),
+    }),
+  )
+})
+
 test("a catalog goes to a new owner only with its request and its key", async () => {
   const [client, asked] = recording({ desktop: false })
   show(client, `/catalog/${OWN}`)

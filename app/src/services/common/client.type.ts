@@ -5,6 +5,7 @@ import type {
   ListedCatalog,
   NewCatalog,
   SignedChanges,
+  WaitingFiles,
 } from "@/services/catalogs/catalogs.type"
 import type { AppState, Overview, Status } from "@/services/node/node.type"
 import type {
@@ -40,6 +41,8 @@ export interface Calls extends SignedCalls {
   details: [{ catalog: string }, Details]
   entries: [{ catalog: string }, { total: number; entries: Entry[] }]
   signerKey: [{ catalog: string }, { key: string }]
+  review: [{ catalog: string }, WaitingFiles]
+  approve: [{ catalog: string; version: string; files?: string[] }, { approved: number }]
   requestOwner: [{ catalog: string; out: string }, { key: string }]
   createCatalog: [NewCatalog, { id: string }]
   publishFile: [NewFile, { content: string }]

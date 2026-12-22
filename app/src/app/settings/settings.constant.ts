@@ -2,6 +2,7 @@
 export const GROUPS = [
   "network",
   "storage",
+  "updates",
   "licenses",
   "sharing",
   "serve",

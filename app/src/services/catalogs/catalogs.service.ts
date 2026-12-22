@@ -1,6 +1,13 @@
 import type { Client } from "@/services/common/client.type"
 import type { Changed } from "@/services/options/options.type"
-import type { Details, Entry, FilesPage, ListedCatalog, NewCatalog } from "./catalogs.type"
+import type {
+  Details,
+  Entry,
+  FilesPage,
+  ListedCatalog,
+  NewCatalog,
+  WaitingFiles,
+} from "./catalogs.type"
 
 export const listListed = (client: Client): Promise<ListedCatalog[]> =>
   client.call("listed", undefined)
@@ -24,6 +31,18 @@ export const listEntries = (
   client: Client,
   catalog: string,
 ): Promise<{ total: number; entries: Entry[] }> => client.call("entries", { catalog })
+
+export const reviewCatalog = (client: Client, catalog: string): Promise<WaitingFiles> =>
+  client.call("review", { catalog })
+
+/** Approves the files that waited at `version`, or only `files` of them. */
+export const approveFiles = (
+  client: Client,
+  catalog: string,
+  version: string,
+  files?: string[],
+): Promise<{ approved: number }> =>
+  client.call("approve", files ? { catalog, version, files } : { catalog, version })
 
 /** Writes a request for the owner of a catalog; answers with the key that asks. */
 export const requestOwner = (

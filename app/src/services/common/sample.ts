@@ -22,6 +22,7 @@ const catalog = (
   quota: quota * 1e9,
   used: used * 1e9,
   filesHeld: Math.round(entries * 0.6),
+  waiting: n === 1 ? 2 : 0,
   published,
   followed: !published,
 })
@@ -127,6 +128,7 @@ const startingOptions = (): Option[] => [
     '"full" keeps every file whole, as ordinary files, within the quota.',
     { choices: ["none", "full"] },
   ),
+  option("updates.lock", "flag", true, "Whether files a catalog adds wait until you approve them."),
   option(
     "sharing.reads",
     "flag",
@@ -285,6 +287,15 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     addSigner: () => signed,
     revokeSigner: () => signed,
     rotateOwner: () => signed,
+    review: () => ({
+      version: id(70),
+      total: 2,
+      files: [
+        { content: id(71), path: "new/atlas.pdf", title: "Atlas", license: "CC0-1.0", size: 4.1e7 },
+        { content: id(72), path: "new/viewer.exe", title: "Viewer", license: "CC0-1.0", size: 9e6 },
+      ],
+    }),
+    approve: ({ files }) => ({ approved: files?.length ?? 2 }),
     requestOwner: () => ({ key: id(63) }),
     transferOwner: () => signed,
     recoverCatalog: () => signed,

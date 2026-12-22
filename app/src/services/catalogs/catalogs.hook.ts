@@ -3,6 +3,7 @@ import toast from "react-hot-toast"
 import { useChangeNotice } from "@/hooks/useChangeNotice"
 import { useClient } from "@/providers/ClientProvider"
 import {
+  approveFiles,
   createCatalog,
   followCatalog,
   listEntries,
@@ -10,6 +11,7 @@ import {
   listListed,
   readDetails,
   requestOwner,
+  reviewCatalog,
   signerKey,
   unfollowCatalog,
 } from "./catalogs.service"
@@ -20,6 +22,7 @@ export const CATALOGS_QUERY_KEY = {
   FILES: (catalog: string) => ["catalogs", "files", catalog] as const,
   DETAILS: (catalog: string) => ["catalogs", "details", catalog] as const,
   ENTRIES: (catalog: string) => ["catalogs", "entries", catalog] as const,
+  REVIEW: (catalog: string, count: number) => ["catalogs", "review", catalog, count] as const,
 }
 
 /** The catalogs the directories this node follows list. */
@@ -89,6 +92,28 @@ export function useEntries(catalog: string) {
   return useQuery({
     queryKey: CATALOGS_QUERY_KEY.ENTRIES(catalog),
     queryFn: () => listEntries(client, catalog),
+  })
+}
+
+/** The files of a locked catalog that wait for approval, while `count` do. */
+export function useReview(catalog: string, count: number) {
+  const client = useClient()
+  return useQuery({
+    queryKey: CATALOGS_QUERY_KEY.REVIEW(catalog, count),
+    queryFn: () => reviewCatalog(client, catalog),
+    enabled: count > 0,
+  })
+}
+
+/** Approves the files that waited at `version`, or only `files` of them. */
+export function useApprove(catalog: string) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ version, files }: { version: string; files?: string[]; done: string }) =>
+      approveFiles(client, catalog, version, files),
+    onSuccess: (_, { done }) => toast.success(done),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 

@@ -21,6 +21,8 @@ export interface Catalog {
   quota: number
   used: number
   filesHeld: number
+  /** Files that wait for approval, in a locked catalog. */
+  waiting: number
   published: boolean
   followed: boolean
 }

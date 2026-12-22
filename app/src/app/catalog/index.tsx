@@ -31,6 +31,7 @@ import { health } from "@/utils/health"
 import { isChanging } from "@/utils/options"
 import { About } from "./components/About"
 import { Entries } from "./components/Entries"
+import { Waiting } from "./components/Waiting"
 import { RemoveFileDialog } from "./components/dialogs"
 
 export default function CatalogPage() {
@@ -67,6 +68,7 @@ export default function CatalogPage() {
         <LivePieces catalog={catalog} />
         {catalog.followed && <YourPart catalog={catalog} />}
       </div>
+      <Waiting catalog={catalog} />
       <About catalog={catalog} />
       {catalog.kind === "content" && <Files catalog={catalog} />}
       {(catalog.kind === "directory" || catalog.kind === "blocklist") && (
@@ -195,6 +197,20 @@ function YourPart({ catalog }: { catalog: Catalog }) {
               })
             }
           />
+          {!catalog.published && catalog.kind === "content" && (
+            <Toggle
+              label={t("catalog.part.lock")}
+              note={t("catalog.part.lockNote")}
+              on={value("updates.lock") === true}
+              busy={busy("updates.lock")}
+              change={(on) =>
+                set.mutate({
+                  options: { "updates.lock": on },
+                  done: on ? t("catalog.part.lockOn") : t("catalog.part.lockOff"),
+                })
+              }
+            />
+          )}
           <Toggle
             label={t("catalog.part.share")}
             note={t("catalog.part.shareNote")}
