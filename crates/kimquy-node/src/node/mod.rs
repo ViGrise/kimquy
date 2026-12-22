@@ -23,6 +23,7 @@ use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
 mod index;
+mod leftovers;
 mod locations;
 mod needs;
 mod overview;
@@ -217,6 +218,7 @@ impl Node {
     };
     let catalogs = Catalogs::open(folder)?;
     let store = Arc::new(Store::open(folder).map_err(|e| NodeError::Unavailable(e.to_string()))?);
+    leftovers::clean(folder);
     let reads = reads::SharedReads::open(folder, config.shared_reads()?)?;
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
     let shared_ratings = SharedRatings::default();
