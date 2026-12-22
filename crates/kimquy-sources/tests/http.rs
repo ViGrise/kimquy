@@ -170,6 +170,34 @@ fn shards_from_http_match_the_layout_or_are_refused() -> TestResult {
   Ok(())
 }
 
+#[test]
+fn readers_of_one_compressed_file_at_once_each_get_its_shards() -> TestResult {
+  let folder = tempfile::tempdir()?;
+  let scratch = folder.path().join("scratch");
+  let path = folder.path().join("text.txt");
+  let text = "Nam quốc sơn hà Nam đế cư\n".repeat(20_000).into_bytes();
+  fs::write(&path, &text)?;
+  let (layout, _) = encode(&path, CodecChoice::Zstd)?;
+  let url = serve(text)?;
+  std::thread::scope(|scope| {
+    let readers: Vec<_> = (0..4)
+      .map(|_| {
+        scope.spawn(|| {
+          let source = HttpSource::new();
+          (0..10).try_for_each(|_| group_shards(&source, &url, &layout, 0, &scratch).map(|_| ()))
+        })
+      })
+      .collect();
+    readers.into_iter().try_for_each(|reader| {
+      reader
+        .join()
+        .map_err(|_| "a reader panicked".to_string())?
+        .map_err(|e| e.to_string())
+    })
+  })?;
+  Ok(())
+}
+
 /// The hosts a proxy was asked for.
 type NamedHosts = Arc<Mutex<Vec<String>>>;
 

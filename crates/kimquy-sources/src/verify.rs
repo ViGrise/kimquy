@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read};
 use std::path::Path;
 
-use kimquy_content::{Codec, CodecChoice, CompressionOptions, group_ranges};
+use kimquy_content::{Codec, CodecChoice, CompressionOptions, group_ranges, temporary_in};
 use kimquy_erasure::{EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file, encode_group};
 
 use crate::{Source, SourceError};
@@ -36,8 +36,8 @@ pub fn group_shards(
     encode_group(&bytes, params).map_err(|e| SourceError::Unavailable(e.to_string()))?
   } else {
     fs::create_dir_all(scratch)?;
-    let original = scratch.join(format!("source-{}", layout.content_id()));
-    let stored = scratch.join(format!("source-{}.zst", layout.content_id()));
+    let original = temporary_in(scratch);
+    let stored = temporary_in(scratch);
     let result = whole_file_group(source, identifier, layout, group, &original, &stored);
     let _ = fs::remove_file(&original);
     let _ = fs::remove_file(&stored);
