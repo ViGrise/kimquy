@@ -3746,9 +3746,7 @@ dependencies = [
  "blake3",
  "ciborium",
  "getrandom 0.4.4",
- "kimquy-catalog",
  "kimquy-content",
- "kimquy-erasure",
 ]
 
 [[package]]
