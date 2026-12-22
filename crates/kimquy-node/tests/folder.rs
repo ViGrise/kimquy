@@ -261,3 +261,54 @@ async fn a_running_node_publishes_a_new_file_without_waiting_for_its_next_round(
   running.await??;
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scan_publishes_many_files_in_one_version_of_the_catalog() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let data = work.path().join("data");
+  fs::create_dir_all(&data)?;
+  let store = tempfile::tempdir()?;
+  // The catalog exists before the folder names it.
+  let setup = NodeConfig::parse("[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n")?;
+  let node = Node::start(store.path(), setup).await?;
+  let catalog = node.publisher().create_catalog(
+    "Thơ",
+    "takedown@example.org",
+    PublisherParams {
+      coding: Some(CodingParams::new(2, 2)?),
+      ..PublisherParams::default()
+    },
+    &work.path().join("recovery.key"),
+  )?;
+  node.shutdown().await?;
+
+  for n in 0..40 {
+    licensed(&data.join(format!("{n:02}.txt")), &format!("Câu {n}\n"))?;
+  }
+  licensed(&data.join("copy.txt"), "Câu 7\n")?;
+  let node = Node::start(store.path(), config(&data, catalog, "")?).await?;
+  let first = node.upkeep().await?;
+  let folder = report(&first.folders)?;
+  assert_eq!((folder.published.total, folder.skipped.total), (40, 1));
+  let view = common::view(node.catalogs(), &catalog)?;
+  assert_eq!(view.iter().count(), 40);
+  for (_, visible) in view.iter() {
+    let content = visible.entry.content_id;
+    let file = data.join(&visible.entry.path);
+    assert_eq!(content, kimquy_content::ContentId::of_file(&file)?);
+    assert!(node.store().whole_file_path(content)?.is_some());
+  }
+  let versions = |node: &Node| -> Result<u64, Box<dyn Error>> {
+    let head = node.catalogs().head(&catalog)?.ok_or("no head")?;
+    Ok(head.verify()?.1[0].seq)
+  };
+  let signed = versions(&node)?;
+  assert!(signed <= 2, "{signed} versions for one scan");
+
+  // A scan that finds nothing to publish signs nothing.
+  let again = node.upkeep().await?;
+  assert_eq!(report(&again.folders)?.unchanged, 40);
+  assert_eq!(versions(&node)?, signed);
+  node.shutdown().await?;
+  Ok(())
+}

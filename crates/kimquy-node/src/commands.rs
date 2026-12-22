@@ -53,6 +53,7 @@ impl Commands {
     })?);
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
     let publisher = Publisher::new(folder, Arc::clone(&store), catalogs.clone(), blocklist);
+    publisher.set_threads(config.compute_threads()?);
     let folders = PublishFolders::new(
       config.folders().to_vec(),
       folder,

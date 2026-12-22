@@ -2,22 +2,27 @@
 //! licensed. Content enters the network only this way or through a publish
 //! folder (runtime invariant 7).
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kimquy_bittorrent::{Torrent, torrent_of_file};
+use kimquy_catalog::tree::{self, FolderNodes, Key};
 use kimquy_catalog::{
-  Branch, CatalogHead, CatalogId, CatalogKind, CompressionCodec, Entry, KeyId, License, PublicKey,
-  PublisherParams, Record, RemovalReason, SourceRef, Tombstone,
+  Branch, BranchEdit, BranchRoot, CatalogHead, CatalogId, CatalogKind, CompressionCodec, Entry,
+  KeyId, License, PublicKey, PublisherParams, Record, RemovalReason, SourceRef, Tombstone,
 };
-use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file};
-use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
+use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file, temporary_in};
+use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
-use crate::{Blocklist, CatalogEdit, Catalogs, ListingInfo, NodeError, editing, lock, ownership};
+use crate::{
+  Blocklist, CatalogEdit, Catalogs, ListingInfo, NodeError, editing, lock, ownership, parallel,
+};
 
 /// How a published file is encoded and kept, and which earlier version it
 /// replaces.
@@ -49,6 +54,20 @@ pub struct FileInfo {
   pub attribution: Option<String>,
   /// External sources of the same file, such as an archive's URL.
   pub sources: Vec<SourceRef>,
+}
+
+/// A file to publish.
+#[derive(Debug, Clone)]
+pub struct NewFile {
+  /// Where it is.
+  pub file: PathBuf,
+  /// Its ContentID, when the caller hashed it already. A file that differs
+  /// from it is not published.
+  pub content: Option<ContentId>,
+  /// Its name, title and license.
+  pub info: FileInfo,
+  /// How it is encoded and kept.
+  pub placing: Placing,
 }
 
 /// A change a command asks of a node: to the catalogs it publishes, or to
@@ -262,8 +281,9 @@ pub enum Reply {
   Restarting,
 }
 
-/// Applies changes to the catalogs published from one store folder, one at
-/// a time: each change reads the signer's branch and signs its next version.
+/// Applies changes to the catalogs published from one store folder. Files
+/// are encoded side by side; branch versions are signed one at a time, each
+/// from the one before.
 #[derive(Clone)]
 pub struct Publisher {
   folder: PathBuf,
@@ -271,6 +291,45 @@ pub struct Publisher {
   catalogs: Catalogs,
   blocklist: Arc<Blocklist>,
   changing: Arc<Mutex<()>>,
+  arriving: Arc<Mutex<HashMap<ContentId, usize>>>,
+  threads: Arc<AtomicUsize>,
+}
+
+/// Marks a file that enters the store before a catalog lists it, so that
+/// [`Publisher::release_unlisted`] leaves it alone.
+struct Arriving {
+  content: ContentId,
+  /// How many publications of each file are under way.
+  all: Arc<Mutex<HashMap<ContentId, usize>>>,
+}
+
+impl Arriving {
+  fn new(all: &Arc<Mutex<HashMap<ContentId, usize>>>, content: ContentId) -> Self {
+    *lock(all).entry(content).or_default() += 1;
+    Self {
+      content,
+      all: Arc::clone(all),
+    }
+  }
+}
+
+impl Drop for Arriving {
+  fn drop(&mut self) {
+    let mut all = lock(&self.all);
+    if let Some(count) = all.get_mut(&self.content) {
+      *count -= 1;
+      if *count == 0 {
+        all.remove(&self.content);
+      }
+    }
+  }
+}
+
+/// A file in the store that its catalog does not list yet.
+struct Prepared {
+  record: Record,
+  unpublish_replaced: bool,
+  arriving: Arriving,
 }
 
 impl Publisher {
@@ -288,7 +347,19 @@ impl Publisher {
       catalogs,
       blocklist,
       changing: Arc::new(Mutex::new(())),
+      arriving: Arc::default(),
+      threads: Arc::new(AtomicUsize::new(parallel::default_threads())),
     }
+  }
+
+  /// Encodes files on up to `threads` threads (`compute.threads`), here and
+  /// in every clone.
+  pub(crate) fn set_threads(&self, threads: usize) {
+    self.threads.store(threads, Ordering::Relaxed);
+  }
+
+  pub(crate) fn threads(&self) -> usize {
+    self.threads.load(Ordering::Relaxed)
   }
 
   /// Creates a catalog whose owner key, used as its only signer, stays in
@@ -422,35 +493,182 @@ impl Publisher {
     info: FileInfo,
     placing: &Placing,
   ) -> Result<ContentId, NodeError> {
-    let content = ContentId::of_file(file)?;
-    if self.blocks(&content) {
+    let new = NewFile {
+      file: file.to_path_buf(),
+      content: None,
+      info,
+      placing: placing.clone(),
+    };
+    self
+      .publish_all(catalog, vec![new])?
+      .pop()
+      .unwrap_or_else(|| Err(NodeError::Unavailable("no file was published".into())))
+  }
+
+  /// Publishes `files` as [`Publisher::publish`] does each, and signs one
+  /// version of the node's branch with all their records. Returns the
+  /// ContentID of each file, or what kept it from being published, which
+  /// leaves the others alone.
+  pub fn publish_all(
+    &self,
+    catalog: CatalogId,
+    files: Vec<NewFile>,
+  ) -> Result<Vec<Result<ContentId, NodeError>>, NodeError> {
+    let head = self
+      .catalogs
+      .head(&catalog)?
+      .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
+    let (verified, roots) = head.verify()?;
+    // A node that cannot sign finds out before it reads the files.
+    let key = PublicKey::of(&ownership::signing_key(&self.folder, &verified)?);
+    if verified.header.kind != CatalogKind::Content {
       return Err(NodeError::Refused(format!(
-        "{content} is on this node's blocklist"
+        "catalog {catalog} lists {}, not files",
+        listed_in(verified.header.kind)
       )));
     }
+    let root = roots.iter().find(|root| root.signer == key);
+    let prepared = parallel::map(self.threads(), &files, |new| {
+      self.prepare(catalog, &verified.header.defaults, root, new)
+    });
     let _changing = lock(&self.changing);
+    let mut published = Vec::with_capacity(prepared.len());
+    // Held until the head with their records is kept.
+    let mut arriving = Vec::new();
+    update_branch::<Record>(&self.folder, &self.catalogs, catalog, |branch| {
+      for prepared in prepared {
+        published.push(prepared.and_then(|prepared| {
+          let content = list(branch, prepared.record, prepared.unpublish_replaced)?;
+          arriving.push(prepared.arriving);
+          Ok(content)
+        }));
+      }
+      Ok(!arriving.is_empty())
+    })?;
+    Ok(published)
+  }
+
+  /// Computes the layout of a file with the coding and compression of the
+  /// catalog's `defaults` and its own placing, and brings it into the store.
+  /// `root` is the node's current branch version.
+  fn prepare(
+    &self,
+    catalog: CatalogId,
+    defaults: &PublisherParams,
+    root: Option<&BranchRoot>,
+    new: &NewFile,
+  ) -> Result<Prepared, NodeError> {
+    let (file, placing) = (new.file.as_path(), &new.placing);
+    let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+    let content_id = match new.content {
+      Some(content) => content,
+      None => ContentId::of_file(file)?,
+    };
+    if self.blocks(&content_id) {
+      return Err(NodeError::Refused(format!(
+        "{content_id} is on this node's blocklist"
+      )));
+    }
+    let arriving = Arriving::new(&self.arriving, content_id);
     // A file this node published keeps its layout, whose shards are held.
-    let listed = self
-      .branch(catalog)?
-      .entries()
-      .get(&content.0)
-      .map(|record| record.layout_id);
-    let kept = match listed {
-      Some(id) => self
-        .store
-        .layout(content)
-        .map_err(|e| NodeError::Unavailable(e.to_string()))?
-        .filter(|layout| layout.id().is_ok_and(|kept| kept == id)),
+    let listed = match root {
+      Some(root) => tree::get(&self.catalogs.nodes(), &root.records, &content_id.0)?
+        .map(|bytes| Record::decode(&bytes))
+        .transpose()?,
       None => None,
     };
-    publish_file(self, catalog, (file, content), kept, info, placing)
+    let kept = match listed {
+      Some(record) => self
+        .store
+        .layout(content_id)
+        .map_err(store_error)?
+        .filter(|layout| layout.id().is_ok_and(|kept| kept == record.layout_id)),
+      None => None,
+    };
+    let params = placing.encoding.over(defaults);
+    let options = encode_options(&params);
+    let coding = kept
+      .as_ref()
+      .map_or(options.coding, |layout| layout.params());
+    let replication = replication_of(&placing.encoding, coding)?;
+    let layout = if let Some(layout) = kept {
+      layout
+    } else {
+      let scratch = self.folder.join("tmp");
+      fs::create_dir_all(&scratch)?;
+      let stored_path = temporary_in(&scratch);
+      let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
+      let _ = fs::remove_file(&stored_path);
+      Arc::new(
+        encoded
+          .map_err(|e| NodeError::Unavailable(e.to_string()))?
+          .layout,
+      )
+    };
+    if layout.content_id() != content_id {
+      return Err(NodeError::Unavailable(format!(
+        "{} changed while it was published",
+        file.display()
+      )));
+    }
+    let layout_id = self.store.put_layout(&layout).map_err(store_error)?;
+    let (owner, info) = (Owner(catalog.0), new.info.clone());
+    if placing.link {
+      self
+        .store
+        .link_whole_file(owner, content_id, file)
+        .map_err(store_error)?;
+    } else {
+      self
+        .store
+        .pin_whole_file(owner, content_id, file, Path::new(&info.path))
+        .map_err(store_error)?;
+    }
+    let mut sources = info.sources;
+    if params.create_torrent.unwrap_or(true) {
+      let btih = torrent_file(&self.folder, content_id, file)?.btih();
+      if !sources.iter().any(|s| s.scheme == "btih" && s.id == btih) {
+        sources.push(SourceRef {
+          scheme: "btih".into(),
+          id: btih,
+        });
+      }
+    }
+    let media_type = info
+      .media_type
+      .unwrap_or_else(|| guess_media_type(&info.path).into());
+    Ok(Prepared {
+      record: Record {
+        content_id,
+        layout_id,
+        size: layout.original_len(),
+        media_type,
+        path: info.path,
+        title: info.title,
+        authors: vec![],
+        date: None,
+        language: None,
+        description: None,
+        identifiers: Default::default(),
+        sources,
+        license: info.license,
+        attribution: info.attribution,
+        replication,
+        replaces: placing.replaces.filter(|old| *old != content_id),
+        added: 0,
+        time: 0,
+        extensions: vec![],
+      },
+      unpublish_replaced: placing.unpublish_replaced,
+      arriving,
+    })
   }
 
   /// Releases from the store the files it keeps for `catalog` that the
-  /// catalog does not list, and returns how many. A file enters the store
-  /// before its record is signed, so this waits for changes under way and
-  /// compares with the catalog as it is then. Blocks, so it is called from a
-  /// blocking thread.
+  /// catalog does not list, and returns how many. It waits for a version
+  /// being signed and compares with the catalog as it is then, and leaves
+  /// alone files whose records wait to be signed. Blocks, so it is called
+  /// from a blocking thread.
   pub(crate) fn release_unlisted(&self, catalog: CatalogId) -> Result<usize, NodeError> {
     let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
     let _changing = lock(&self.changing);
@@ -460,7 +678,8 @@ impl Publisher {
     let owner = Owner(catalog.0);
     let mut released = 0;
     for content in self.store.owned_by(owner).map_err(store_error)? {
-      if view.get(&content.0).is_none() {
+      let arriving = lock(&self.arriving).contains_key(&content);
+      if view.get(&content.0).is_none() && !arriving {
         self.store.release(owner, content).map_err(store_error)?;
         released += 1;
       }
@@ -558,127 +777,31 @@ impl ShardSink for LayoutOnly {
   }
 }
 
-fn publish_file(
-  publisher: &Publisher,
-  catalog: CatalogId,
-  (file, content_id): (&Path, ContentId),
-  kept: Option<Arc<LayoutRecord>>,
-  info: FileInfo,
-  placing: &Placing,
-) -> Result<ContentId, NodeError> {
-  let Publisher {
-    folder: store_folder,
-    store,
-    catalogs,
-    ..
-  } = publisher;
-  let scratch = store_folder.join("tmp");
-  fs::create_dir_all(&scratch)?;
-  let stored_path = scratch.join(format!("publish-{}", now()));
-  let head = catalogs
-    .head(&catalog)?
-    .ok_or_else(|| NodeError::Unavailable(format!("no head kept for catalog {catalog}")))?;
-  let verified = head.verify()?.0;
-  // A node that cannot sign finds out before it reads the file.
-  ownership::signing_key(store_folder, &verified)?;
-  if verified.header.kind != CatalogKind::Content {
-    return Err(NodeError::Refused(format!(
-      "catalog {catalog} lists {}, not files",
-      listed_in(verified.header.kind)
-    )));
+/// Lists `record`'s file in `branch`, and with `unpublish_replaced` unlists
+/// the version it replaces.
+fn list(
+  branch: &mut BranchEdit<'_, FolderNodes, Record>,
+  mut record: Record,
+  unpublish_replaced: bool,
+) -> Result<ContentId, kimquy_catalog::CatalogError> {
+  let content = record.content_id;
+  record.time = change_time(branch, &content.0)?;
+  record.added = branch
+    .entry(&content.0)?
+    .map_or(record.time, |old| old.added);
+  let replaced = record.replaces.filter(|_| unpublish_replaced);
+  branch.add(record)?;
+  if let Some(old) = replaced {
+    let time = change_time(branch, &old.0)?;
+    branch.remove(Tombstone {
+      key: old.0,
+      reason: RemovalReason::Superseded,
+      note: None,
+      time,
+      extensions: vec![],
+    })?;
   }
-  let params = placing.encoding.over(&verified.header.defaults);
-  let options = encode_options(&params);
-  let coding = kept
-    .as_ref()
-    .map_or(options.coding, |layout| layout.params());
-  let replication = replication_of(&placing.encoding, coding)?;
-  let layout = if let Some(layout) = kept {
-    layout
-  } else {
-    let encoded = encode_file(file, &stored_path, &options, &mut LayoutOnly);
-    let _ = fs::remove_file(&stored_path);
-    let encoded = encoded.map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    Arc::new(encoded.layout)
-  };
-  if layout.content_id() != content_id {
-    return Err(NodeError::Unavailable(format!(
-      "{} changed while it was published",
-      file.display()
-    )));
-  }
-  let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
-  let layout_id = store.put_layout(&layout).map_err(store_error)?;
-  if placing.link {
-    store
-      .link_whole_file(Owner(catalog.0), content_id, file)
-      .map_err(store_error)?;
-  } else {
-    store
-      .pin_whole_file(Owner(catalog.0), content_id, file, Path::new(&info.path))
-      .map_err(store_error)?;
-  }
-
-  let mut info = info;
-  if params.create_torrent.unwrap_or(true) {
-    let torrent = torrent_file(store_folder, content_id, file)?;
-    let btih = torrent.btih();
-    if !info
-      .sources
-      .iter()
-      .any(|s| s.scheme == "btih" && s.id == btih)
-    {
-      info.sources.push(SourceRef {
-        scheme: "btih".into(),
-        id: btih,
-      });
-    }
-  }
-  let media_type = info
-    .media_type
-    .unwrap_or_else(|| guess_media_type(&info.path).into());
-  let record = Record {
-    content_id,
-    layout_id,
-    size: layout.original_len(),
-    media_type,
-    path: info.path,
-    title: info.title,
-    authors: vec![],
-    date: None,
-    language: None,
-    description: None,
-    identifiers: Default::default(),
-    sources: info.sources,
-    license: info.license,
-    attribution: info.attribution,
-    replication,
-    replaces: placing.replaces.filter(|old| *old != content_id),
-    added: 0,
-    time: 0,
-    extensions: vec![],
-  };
-  update_branch::<Record>(store_folder, catalogs, catalog, |branch| {
-    let mut record = record;
-    record.time = change_time(branch, &content_id.0);
-    record.added = branch
-      .entries()
-      .get(&content_id.0)
-      .map_or(record.time, |old| old.added);
-    let replaced = record.replaces.filter(|_| placing.unpublish_replaced);
-    branch.add(record)?;
-    if let Some(old) = replaced {
-      branch.remove(Tombstone {
-        key: old.0,
-        reason: RemovalReason::Superseded,
-        note: None,
-        time: change_time(branch, &old.0),
-        extensions: vec![],
-      })?;
-    }
-    Ok(())
-  })?;
-  Ok(content_id)
+  Ok(content)
 }
 
 /// The replication parameters a record carries for a file placed with
@@ -749,18 +872,20 @@ fn unpublish_file(
   };
   update_branch::<Record>(store_folder, catalogs, catalog, |branch| {
     let mut tombstone = tombstone;
-    tombstone.time = change_time(branch, &content.0);
-    branch.remove(tombstone)
+    tombstone.time = change_time(branch, &content.0)?;
+    branch.remove(tombstone)?;
+    Ok(true)
   })
 }
 
-/// Loads the signer's current branch, applies `change`, and keeps the head
-/// with the new branch version.
+/// Applies `change` to the signer's current branch and keeps the head with
+/// the new branch version. A `change` that returns `false` changed nothing,
+/// and no version is signed.
 pub(crate) fn update_branch<E: Entry>(
   store_folder: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  change: impl FnOnce(&mut Branch<E>) -> Result<(), kimquy_catalog::CatalogError>,
+  change: impl FnOnce(&mut BranchEdit<'_, FolderNodes, E>) -> Result<bool, kimquy_catalog::CatalogError>,
 ) -> Result<(), NodeError> {
   let head = catalogs
     .head(&catalog)?
@@ -776,13 +901,13 @@ pub(crate) fn update_branch<E: Entry>(
   let signer = ownership::signing_key(store_folder, &verified)?;
   let key = PublicKey::of(&signer);
   let current = roots.iter().find(|r| r.signer == key);
-  let mut branch = match current {
-    Some(root) => Branch::load(&catalogs.nodes(), root)?,
-    None => Branch::new(),
-  };
-  change(&mut branch)?;
+  let mut nodes = catalogs.nodes();
+  let mut branch = BranchEdit::new(&mut nodes, current)?;
+  if !change(&mut branch)? {
+    return Ok(());
+  }
   let seq = current.map_or(1, |r| r.seq + 1);
-  let root = branch.commit(&mut catalogs.nodes(), &signer, catalog, seq, now())?;
+  let root = branch.commit(&signer, catalog, seq, now())?;
   let others = roots.iter().filter(|r| r.signer != key);
   catalogs.merge_head(&CatalogHead::new(
     &verified,
@@ -803,13 +928,16 @@ fn listed_in(kind: CatalogKind) -> &'static str {
 
 /// The time of a new change to `key`: now, or one second after the key's
 /// last change in the branch, so changes made within one second keep their order.
-pub(crate) fn change_time<E: Entry>(branch: &Branch<E>, key: &[u8; 32]) -> u64 {
-  let entry = branch.entries().get(key).map(|e| e.time());
-  let tombstone = branch.tombstones().get(key).map(|t| t.time);
-  match entry.max(tombstone) {
+pub(crate) fn change_time<E: Entry>(
+  branch: &BranchEdit<'_, FolderNodes, E>,
+  key: &Key,
+) -> Result<u64, kimquy_catalog::CatalogError> {
+  let entry = branch.entry(key)?.map(|e| e.time());
+  let tombstone = branch.tombstone(key)?.map(|t| t.time);
+  Ok(match entry.max(tombstone) {
     Some(last) => now().max(last + 1),
     None => now(),
-  }
+  })
 }
 
 /// A MIME type from a file name's extension.
@@ -835,5 +963,43 @@ fn guess_media_type(path: &str) -> &'static str {
     "webm" => "video/webm",
     "zip" => "application/zip",
     _ => "application/octet-stream",
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::NodeConfig;
+
+  #[test]
+  fn a_file_whose_record_waits_to_be_signed_stays_in_the_store()
+  -> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let catalogs = Catalogs::open(folder.path())?;
+    let store = Arc::new(Store::open(folder.path())?);
+    let blocklist = Arc::new(Blocklist::load(&NodeConfig::parse("")?, &catalogs)?);
+    let publisher = Publisher::new(folder.path(), Arc::clone(&store), catalogs, blocklist);
+    let catalog = publisher.create_catalog(
+      "Thư viện",
+      "takedown@example.org",
+      PublisherParams::default(),
+      &folder.path().join("recovery.key"),
+    )?;
+    let file = folder.path().join("kieu.txt");
+    fs::write(&file, "Trăm năm trong cõi người ta")?;
+    let scratch = folder.path().join("scratch");
+    let layout = encode_file(&file, &scratch, &EncodeOptions::default(), &mut LayoutOnly)?.layout;
+    let content = layout.content_id();
+
+    let arriving = Arriving::new(&publisher.arriving, content);
+    store.put_layout(&layout)?;
+    store.pin_whole_file(Owner(catalog.0), content, &file, Path::new("kieu.txt"))?;
+    assert_eq!(publisher.release_unlisted(catalog)?, 0);
+    assert!(store.whole_file_path(content)?.is_some());
+
+    drop(arriving);
+    assert_eq!(publisher.release_unlisted(catalog)?, 1);
+    assert!(store.whole_file_path(content)?.is_none());
+    Ok(())
   }
 }

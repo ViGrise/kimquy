@@ -75,6 +75,11 @@ bind = "0.0.0.0:4433"
 # ones installed with the program.
 #files = "/usr/share/kimquy/web"
 
+[compute]
+# Threads that encode files to publish and compute which node holds each
+# shard. 0 takes half of the machine's threads.
+#threads = 0
+
 [audits]
 # Whether the node checks that other holders still have their shards.
 #enabled = true

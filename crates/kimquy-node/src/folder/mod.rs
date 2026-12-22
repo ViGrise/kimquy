@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use kimquy_catalog::{Branch, CatalogId, RemovalReason, SourceRef};
+use kimquy_catalog::{Branch, CatalogId, PublisherParams, RemovalReason, SourceRef};
 use kimquy_content::ContentId;
 use kimquy_store::{LinkedFile, Owner, Store};
 
@@ -22,7 +22,7 @@ pub(crate) use watch::FolderWatch;
 
 use crate::node::MAX_LISTED;
 use crate::publish::kept_torrent;
-use crate::{FileInfo, NodeError, Placing, Publisher, lock};
+use crate::{FileInfo, NewFile, NodeError, Placing, Publisher, lock, parallel};
 
 /// File names in a report: how many there are, and the first
 /// [`MAX_LISTED`] of them.
@@ -69,6 +69,23 @@ pub struct FolderReport {
   /// node's blocklist, still being written, or
   /// failing to publish.
   pub skipped: Names,
+}
+
+/// Most files, and most bytes, that a scan publishes in one version of the
+/// catalog. A node stopped during a long scan has published every version
+/// signed until then.
+const BATCH_FILES: usize = 256;
+const BATCH_BYTES: u64 = 16 << 30;
+
+/// A new or changed file a scan publishes.
+struct Candidate<'a> {
+  file: &'a Path,
+  name: String,
+  stamp: (u64, u64),
+  info: FileInfo,
+  encoding: PublisherParams,
+  /// What the store serves from this path.
+  linked: Option<ContentId>,
 }
 
 /// The size and modification time of a file, and its ContentID then.
@@ -170,6 +187,7 @@ impl PublishFolders {
     let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     // ContentIDs that a file of this folder serves, to the file.
     let mut claimed: HashMap<ContentId, String> = HashMap::new();
+    let (mut batch, mut bytes) = (Vec::new(), 0);
     for file in &files {
       let name = relative_name(&root, file);
       let settings = match settings::read_sidecar(file) {
@@ -215,51 +233,27 @@ impl PublishFolders {
         report.waiting.push(name);
         continue;
       }
-      let Some(content) = self.hash(file, stamp)? else {
-        report.skipped.push(format!("{name}: still being written"));
-        continue;
-      };
-      if let Some(other) = claimed.get(&content).filter(|other| **other != name) {
-        report
-          .skipped
-          .push(format!("{name}: the same content as {other}"));
-        continue;
-      }
-      if self.publisher.blocks(&content) {
-        report
-          .skipped
-          .push(format!("{name}: on this node's blocklist"));
-        continue;
-      }
-      if removed(&branch, content) {
-        report.skipped.push(format!(
-          "{name}: removed from the catalog with kimquy unpublish"
-        ));
-        continue;
-      }
-      let old = link.map(|l| l.content).filter(|old| *old != content);
-      let published = self.publisher.publish(
-        folder.catalog,
+      bytes += stamp.0;
+      batch.push(Candidate {
         file,
+        name,
+        stamp,
         info,
-        &Placing {
-          encoding: settings.encoding.clone(),
-          link: true,
-          replaces: old,
-          unpublish_replaced: folder.on_change == Retire::Unpublish,
-        },
-      );
-      // What keeps one file from being published leaves the others alone.
-      if let Err(e) = published {
-        report.skipped.push(format!("{name}: {e}"));
-        continue;
+        encoding: settings.encoding,
+        linked: link.map(|l| l.content),
+      });
+      if batch.len() >= BATCH_FILES || bytes >= BATCH_BYTES {
+        bytes = 0;
+        self.publish(
+          folder,
+          &branch,
+          std::mem::take(&mut batch),
+          &mut claimed,
+          report,
+        )?;
       }
-      if let Some(old) = old {
-        self.release(folder.catalog, old)?;
-      }
-      claimed.insert(content, name.clone());
-      report.published.push(name);
     }
+    self.publish(folder, &branch, batch, &mut claimed, report)?;
     for (path, link) in &here {
       if seen.contains(path) || claimed.contains_key(&link.content) {
         continue;
@@ -276,6 +270,78 @@ impl PublishFolders {
           )?;
         }
       }
+    }
+    Ok(())
+  }
+
+  /// Publishes `batch` in one version of the folder's catalog, whose branch
+  /// was `branch` when the scan began. What keeps one file from being
+  /// published leaves the others alone.
+  fn publish(
+    &self,
+    folder: &PublishFolder,
+    branch: &Branch,
+    batch: Vec<Candidate<'_>>,
+    claimed: &mut HashMap<ContentId, String>,
+    report: &mut FolderReport,
+  ) -> Result<(), NodeError> {
+    let contents = parallel::map(self.publisher.threads(), &batch, |candidate| {
+      self.hash(candidate.file, candidate.stamp)
+    });
+    let (mut files, mut names) = (Vec::new(), Vec::new());
+    for (candidate, content) in batch.into_iter().zip(contents) {
+      let name = candidate.name;
+      let Some(content) = content? else {
+        report.skipped.push(format!("{name}: still being written"));
+        continue;
+      };
+      if let Some(other) = claimed.get(&content).filter(|other| **other != name) {
+        report
+          .skipped
+          .push(format!("{name}: the same content as {other}"));
+        continue;
+      }
+      if self.publisher.blocks(&content) {
+        report
+          .skipped
+          .push(format!("{name}: on this node's blocklist"));
+        continue;
+      }
+      if removed(branch, content) {
+        report.skipped.push(format!(
+          "{name}: removed from the catalog with kimquy unpublish"
+        ));
+        continue;
+      }
+      claimed.insert(content, name.clone());
+      let replaces = candidate.linked.filter(|old| *old != content);
+      files.push(NewFile {
+        file: candidate.file.to_path_buf(),
+        content: Some(content),
+        info: candidate.info,
+        placing: Placing {
+          encoding: candidate.encoding,
+          link: true,
+          replaces,
+          unpublish_replaced: folder.on_change == Retire::Unpublish,
+        },
+      });
+      names.push((name, content, replaces));
+    }
+    if files.is_empty() {
+      return Ok(());
+    }
+    let published = self.publisher.publish_all(folder.catalog, files)?;
+    for ((name, content, replaced), published) in names.into_iter().zip(published) {
+      if let Err(e) = published {
+        claimed.remove(&content);
+        report.skipped.push(format!("{name}: {e}"));
+        continue;
+      }
+      if let Some(old) = replaced {
+        self.release(folder.catalog, old)?;
+      }
+      report.published.push(name);
     }
     Ok(())
   }

@@ -288,6 +288,15 @@ impl NodeConfig {
     Ok(Some((listen, files)))
   }
 
+  /// `compute.threads`: threads that encode files and compute placement.
+  pub fn compute_threads(&self) -> Result<usize, NodeError> {
+    let threads = self.number("compute.threads", Scope::Global)?;
+    Ok(match usize::try_from(threads).unwrap_or(usize::MAX) {
+      0 => crate::parallel::default_threads(),
+      threads => threads,
+    })
+  }
+
   /// `sharing.cache`: bytes of disk for shards of files the node read.
   pub fn shared_reads(&self) -> Result<u64, NodeError> {
     self.number("sharing.cache", Scope::Global)

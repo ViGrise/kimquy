@@ -19,6 +19,7 @@ pub mod locate;
 mod mount;
 mod node;
 mod ownership;
+mod parallel;
 mod provider;
 mod publish;
 mod sync;
@@ -46,7 +47,7 @@ pub use node::{
   Replication, SEARCH_FOLDER, Upkeep,
 };
 pub use provider::NodeProvider;
-pub use publish::{FileInfo, Placing, Publisher, Reply, Request};
+pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {

@@ -606,6 +606,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::None,
   },
+  // Threads that encode files and compute placement; 0 for half of the
+  // machine's.
+  OptionSpec {
+    name: "compute.threads",
+    applies: Applies::Live,
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(0),
+  },
   OptionSpec {
     name: "healing.enabled",
     applies: Applies::Live,

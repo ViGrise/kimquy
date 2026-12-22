@@ -45,7 +45,7 @@ impl Publisher {
       })?;
     let _changing = self.changing();
     update_branch::<DirectoryEntry>(self.folder(), self.catalogs(), directory, |branch| {
-      let time = change_time(branch, &catalog.0);
+      let time = change_time(branch, &catalog.0)?;
       branch.add(DirectoryEntry {
         catalog,
         name,
@@ -59,10 +59,11 @@ impl Publisher {
         homepage: header.as_ref().and_then(|h| h.homepage.clone()),
         license: License::Spdx(ENTRY_LICENSE.into()),
         attribution: None,
-        added: branch.entries().get(&catalog.0).map_or(time, |e| e.added),
+        added: branch.entry(&catalog.0)?.map_or(time, |e| e.added),
         time,
         extensions: vec![],
-      })
+      })?;
+      Ok(true)
     })
   }
 
@@ -82,14 +83,16 @@ impl Publisher {
   ) -> Result<(), NodeError> {
     let _changing = self.changing();
     update_branch::<BlockEntry>(self.folder(), self.catalogs(), blocklist, |branch| {
+      let time = change_time(branch, &content.0)?;
       branch.add(BlockEntry {
         content_id: content,
         reason,
         note,
         license: License::Spdx(ENTRY_LICENSE.into()),
-        time: change_time(branch, &content.0),
+        time,
         extensions: vec![],
-      })
+      })?;
+      Ok(true)
     })
   }
 
@@ -111,13 +114,15 @@ impl Publisher {
       )));
     }
     update_branch::<E>(self.folder(), self.catalogs(), catalog, |branch| {
+      let time = change_time(branch, &key)?;
       branch.remove(Tombstone {
         key,
         reason: RemovalReason::Other,
         note: None,
-        time: change_time(branch, &key),
+        time,
         extensions: vec![],
-      })
+      })?;
+      Ok(true)
     })
   }
 }

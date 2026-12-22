@@ -256,6 +256,7 @@ impl Node {
       catalogs.clone(),
       Arc::clone(&blocklist),
     );
+    publisher.set_threads(config.compute_threads()?);
     let sources = sources::Sources::start(
       folder,
       sources::SourceOptions::of(&config, folder)?,
@@ -390,6 +391,7 @@ impl Node {
     let serve = config.net_config([0; 32])?.serve;
     let shared_limit = config.shared_reads()?;
     let trusted = config.trusted_nodes()?;
+    let threads = config.compute_threads()?;
     let ip_data = if ip_download::ip_files(&self.folder, &config)? != self.ip_data().0 {
       Some(ip_download::open(&self.folder, &config)?)
     } else {
@@ -418,6 +420,7 @@ impl Node {
     self.network.set_serve(serve);
     self.reads.set_limit(shared_limit)?;
     self.trusted.trust(&trusted);
+    self.publisher.set_threads(threads);
     if let Some(ip_data) = ip_data {
       *self.ip_data.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(ip_data);
     }

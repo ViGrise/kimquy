@@ -125,6 +125,12 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | `web.listen` (address and port where `kimquy run` serves the [web interface](production.md#web-interface) and its API) | global | none: not served |
 | `web.files` (folder with the files of the web interface) | global | none: the folder `web` beside the program, or else `../share/kimquy/web` from it, where releases install them; without either, the API alone |
 
+### `compute`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `compute.threads` (threads that hash and encode files to publish and compute placement; encoding takes about 40 MiB of memory per thread at the default coding) | global | 0: half of the machine's threads |
+
 ### `audits`
 
 | Operator option | Scopes | Default |
