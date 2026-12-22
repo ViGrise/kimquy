@@ -1,14 +1,17 @@
 //! A holder fetches the shards of several groups side by side, as many as
-//! `healing.transfers` says, and stays within its quota as it does.
+//! `healing.transfers` says, and stays within its quota as it does. A reader
+//! fetches shards side by side, too, and asks again for one it did not get.
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kimquy_catalog::{License, PublisherParams};
+use kimquy_catalog::{CatalogId, License, PublisherParams};
+use kimquy_content::ContentId;
 use kimquy_erasure::{CodingParams, HeldShards, ShardId};
 use kimquy_net::{AddressMode, NetConfig, Network, Provider};
 use kimquy_node::locate::Location;
@@ -28,6 +31,9 @@ const LEN: usize = 5_000;
 /// Serves a store and takes a while over each shard.
 struct Slow {
   provider: NodeProvider,
+  /// Whether it fails to send each shard the first time, and those it has.
+  fails_once: bool,
+  failed: Mutex<HashSet<ShardId>>,
   /// Shards asked for at the moment, and the most at any.
   now: AtomicUsize,
   most: Arc<AtomicUsize>,
@@ -42,9 +48,15 @@ impl Provider for Slow {
     let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
     self.most.fetch_max(now, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(50));
-    let shard = self.provider.shard(id);
     self.now.fetch_sub(1, Ordering::SeqCst);
-    shard
+    let mut failed = self
+      .failed
+      .lock()
+      .map_err(|_| io::Error::other("poisoned"))?;
+    if self.fails_once && failed.insert(id) {
+      return Ok(None);
+    }
+    self.provider.shard(id)
   }
 
   fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {
@@ -93,17 +105,30 @@ struct FirstRound {
   at_once: usize,
 }
 
-/// Runs a new holder with these options against one that takes a while over
-/// each shard.
-async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<dyn Error>> {
+/// A catalog that only a [`Slow`] holder serves.
+struct Library {
+  work: tempfile::TempDir,
+  catalog: CatalogId,
+  files: Vec<(ContentId, Vec<u8>)>,
+  slow: Network,
+  /// Most shards asked for at a time.
+  most: Arc<AtomicUsize>,
+}
+
+/// Publishes files of `lengths` with `coding`, and leaves them with a slow
+/// holder.
+async fn library(
+  coding: CodingParams,
+  lengths: &[usize],
+  fails_once: bool,
+) -> Result<Library, Box<dyn Error>> {
   let work = tempfile::tempdir()?;
   let publisher = Node::start(&work.path().join("publisher"), NodeConfig::parse(NETWORK)?).await?;
   let catalog = publisher.publisher().create_catalog(
     "Thư viện",
     "takedown@example.org",
     PublisherParams {
-      // Two holders and two shards, so each holder has one of every file.
-      coding: Some(CodingParams::new(1, 1)?),
+      coding: Some(coding),
       create_torrent: Some(false),
       ..PublisherParams::default()
     },
@@ -111,10 +136,11 @@ async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<d
   )?;
   let slow_folder = work.path().join("slow");
   let store = Arc::new(Store::open(&slow_folder)?);
-  for n in 0..FILES {
+  let mut files = Vec::new();
+  for (n, len) in lengths.iter().enumerate() {
     let name = format!("{n}.bin");
     let file = work.path().join(&name);
-    let mut noise = vec![0; LEN];
+    let mut noise = vec![0; *len];
     let mut xof = blake3::Hasher::new()
       .update(&n.to_le_bytes())
       .finalize_xof();
@@ -135,6 +161,7 @@ async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<d
     let layout = publisher.store().layout(content)?.ok_or("no layout")?;
     store.put_layout(&layout)?;
     store.pin_whole_file(Owner(catalog.0), content, &file, name.as_ref())?;
+    files.push((content, noise));
   }
   publisher.upkeep().await?;
   let seed = publisher.network().invite()?;
@@ -156,6 +183,8 @@ async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<d
     &config,
     Arc::new(Slow {
       provider: NodeProvider::new(catalogs.clone(), Some(store)),
+      fails_once,
+      failed: Mutex::default(),
       now: AtomicUsize::new(0),
       most: Arc::clone(&most),
     }),
@@ -164,11 +193,23 @@ async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<d
   slow.join(&[], &config.seed_records().await?).await;
   sync_catalog(&slow, &catalogs, catalog).await?;
   publish_catalog(&slow, &catalogs, catalog, 1 << 30, &Location::default()).await?;
-  let invite = slow.invite()?;
   publisher.shutdown().await?;
+  Ok(Library {
+    work,
+    catalog,
+    files,
+    slow,
+    most,
+  })
+}
 
+/// Runs a new holder with these options against a slow one.
+async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<dyn Error>> {
+  // Two holders and two shards, so each holder has one of every file.
+  let library = library(CodingParams::new(1, 1)?, &[LEN; FILES], false).await?;
+  let (catalog, invite) = (library.catalog, library.slow.invite()?);
   let node = Node::start(
-    &work.path().join("holder"),
+    &library.work.path().join("holder"),
     NodeConfig::parse(&format!(
       "{NETWORK}seeds = [\"{invite}\"]\n\n[storage]\nquota = {quota}\n\n[healing]\ntransfers = {transfers}\n\n[catalog.\"{catalog}\"]\n"
     ))?,
@@ -183,11 +224,38 @@ async fn first_round(transfers: usize, quota: usize) -> Result<FirstRound, Box<d
     }
   }
   node.shutdown().await?;
-  slow.shutdown().await?;
+  library.slow.shutdown().await?;
   Ok(FirstRound {
     fetched: replication.fetched,
     over_quota: replication.over_quota,
     used,
-    at_once: most.load(Ordering::SeqCst),
+    at_once: library.most.load(Ordering::SeqCst),
   })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_fetches_groups_side_by_side_and_asks_again() -> TestResult {
+  // Three groups of four data shards, each of which fails once.
+  let coding = CodingParams::new(4, 4)?;
+  let library = library(coding, &[(9 << 20) + 3], true).await?;
+  let (content, bytes) = library.files.first().ok_or("no file")?;
+  let reader = Node::start(
+    &library.work.path().join("reader"),
+    NodeConfig::parse(&format!(
+      "{NETWORK}seeds = [\"{}\"]\n\n[catalog.\"{}\"]\nstorage.quota = 0\n",
+      library.slow.invite()?,
+      library.catalog
+    ))?,
+  )
+  .await?;
+  reader.upkeep().await?;
+  let out = library.work.path().join("read.bin");
+  let report = reader.read(*content, &out).await?;
+  assert!(std::fs::read(&out)? == *bytes, "the read differs");
+  assert_eq!(report.from_holders, 12);
+  let at_once = library.most.load(Ordering::SeqCst);
+  assert!(at_once > 4, "one group at a time: {at_once}");
+  reader.shutdown().await?;
+  library.slow.shutdown().await?;
+  Ok(())
 }

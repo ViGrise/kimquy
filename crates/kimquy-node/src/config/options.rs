@@ -495,6 +495,15 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::Number(1 << 30),
   },
+  // Memory for the groups a read fetches ahead of the one it writes.
+  OptionSpec {
+    name: "cache.read_ahead",
+    applies: Applies::Live,
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(64 << 20),
+  },
   // Whether the text of files the node keeps whole is indexed for search.
   OptionSpec {
     name: "search.index_content",

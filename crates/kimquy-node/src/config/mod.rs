@@ -300,6 +300,11 @@ impl NodeConfig {
     })
   }
 
+  /// `cache.read_ahead`: bytes of the groups a read fetches side by side.
+  pub fn read_ahead(&self) -> Result<u64, NodeError> {
+    self.number("cache.read_ahead", Scope::Global)
+  }
+
   /// `sharing.cache`: bytes of disk for shards of files the node read.
   pub fn shared_reads(&self) -> Result<u64, NodeError> {
     self.number("sharing.cache", Scope::Global)

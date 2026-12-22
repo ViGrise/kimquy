@@ -20,7 +20,7 @@ Kimquy holders always come first.
 
 ### Readers
 
-A reader falls back to sources when it cannot rebuild a group from Kimquy holders, or when they are too slow: when holders have not delivered a group within `sources.reader_wait` plus the time the group takes at `sources.reader_min_rate`, the reader reads the group from the file's sources, and goes on with holders if no source answers.
+A reader asks all holders at once and fetches the shards of a group, and several groups within `cache.read_ahead`, side by side. It falls back to sources when it cannot rebuild a group from Kimquy holders, or when they are too slow: when holders have not delivered a group within `sources.reader_wait` plus the time the group takes at `sources.reader_min_rate`, the reader reads the group from the file's sources, and goes on with holders if no source answers. It asks a holder that failed to send a shard once more before it gives up.
 
 ### Healing
 

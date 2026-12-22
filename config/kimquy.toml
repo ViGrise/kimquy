@@ -111,6 +111,9 @@ bind = "0.0.0.0:4433"
 [cache]
 # Disk for what `kimquy mount` has read; 0 keeps none.
 #mount_size = "1 GiB"
+# Memory for what `kimquy get` fetches ahead of what it writes. More reads
+# faster from holders far away.
+#read_ahead = "64 MiB"
 
 [ip_data]
 # IP to country and IP to network files in the MaxMind DB format, such as DB-IP

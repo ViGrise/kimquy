@@ -44,7 +44,7 @@ impl<'a> Peers<'a> {
   }
 
   /// For work that fetches up to `at_once` shards side by side.
-  pub(super) fn sharing(node: &'a Node, at_once: u32) -> Self {
+  pub(in crate::node) fn sharing(node: &'a Node, at_once: u32) -> Self {
     Self {
       node,
       open: Mutex::default(),
