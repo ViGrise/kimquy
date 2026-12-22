@@ -36,7 +36,7 @@ pub fn follow(
     .ok_or_else(|| format!("{quota} is not a size, such as \"{SUGGESTED_QUOTA}\""))?;
   NodeConfig::edit(config_path, &[ConfigEdit::Follow(catalog, space)]).map_err(error)?;
   eprintln!(
-    "following {catalog} with {quota}; {}",
+    "following {catalog} with {quota}, locked: files it adds later wait for kimquy catalog approve; {}",
     reload(store, config_path)?
   );
   Ok(())

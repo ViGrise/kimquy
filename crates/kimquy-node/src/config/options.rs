@@ -208,6 +208,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::List(vec![OPEN_LICENSES.into()]),
   },
+  // Whether files a followed catalog adds wait for the operator's approval
+  // before the node holds and reads them.
+  OptionSpec {
+    name: "updates.lock",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: true,
+    file: false,
+    default: |_| Value::Flag(true),
+  },
   OptionSpec {
     name: "audits.enabled",
     applies: Applies::Live,

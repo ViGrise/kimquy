@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `web`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `updates`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `web`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
 
 ```toml
 [network]
@@ -69,6 +69,12 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `storage.quota` (0 for a metadata-only catalog; shards, and pinned and imported whole files, count against it) | global, catalog | 0 |
 | `storage.pin` (`none`, `full`: keep every file whole under `store/files/`, within the quota) | global, catalog, file | `none` |
 | `storage.count_published` (whether the whole files of a catalog this node publishes count against its quota) | global, catalog | off: the quota holds shards and pins for the network |
+
+### `updates`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `updates.lock` (whether files a followed catalog adds wait for the operator's approval before the node holds and reads them; [locked catalogs](production.md#locked-catalogs)) | global, catalog | on |
 
 ### `licenses`
 

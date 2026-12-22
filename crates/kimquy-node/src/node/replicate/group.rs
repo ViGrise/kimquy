@@ -12,7 +12,7 @@ use super::peers::of_group;
 use super::{CatalogRound, Replication, store_error};
 use crate::NodeError;
 use crate::config::SourcePurpose;
-use crate::node::lock;
+use crate::node::{lock, now};
 
 /// The room a catalog's quota leaves, which work side by side shares.
 pub(super) struct Space {
@@ -56,6 +56,10 @@ impl Space {
     self.used.fetch_sub(bytes, Ordering::Relaxed);
   }
 }
+
+/// Seconds for which one holder is the one to rebuild a group. Longer than
+/// the default time between rounds, so every holder has a round in its turn.
+const HEALER_TURN: u64 = 900;
 
 /// The work of one replication round on one group. Several run side by side
 /// on what `round` holds.
@@ -229,7 +233,14 @@ impl GroupRound<'_> {
     let len = self.shard_len()?;
     let mut undelivered = false;
     loop {
-      match decide(placed, wanted, claims, counted, threshold) {
+      match decide(
+        placed,
+        wanted,
+        claims,
+        counted,
+        threshold,
+        now() / HEALER_TURN,
+      ) {
         Heal::Fetch(holder) => {
           let key = self.round.holders.keys[holder];
           if let Some(bytes) = self

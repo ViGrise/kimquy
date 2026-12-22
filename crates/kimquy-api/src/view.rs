@@ -2,7 +2,7 @@
 
 use kimquy_node::{
   Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names,
-  Need, Origin, Overview, StoredFile, Value, option_info,
+  Need, Origin, Overview, StoredFile, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -43,6 +43,7 @@ pub(crate) fn overview(overview: &Overview) -> Json {
       "quota": c.quota,
       "used": c.used,
       "filesHeld": c.files_held,
+      "waiting": c.waiting,
       "published": c.published,
       "followed": c.followed,
     })
@@ -112,6 +113,23 @@ pub(crate) fn status(status: &CatalogStatus) -> Json {
     "unknown": status.unknown,
     "weakest": status.weakest.as_ref().map(file_status),
     "listed": status.listed.iter().map(file_status).collect::<Vec<_>>(),
+  })
+}
+
+pub(crate) fn waiting(waiting: &Waiting) -> Json {
+  let files = waiting.files.iter().map(|file| {
+    json!({
+      "content": file.content.to_string(),
+      "path": file.path,
+      "title": file.title,
+      "license": file.license,
+      "size": file.size,
+    })
+  });
+  json!({
+    "version": hex(&waiting.version),
+    "total": waiting.total,
+    "files": files.collect::<Vec<_>>(),
   })
 }
 

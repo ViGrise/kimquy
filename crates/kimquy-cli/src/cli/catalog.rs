@@ -92,6 +92,14 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       eprintln!("catalog {catalog} is changed");
       Ok(())
     }
+    CatalogCommand::Lock { catalog } => super::updates::lock(store, config_path, catalog, true),
+    CatalogCommand::Unlock { catalog } => super::updates::lock(store, config_path, catalog, false),
+    CatalogCommand::Review { catalog } => super::updates::review(store, config_path, catalog),
+    CatalogCommand::Approve {
+      catalog,
+      files,
+      version,
+    } => super::updates::approve(store, config_path, catalog, &files, version.as_deref()),
     CatalogCommand::RotateOwner { catalog } => {
       change(store, config_path, Request::RotateOwner { catalog })?;
       eprintln!("catalog {catalog} has a new owner key");

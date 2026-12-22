@@ -3733,6 +3733,7 @@ dependencies = [
  "maxminddb",
  "n0-future",
  "notify",
+ "rustix",
  "thiserror 2.0.21",
  "tokio",
  "toml",

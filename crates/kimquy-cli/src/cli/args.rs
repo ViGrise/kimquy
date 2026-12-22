@@ -389,6 +389,35 @@ pub enum CatalogCommand {
     #[arg(long)]
     quota: Option<String>,
   },
+  /// Locks a followed catalog, which is how it starts: files it adds wait until
+  /// you approve them. Sets updates.lock in the configuration file.
+  Lock {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Lets a followed catalog add files without asking you.
+  Unlock {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Lists the files of a locked catalog that wait for your approval.
+  Review {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+  },
+  /// Approves the files of a locked catalog that wait, so this node holds and
+  /// reads them.
+  Approve {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// Only this file, by its ContentID; repeat it for more.
+    #[arg(long = "file")]
+    files: Vec<String>,
+    /// The version kimquy catalog review printed. The command refuses when
+    /// the catalog changed since.
+    #[arg(long)]
+    version: Option<String>,
+  },
   /// Lists the files of a catalog.
   Files {
     /// The catalog.

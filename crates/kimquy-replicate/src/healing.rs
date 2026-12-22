@@ -74,14 +74,17 @@ fn augment(
 /// by an audit. A shard is fetched from any holder that has it. A group is
 /// healthy while its live shards, the distinct indices counted holders
 /// hold, reach `threshold`, or every placed shard when fewer holders than
-/// that hold the catalog. Below that, one holder rebuilds: the holder of the
-/// lowest missing index among holders that answered.
+/// that hold the catalog. Below that, one holder rebuilds: of the missing
+/// indices whose holders answered, `turn` picks one, and its holder does. A
+/// holder that answers and will not rebuild, such as one whose operator has
+/// not approved the file, so holds the group up for one turn alone.
 pub fn decide(
   placed: &[Option<usize>],
   wanted: usize,
   held: &[Option<BTreeSet<usize>>],
   counted: &[bool],
   threshold: usize,
+  turn: u64,
 ) -> Heal {
   let has = |h: usize, index: usize| {
     held
@@ -98,12 +101,14 @@ pub fn decide(
     return Heal::Wait;
   }
   let answered = |h: usize| h == 0 || held.get(h).is_some_and(Option::is_some);
-  let healer = placed
+  let healers: Vec<usize> = placed
     .iter()
     .enumerate()
-    .find(|&(index, holder)| !live.contains(&index) && holder.is_some_and(answered))
-    .map(|(index, _)| index);
-  if healer == Some(wanted) {
+    .filter(|&(index, holder)| !live.contains(&index) && holder.is_some_and(answered))
+    .map(|(index, _)| index)
+    .collect();
+  let healer = turn.checked_rem(healers.len() as u64);
+  if healer.and_then(|healer| healers.get(healer as usize)) == Some(&wanted) {
     Heal::Rebuild
   } else {
     Heal::Wait
@@ -147,7 +152,10 @@ mod tests {
       Some(&[6]),
       Some(&[7]),
     ]);
-    assert_eq!(decide(&placed, 0, &all_but_mine, &[true; 8], 7), Heal::Wait);
+    assert_eq!(
+      decide(&placed, 0, &all_but_mine, &[true; 8], 7, 0),
+      Heal::Wait
+    );
 
     // Holders 5 and 6 are gone: 5 live shards, below 7.
     let three_lost = sets(&[
@@ -161,7 +169,7 @@ mod tests {
       Some(&[7]),
     ]);
     assert_eq!(
-      decide(&placed, 0, &three_lost, &[true; 8], 7),
+      decide(&placed, 0, &three_lost, &[true; 8], 7, 0),
       Heal::Rebuild
     );
     // Holder 5 lacks shard 5 too, but leaves the rebuild to holder 0.
@@ -180,12 +188,27 @@ mod tests {
         })
       })
       .collect();
-    assert_eq!(decide(&placed_5, 5, &seen_by_5, &[true; 8], 7), Heal::Wait);
+    assert_eq!(
+      decide(&placed_5, 5, &seen_by_5, &[true; 8], 7, 0),
+      Heal::Wait
+    );
 
     // A holder that has the shard is fetched from.
     let mut moved = three_lost;
     moved[2] = Some([0, 2].into_iter().collect());
-    assert_eq!(decide(&placed, 0, &moved, &[true; 8], 7), Heal::Fetch(2));
+    assert_eq!(decide(&placed, 0, &moved, &[true; 8], 7, 0), Heal::Fetch(2));
+  }
+
+  #[test]
+  fn a_holder_that_will_not_rebuild_holds_a_group_up_for_one_turn() {
+    // Holder 1 answers and never takes shard 0; this node lacks shard 1.
+    let placed = [Some(1), Some(0), Some(2), Some(3)];
+    let held = sets(&[Some(&[]), Some(&[]), Some(&[2]), Some(&[3])]);
+    let turns = (0..4).map(|turn| decide(&placed, 1, &held, &[true; 4], 4, turn));
+    assert_eq!(
+      turns.collect::<Vec<_>>(),
+      [Heal::Wait, Heal::Rebuild, Heal::Wait, Heal::Rebuild]
+    );
   }
 
   #[test]
@@ -195,10 +218,10 @@ mod tests {
     let mut held = vec![Some(BTreeSet::new())];
     held.extend((1..8).map(|h| Some([h].into_iter().collect())));
     let counted = [true, true, true, true, true, false, false, false];
-    assert_eq!(decide(&placed, 0, &held, &counted, 7), Heal::Rebuild);
+    assert_eq!(decide(&placed, 0, &held, &counted, 7, 0), Heal::Rebuild);
     // A proven or unproven holder that has the shard is fetched from.
     held[6] = Some([0, 6].into_iter().collect());
-    assert_eq!(decide(&placed, 0, &held, &counted, 7), Heal::Fetch(6));
+    assert_eq!(decide(&placed, 0, &held, &counted, 7, 0), Heal::Fetch(6));
   }
 
   #[test]
@@ -206,6 +229,6 @@ mod tests {
     // Three holders for eight shards: the target is the three placed shards.
     let placed = [Some(0), Some(1), Some(2), None, None, None, None, None];
     let held = sets(&[Some(&[]), Some(&[1]), Some(&[2])]);
-    assert_eq!(decide(&placed, 0, &held, &[true; 3], 7), Heal::Rebuild);
+    assert_eq!(decide(&placed, 0, &held, &[true; 3], 7, 0), Heal::Rebuild);
   }
 }

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
-use kimquy_catalog::{CatalogId, CatalogKind, Record};
+use kimquy_catalog::{CatalogId, CatalogKind};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
@@ -166,7 +166,9 @@ impl Files {
     let mut heads = Vec::new();
     for catalog in node.held()? {
       if let Some(head) = node.catalogs().head(&catalog)? {
-        heads.push((catalog, head.encode()?));
+        let mut state = head.encode()?;
+        state.extend(node.approval(catalog));
+        heads.push((catalog, state));
       }
     }
     if *lock(&self.heads) == heads {
@@ -180,7 +182,7 @@ impl Files {
       if head.verify()?.0.header.kind != CatalogKind::Content {
         continue;
       }
-      let Ok(Some((verified, view))) = node.catalogs().view::<Record>(catalog) else {
+      let Ok(Some((verified, view))) = node.accepted(*catalog) else {
         continue;
       };
       let records = view.iter().map(|(_, v)| v.entry.clone()).collect();

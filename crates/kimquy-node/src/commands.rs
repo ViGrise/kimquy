@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use kimquy_store::{Store, StoreError};
 
+use crate::updates::Updates;
+
 use crate::{
   Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request,
 };
@@ -19,19 +21,24 @@ pub struct Commands {
   folders: PublishFolders,
   catalogs: Catalogs,
   store: Arc<Store>,
+  updates: Updates,
+  config: NodeConfig,
 }
 
 impl Commands {
   /// Commands for `publisher`, `importer` and `folders`, over the node's
-  /// `catalogs` and `store`.
+  /// `catalogs` and `store`, with its `config`.
   pub fn new(
     publisher: Publisher,
     importer: Importer,
     folders: PublishFolders,
     catalogs: Catalogs,
     store: Arc<Store>,
+    config: NodeConfig,
   ) -> Self {
     Self {
+      updates: Updates::new(publisher.folder(), catalogs.clone()),
+      config,
       publisher,
       importer,
       folders,
@@ -62,10 +69,11 @@ impl Commands {
     );
     Ok(Self::new(
       publisher,
-      Importer::new(folder, Arc::clone(&store), catalogs.clone(), config),
+      Importer::new(folder, Arc::clone(&store), catalogs.clone(), config.clone()),
       folders,
       catalogs,
       store,
+      config,
     ))
   }
 
@@ -121,6 +129,18 @@ impl Commands {
       Request::Unblock { blocklist, content } => publisher
         .unblock(blocklist, content)
         .map(|()| Reply::Catalog(blocklist)),
+      Request::Review { catalog } => self
+        .updates
+        .waiting(&self.config, catalog)
+        .map(Reply::Waiting),
+      Request::Approve {
+        catalog,
+        version,
+        files,
+      } => self
+        .updates
+        .approve(&self.config, catalog, version, &files)
+        .map(Reply::Approved),
       Request::RotateOwner { catalog } => publisher
         .rotate_owner(catalog)
         .map(|()| Reply::Catalog(catalog)),

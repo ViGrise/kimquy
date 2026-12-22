@@ -51,6 +51,7 @@ store/
   packs/<n>.pack         shards of short groups, appended as hash, length and bytes
   files/<path>           whole files, under the path of their catalog record
   catalogs/heads/<CatalogID>  the verified head of each catalog the node knows
+  catalogs/approved/<CatalogID>  what the operator approved of each followed catalog
   catalogs/nodes/ab/<hash>  catalog tree nodes, named by their BLAKE3 hash and shared by catalogs
   index.redb             index rebuilt from the folders above
   node.key, node.pow     the node's secret key (readable by its owner only) and proof-of-work nonce

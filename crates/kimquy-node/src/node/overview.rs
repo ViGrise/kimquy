@@ -27,6 +27,8 @@ pub struct CatalogOverview {
   pub entries: u64,
   /// `storage.quota`: bytes the node gives it.
   pub quota: u64,
+  /// Files that wait for the operator's approval.
+  pub waiting: u64,
   /// Bytes the node holds of it.
   pub used: u64,
   /// Files the node holds shards of, or keeps whole.
@@ -173,6 +175,10 @@ impl Node {
         kind: header.map(|h| h.kind),
         entries: count,
         quota,
+        waiting: self
+          .updates
+          .waiting(&self.config(), catalog)
+          .map_or(0, |waiting| waiting.total),
         used: self.used(owner, true)?,
         files_held,
         published: self.publisher.signs(catalog),

@@ -315,7 +315,7 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   new.upkeep().await?;
   let old = node(
     stores[0].path(),
-    &format!("seeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"),
+    &format!("seeds = [\"{seed}\"]\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\nupdates.lock = false\n"),
   )
   .await?;
   old.upkeep().await?;

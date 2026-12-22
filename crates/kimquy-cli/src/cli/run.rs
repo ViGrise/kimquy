@@ -189,6 +189,11 @@ async fn run_node(
       for line in troubles.changes(report) {
         eprintln!("{line}");
       }
+      for (catalog, waiting) in report.waiting.iter().filter(|(_, waiting)| *waiting > 0) {
+        eprintln!(
+          "catalog {catalog}: {waiting} files wait for your approval; see kimquy catalog review {catalog}"
+        );
+      }
       for alert in &report.alerts {
         eprintln!(
           "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",

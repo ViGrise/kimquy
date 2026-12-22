@@ -154,6 +154,22 @@ pub enum Request {
     /// The file.
     content: ContentId,
   },
+  /// Lists the files of a locked catalog that wait for approval.
+  Review {
+    /// The catalog.
+    catalog: CatalogId,
+  },
+  /// Approves files of a locked catalog that wait, for this node to hold and
+  /// read.
+  Approve {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The version that was looked at, as [`crate::Waiting::version`] names
+    /// it; the node refuses when the catalog changed since.
+    version: Option<[u8; 32]>,
+    /// The files; all that wait when empty.
+    files: Vec<ContentId>,
+  },
   /// Hands a catalog to a new owner key; see [`Publisher::rotate_owner`].
   RotateOwner {
     /// The catalog.
@@ -290,6 +306,10 @@ pub enum Reply {
   Needs(Vec<crate::Need>),
   /// The state of each publish folder.
   Folders(Vec<crate::FolderReport>),
+  /// The files of a catalog that wait for approval.
+  Waiting(crate::Waiting),
+  /// How many files were approved.
+  Approved(u64),
   /// A page of the store's listing.
   Listing(crate::Listing),
   /// What a reindex found.

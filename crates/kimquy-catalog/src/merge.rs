@@ -71,6 +71,11 @@ impl<E: Entry> MergedView<E> {
     self.0.get(key)
   }
 
+  /// Drops the entries whose key `keep` does not accept.
+  pub fn retain(&mut self, keep: impl Fn(&Key) -> bool) {
+    self.0.retain(|key, _| keep(key));
+  }
+
   /// Every listed entry, by key.
   pub fn iter(&self) -> impl Iterator<Item = (&Key, &Visible<E>)> {
     self.0.iter()

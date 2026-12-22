@@ -41,6 +41,7 @@ tokio = { workspace = true, features = ["rt", "time", "macros", "net", "io-util"
 fuser.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix.workspace = true
 fuser-macfuse = { workspace = true, optional = true }
 
 [dev-dependencies]

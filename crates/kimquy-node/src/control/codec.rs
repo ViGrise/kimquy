@@ -15,7 +15,7 @@ use crate::locate::Location;
 use crate::{
   Activity, CatalogEdit, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, FolderReport,
   HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Names, Need, NodeError, Overview,
-  ReadReport, Reply, Request, StoredFile,
+  ReadReport, Reply, Request, StoredFile, Waiting, WaitingFile,
 };
 use kimquy_store::ReindexReport;
 
@@ -132,6 +132,19 @@ pub(super) fn encode_request(
       .text("op", "unblock")
       .bytes("catalog", &blocklist.0)
       .bytes("content", &content.0),
+    Request::Review { catalog } => map.text("op", "review").bytes("catalog", &catalog.0),
+    Request::Approve {
+      catalog,
+      version,
+      files,
+    } => map
+      .text("op", "approve")
+      .bytes("catalog", &catalog.0)
+      .opt("version", version.map(|v| Value::Bytes(v.to_vec())))
+      .value(
+        "files",
+        Value::Array(files.iter().map(|f| Value::Bytes(f.0.to_vec())).collect()),
+      ),
     Request::RotateOwner { catalog } => map.text("op", "rotate-owner").bytes("catalog", &catalog.0),
     Request::RequestOwner { catalog, out } => map
       .text("op", "request-owner")
@@ -296,6 +309,20 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       blocklist: CatalogId(fields.hash("catalog").map_err(cbor)?),
       content: ContentId(fields.hash("content").map_err(cbor)?),
     },
+    "review" => Request::Review {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    },
+    "approve" => Request::Approve {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      version: fields.hash_opt("version").map_err(cbor)?,
+      files: fields
+        .array("files")
+        .map_err(cbor)?
+        .into_iter()
+        .map(|v| kimquy_content::cbor::as_hash(v, "a ContentID").map(ContentId))
+        .collect::<Result<_, _>>()
+        .map_err(cbor)?,
+    },
     "rotate-owner" => Request::RotateOwner {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
     },
@@ -443,6 +470,33 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
           })
           .collect(),
       ),
+    ),
+    Ok(Reply::Approved(count)) => MapBuilder::new().uint("approved", *count),
+    Ok(Reply::Waiting(waiting)) => MapBuilder::new().value(
+      "waiting",
+      MapBuilder::new()
+        .bytes("catalog", &waiting.catalog.0)
+        .bytes("version", &waiting.version)
+        .uint("total", waiting.total)
+        .value(
+          "files",
+          Value::Array(
+            waiting
+              .files
+              .iter()
+              .map(|f| {
+                MapBuilder::new()
+                  .bytes("content", &f.content.0)
+                  .text("path", &f.path)
+                  .text("title", &f.title)
+                  .text("license", &f.license)
+                  .uint("size", f.size)
+                  .build()
+              })
+              .collect(),
+          ),
+        )
+        .build(),
     ),
     Ok(Reply::Listing(listing)) => MapBuilder::new().value(
       "listing",
@@ -616,6 +670,29 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   if let Some(status) = fields.take_opt("status") {
     return Ok(Reply::Status(decode_status(status)?));
   }
+  if let Some(count) = fields.uint_opt("approved").map_err(cbor)? {
+    return Ok(Reply::Approved(count));
+  }
+  if let Some(waiting) = fields.take_opt("waiting") {
+    let mut w = Fields::new(waiting).map_err(cbor)?;
+    let mut files = Vec::new();
+    for file in w.array("files").map_err(cbor)? {
+      let mut f = Fields::new(file).map_err(cbor)?;
+      files.push(WaitingFile {
+        content: ContentId(f.hash("content").map_err(cbor)?),
+        path: f.text("path").map_err(cbor)?,
+        title: f.text("title").map_err(cbor)?,
+        license: f.text("license").map_err(cbor)?,
+        size: f.uint("size").map_err(cbor)?,
+      });
+    }
+    return Ok(Reply::Waiting(Waiting {
+      catalog: CatalogId(w.hash("catalog").map_err(cbor)?),
+      version: w.hash("version").map_err(cbor)?,
+      total: w.uint("total").map_err(cbor)?,
+      files,
+    }));
+  }
   if let Some(listing) = fields.take_opt("listing") {
     let mut listing = Fields::new(listing).map_err(cbor)?;
     let more = listing.bool_opt("more").map_err(cbor)? == Some(true);
@@ -755,6 +832,7 @@ fn encode_overview(overview: &Overview) -> Value {
       .uint("quota", c.quota)
       .uint("used", c.used)
       .uint("files_held", c.files_held)
+      .uint("waiting", c.waiting)
       .bool("published", c.published)
       .bool("followed", c.followed)
       .build()
@@ -817,6 +895,7 @@ fn decode_overview(value: Value) -> Result<Overview, NodeError> {
       quota: c.uint("quota").map_err(cbor)?,
       used: c.uint("used").map_err(cbor)?,
       files_held: c.uint("files_held").map_err(cbor)?,
+      waiting: c.uint("waiting").map_err(cbor)?,
       published: c.bool_opt("published").map_err(cbor)? == Some(true),
       followed: c.bool_opt("followed").map_err(cbor)? == Some(true),
     });

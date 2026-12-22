@@ -9,6 +9,7 @@ mod catalogs;
 mod commands;
 mod config;
 mod control;
+mod downloaded;
 mod editing;
 mod entries;
 mod folder;
@@ -23,6 +24,7 @@ mod parallel;
 mod provider;
 mod publish;
 mod sync;
+mod updates;
 
 pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
@@ -49,6 +51,7 @@ pub use node::{
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};
 pub use sync::{SyncReport, publish_catalog, sync_catalog};
+pub use updates::{WAITING_LISTED, Waiting, WaitingFile};
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
   // A panic while holding the lock leaves plain data, which stays usable.

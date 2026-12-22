@@ -128,7 +128,7 @@ def config(n, seeds, catalog, quota, through=tuple(RELAYS.values())):
     # The network has no way to the Internet's sources.
     lines += ["", "[sources]", "http.enabled = false", "iroh-blobs.enabled = false"]
     if catalog:
-        lines += ["", f'[catalog."{catalog}"]', f'storage.quota = "{quota}"']
+        lines += ["", f'[catalog."{catalog}"]', f'storage.quota = "{quota}"', "updates.lock = false"]
     return "\n".join(lines) + "\n"
 
 

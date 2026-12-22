@@ -14,6 +14,7 @@ use kimquy_erasure::encode_file;
 use kimquy_store::{Owner, Store};
 
 use crate::publish::{LayoutOnly, encode_options};
+use crate::updates::Updates;
 use crate::{Blocklist, Catalogs, NodeConfig, NodeError};
 
 /// What an import took.
@@ -109,11 +110,12 @@ impl Importer {
   /// Files the node may take, by size.
   fn wanted(&self) -> Result<HashMap<u64, Vec<Wanted>>, NodeError> {
     let mut wanted: HashMap<u64, Vec<Wanted>> = HashMap::new();
+    let updates = Updates::new(&self.folder, self.catalogs.clone());
     for catalog in self.catalogs.known()? {
       if self.config.quota(catalog)? == 0 {
         continue;
       }
-      let Some((verified, view)) = self.catalogs.view::<Record>(&catalog)? else {
+      let Some((verified, view)) = updates.view(&self.config, catalog)? else {
         continue;
       };
       let header = verified.header;

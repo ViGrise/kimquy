@@ -24,6 +24,7 @@ use super::replicate::{Holders, Peers, of_group};
 use super::{Node, now};
 use crate::Scope;
 use crate::config::SourcePurpose;
+use crate::downloaded::mark_downloaded;
 use crate::{NodeError, lock};
 
 /// Where the shards of a read came from.
@@ -110,16 +111,29 @@ fn unavailable(message: impl Into<String>) -> NodeError {
 
 impl Node {
   /// The catalog that lists `content`, and its record, among the catalogs
-  /// the node keeps; a tombstoned file is listed by none.
+  /// the node keeps; a tombstoned file is listed by none. A file that waits
+  /// for approval in every catalog that lists it is refused.
   fn find(&self, content: ContentId) -> Result<Option<(CatalogId, Record)>, NodeError> {
+    let mut waits = None;
     for catalog in self.catalogs.known()? {
-      if let Ok(Some((_, view))) = self.catalogs.view::<Record>(&catalog)
-        && let Some(visible) = view.get(&content.0)
-      {
+      let Ok(Some((_, view))) = self.catalogs.view::<Record>(&catalog) else {
+        continue;
+      };
+      let Some(visible) = view.get(&content.0) else {
+        continue;
+      };
+      let accepted = self.accepted(catalog)?;
+      if accepted.is_some_and(|(_, view)| view.get(&content.0).is_some()) {
         return Ok(Some((catalog, visible.entry.clone())));
       }
+      waits = Some(catalog);
     }
-    Ok(None)
+    match waits {
+      Some(catalog) => Err(NodeError::Refused(format!(
+        "{content} waits for your approval: catalog {catalog} is locked and added it later; see kimquy catalog review {catalog}"
+      ))),
+      None => Ok(None),
+    }
   }
 
   /// Writes the file `content` to `out`, a path that must not exist. Every
@@ -161,6 +175,7 @@ impl Node {
     }
     match read.map(|progress| progress.report) {
       Ok(report) => {
+        mark_downloaded(&partial);
         fs::rename(&partial, out)?;
         if let Some(shared) = shared {
           let _ = shared.keep_original(&file.layout, out);

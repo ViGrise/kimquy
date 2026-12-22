@@ -1,6 +1,6 @@
 # Running a node
 
-This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, running a relay, publishing a seed name, IP data files, quotas and subscriptions, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
+This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, running a relay, publishing a seed name, IP data files, quotas and subscriptions, locked catalogs, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
 
 ## Publishing
 
@@ -134,6 +134,20 @@ Each `[catalog."<catalog-id>"]` table subscribes the node to that catalog, and `
 [catalog."<catalog-id>"]
 storage.quota = 0   # searchable and readable, nothing held
 ```
+
+## Locked catalogs
+
+A signature shows who published a file, not that the file is safe to open, and an owner or signer may add anything later. A followed catalog is therefore locked (`updates.lock`, on by default, globally or per catalog): the node takes the files the catalog lists when it first syncs it, and every file added since waits until the operator approves it. A file that waits is found by search and listed, and the node neither holds, imports, mounts nor reads it. Files the publisher removes go at once, approved or not, and the catalog's name, signers and owner follow its publisher as ever.
+
+- `kimquy catalog review <catalog>` lists the files that wait and names the version it looked at. `kimquy run` tells when files start to wait.
+- `kimquy catalog approve <catalog> --version <version>` approves them all, and refuses when the catalog changed since the review, so nothing slips in between. `--file <content-id>` approves single files. A file to refuse for good goes into `blocklist.local`.
+- `kimquy catalog unlock <catalog>` takes new files without asking, and `kimquy catalog lock <catalog>` locks the catalog again at the version the node has then. The catalog's page in the desktop app and the web interface offers the same.
+
+What was approved is compared by content, and never by the times in the records, which a publisher sets. An edited file is a new file, so its new version waits, and with `on_change = "unpublish"` the old one is gone meanwhile. A catalog this node publishes in, a directory and a blocklist feed are never locked.
+
+New files of a catalog whose followers all lock it have no holder but their publisher until operators approve them, so a publisher keeps its node running, and a node that gives space to a publisher it trusts, such as its own institution, may unlock that catalog ([healing turns](replication.md#self-healing)).
+
+A file that `kimquy get`, the desktop app or a pin writes carries the mark that browsers give downloads, on macOS and Windows, so the system warns before it opens a program. A mounted file carries none. Kimquy does not look for harmful content.
 
 ## Browsing the store
 

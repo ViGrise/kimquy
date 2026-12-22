@@ -77,6 +77,21 @@ pub enum Call {
     /// The catalog.
     catalog: String,
   },
+  /// The files of a locked catalog that wait for approval.
+  Review {
+    /// The catalog.
+    catalog: String,
+  },
+  /// Approves the files of a locked catalog that wait.
+  Approve {
+    /// The catalog.
+    catalog: String,
+    /// The version the review named; refused when the catalog changed since.
+    version: String,
+    /// The files; all that wait when left out.
+    #[serde(default)]
+    files: Vec<String>,
+  },
   /// Creates a catalog this node signs.
   CreateCatalog(NewCatalog),
   /// What a catalog says about itself, and who publishes in it.

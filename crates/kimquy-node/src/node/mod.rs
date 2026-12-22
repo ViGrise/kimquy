@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::BitTorrentClient;
-use kimquy_catalog::CatalogId;
+use kimquy_catalog::{CatalogId, MergedView, Record, VerifiedCatalog};
 use kimquy_erasure::LayoutId;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_net::dht::NodeId;
@@ -50,6 +50,7 @@ use crate::control::ControlServer;
 use crate::folder::FolderWatch;
 use crate::locate::{IpData, Location};
 use crate::mount::Mounts;
+use crate::updates::Updates;
 use crate::{
   Blocklist, Catalogs, Commands, FolderReport, Importer, NodeConfig, NodeError, NodeProvider,
   PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
@@ -92,6 +93,9 @@ pub struct Upkeep {
   /// Catalogs this node publishes that have files below their durability
   /// target, checked once every [`ALERT_EVERY`] seconds per catalog.
   pub alerts: Vec<Alert>,
+  /// Locked catalogs with more or fewer files waiting for approval than
+  /// after the round before, and how many wait.
+  pub waiting: Vec<(CatalogId, u64)>,
 }
 
 /// A catalog this node publishes with too few holders, or with files below
@@ -173,6 +177,10 @@ pub struct Node {
   ip_data: RwLock<Arc<(IpDataFiles, IpData)>>,
   /// The download of IP data the node keeps itself.
   ip_download: ip_download::IpDownload,
+  /// What the operator approved of locked catalogs.
+  updates: Updates,
+  /// How many files of each catalog waited for approval in the last round.
+  waited: Mutex<HashMap<CatalogId, u64>>,
   /// ContentIDs the node refuses to store or serve.
   blocklist: Arc<Blocklist>,
   /// Held while the blocklist is read again.
@@ -288,6 +296,8 @@ impl Node {
       torrents: seed::SwarmTorrents::new(folder),
       ip_data: RwLock::new(Arc::new(ip_download::open(folder, &config)?)),
       ip_download: ip_download::IpDownload::default(),
+      updates: Updates::new(folder, catalogs.clone()),
+      waited: Mutex::default(),
       blocklist,
       refreshing: Mutex::new(()),
       bad_sources: Mutex::new(HashMap::new()),
@@ -354,7 +364,14 @@ impl Node {
       self.folders.clone(),
       self.catalogs.clone(),
       Arc::clone(&self.store),
+      NodeConfig::clone(&self.config()),
     )
+  }
+
+  /// What tells whether [`Node::accepted`] changed with the same head of
+  /// `catalog`.
+  pub(crate) fn approval(&self, catalog: CatalogId) -> Vec<u8> {
+    self.updates.state(&self.config(), catalog)
   }
 
   /// Applies changes to the catalogs this node publishes.
@@ -501,6 +518,11 @@ impl Node {
       }
     }
     self.refresh_blocklist()?;
+    for catalog in self.held()? {
+      if let Err(e) = self.await_approval(catalog, &mut report) {
+        report.failed.push((catalog, e.to_string()));
+      }
+    }
     if let Err(e) = self.refresh_ip_data() {
       // Without IP data the node places nobody, and it tries again later.
       self.activity.add(None, Event::Trouble(e.to_string()));
@@ -557,6 +579,27 @@ impl Node {
     )?;
     self.activity.round(&report);
     Ok(report)
+  }
+
+  /// Locks a catalog at the version the node has when nothing of it was
+  /// approved yet, and reports how many of its files wait.
+  fn await_approval(&self, catalog: CatalogId, report: &mut Upkeep) -> Result<(), NodeError> {
+    let config = self.config();
+    self.updates.begin(&config, catalog)?;
+    let waiting = self.updates.waiting(&config, catalog)?.total;
+    if lock(&self.waited).insert(catalog, waiting).unwrap_or(0) != waiting {
+      report.waiting.push((catalog, waiting));
+    }
+    Ok(())
+  }
+
+  /// The files of `catalog` this node may hold and read: those it lists,
+  /// without the ones that wait for approval.
+  pub(crate) fn accepted(
+    &self,
+    catalog: CatalogId,
+  ) -> Result<Option<(VerifiedCatalog, MergedView<Record>)>, NodeError> {
+    self.updates.view(&self.config(), catalog)
   }
 
   /// Publishes the node's address record, and the head and a holder record of

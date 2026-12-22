@@ -293,7 +293,7 @@ impl Node {
     replicate: bool,
     every: bool,
   ) -> Result<(Replication, Audits), NodeError> {
-    let Some((verified, view)) = self.catalogs.view::<Record>(&catalog)? else {
+    let Some((verified, view)) = self.accepted(catalog)? else {
       return Ok(Default::default());
     };
     let params = &verified.header.defaults;

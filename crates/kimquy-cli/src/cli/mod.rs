@@ -16,6 +16,7 @@ mod relay;
 mod run;
 mod search;
 mod store;
+mod updates;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

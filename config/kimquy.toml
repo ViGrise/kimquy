@@ -41,6 +41,13 @@ bind = "0.0.0.0:4433"
 # Whether the files this node publishes count against the quota.
 #count_published = false
 
+[updates]
+# Whether a followed catalog is locked: files it adds after you followed it wait
+# until you approve them, and the node neither holds nor reads them before.
+# Files its publisher removes go at once. `kimquy catalog review` lists the ones
+# that wait, and `kimquy catalog approve` takes them.
+#lock = true
+
 [licenses]
 # Licenses the node holds content under: license ids, and "open" for every open
 # license and public domain. "unknown" and "LicenseRef-own-work" must be named.

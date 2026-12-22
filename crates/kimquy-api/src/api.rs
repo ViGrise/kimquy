@@ -262,6 +262,32 @@ impl Api {
       Call::RotateOwner { catalog } => self.sign(Request::RotateOwner {
         catalog: catalog_id(&catalog)?,
       }),
+      Call::Review { catalog } => {
+        let catalog = catalog_id(&catalog)?;
+        match self.ask(&Request::Review { catalog })? {
+          Reply::Waiting(waiting) => Ok(view::waiting(&waiting)),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::Approve {
+        catalog,
+        version,
+        files,
+      } => {
+        let request = Request::Approve {
+          catalog: catalog_id(&catalog)?,
+          // A version is a hash, written as a CatalogID is.
+          version: Some(catalog_id(&version)?.0),
+          files: files
+            .iter()
+            .map(|file| content_id(file))
+            .collect::<Result<_, _>>()?,
+        };
+        match self.ask(&request)? {
+          Reply::Approved(count) => Ok(json!({ "approved": count })),
+          _ => Err(unexpected()),
+        }
+      }
       Call::RequestOwner { catalog, out } => {
         let request = Request::RequestOwner {
           catalog: catalog_id(&catalog)?,
