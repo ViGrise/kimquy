@@ -18,6 +18,7 @@ mod store;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod update;
 
 use kimquy_content::HASH_LEN;
 
@@ -26,6 +27,7 @@ pub use node::{NodeHash, children, key_level};
 pub use query::{for_each, get, get_with_proof, verify_proof};
 pub use store::{FolderNodes, MemoryNodes, NodeSource, NodeStore};
 pub use sync::fetch;
+pub use update::{Changes, update};
 
 /// A tree key: a ContentID.
 pub type Key = [u8; HASH_LEN];

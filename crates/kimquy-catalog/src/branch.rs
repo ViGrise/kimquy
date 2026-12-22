@@ -159,26 +159,7 @@ impl<E: Entry> Branch<E> {
   /// Adds or replaces an entry, or restores a removed one.
   pub fn add(&mut self, entry: E) -> Result<(), CatalogError> {
     let key = entry.key();
-    let name = || format!("{} {}", E::KEY_NAME, Hex(&key));
-    if let Some(old) = self
-      .entries
-      .get(&key)
-      .filter(|old| old.time() >= entry.time())
-    {
-      return Err(CatalogError::Conflict(format!(
-        "entry for {} is not newer than the one published at {}",
-        name(),
-        old.time()
-      )));
-    }
-    if let Some(tombstone) = self.tombstones.get(&key).filter(|t| t.time >= entry.time()) {
-      return Err(CatalogError::Conflict(format!(
-        "entry for {} is not newer than its removal at {}",
-        name(),
-        tombstone.time
-      )));
-    }
-    entry.encode()?;
+    check_add(&entry, self.entries.get(&key), self.tombstones.get(&key))?;
     self.entries.insert(key, entry);
     Ok(())
   }
@@ -187,19 +168,11 @@ impl<E: Entry> Branch<E> {
   /// signer's branch: a tombstone in any branch removes it from the merged view.
   pub fn remove(&mut self, tombstone: Tombstone) -> Result<(), CatalogError> {
     let key = tombstone.key;
-    let newest = self
-      .entries
-      .get(&key)
-      .map(|e| e.time())
-      .max(self.tombstones.get(&key).map(|t| t.time));
-    if let Some(time) = newest.filter(|time| *time >= tombstone.time) {
-      return Err(CatalogError::Conflict(format!(
-        "removal of {} {} is not newer than its last change at {time}",
-        E::KEY_NAME,
-        Hex(&key)
-      )));
-    }
-    tombstone.encode()?;
+    check_remove(
+      &tombstone,
+      self.entries.get(&key),
+      self.tombstones.get(&key),
+    )?;
     self.entries.remove(&key);
     self.tombstones.insert(key, tombstone);
     Ok(())
@@ -231,6 +204,145 @@ impl<E: Entry> Branch<E> {
       .iter()
       .map(|(key, t)| Ok((*key, t.encode()?)));
     let tombstones = tree::build(tombstones.collect::<Result<Vec<_>, CatalogError>>()?, store)?;
+    BranchRoot::sign(signer, catalog, seq, time, (records, tombstones))
+  }
+}
+
+/// Checks that `entry` is valid and newer than what a branch says of its key.
+fn check_add<E: Entry>(
+  entry: &E,
+  old: Option<&E>,
+  tombstone: Option<&Tombstone>,
+) -> Result<(), CatalogError> {
+  let name = || format!("{} {}", E::KEY_NAME, Hex(&entry.key()));
+  if let Some(old) = old.filter(|old| old.time() >= entry.time()) {
+    return Err(CatalogError::Conflict(format!(
+      "entry for {} is not newer than the one published at {}",
+      name(),
+      old.time()
+    )));
+  }
+  if let Some(tombstone) = tombstone.filter(|t| t.time >= entry.time()) {
+    return Err(CatalogError::Conflict(format!(
+      "entry for {} is not newer than its removal at {}",
+      name(),
+      tombstone.time
+    )));
+  }
+  entry.encode().map(drop)
+}
+
+/// Checks that `tombstone` is valid and newer than what a branch says of its
+/// key.
+fn check_remove<E: Entry>(
+  tombstone: &Tombstone,
+  old: Option<&E>,
+  removed: Option<&Tombstone>,
+) -> Result<(), CatalogError> {
+  let newest = old.map(E::time).max(removed.map(|t| t.time));
+  if let Some(time) = newest.filter(|time| *time >= tombstone.time) {
+    return Err(CatalogError::Conflict(format!(
+      "removal of {} {} is not newer than its last change at {time}",
+      E::KEY_NAME,
+      Hex(&tombstone.key)
+    )));
+  }
+  tombstone.encode().map(drop)
+}
+
+/// Changes to a branch version, made without loading the branch: what they
+/// touch is read from its trees, so a change costs the same in a large
+/// catalog as in a small one. The rules on times are those of [`Branch`].
+pub struct BranchEdit<'a, S: NodeStore, E: Entry = Record> {
+  store: &'a mut S,
+  records: NodeHash,
+  tombstones: NodeHash,
+  /// Entries that differ from the version the edit starts from; `None` for
+  /// one removed.
+  changed: BTreeMap<Key, Option<E>>,
+  removed: BTreeMap<Key, Tombstone>,
+}
+
+impl<'a, S: NodeStore, E: Entry> BranchEdit<'a, S, E> {
+  /// Starts from the version `root` names, whose trees `store` holds, or
+  /// from an empty branch.
+  pub fn new(store: &'a mut S, root: Option<&BranchRoot>) -> Result<Self, CatalogError> {
+    let (records, tombstones) = match root {
+      Some(root) => (root.records, root.tombstones),
+      None => {
+        let empty = tree::build([], store)?;
+        (empty, empty)
+      }
+    };
+    Ok(Self {
+      store,
+      records,
+      tombstones,
+      changed: BTreeMap::new(),
+      removed: BTreeMap::new(),
+    })
+  }
+
+  /// The entry with `key`, with the changes made so far.
+  pub fn entry(&self, key: &Key) -> Result<Option<E>, CatalogError> {
+    if let Some(entry) = self.changed.get(key) {
+      return Ok(entry.clone());
+    }
+    tree::get(&*self.store, &self.records, key)?
+      .map(|bytes| E::decode(&bytes))
+      .transpose()
+  }
+
+  /// The tombstone of `key`, with the changes made so far.
+  pub fn tombstone(&self, key: &Key) -> Result<Option<Tombstone>, CatalogError> {
+    if let Some(tombstone) = self.removed.get(key) {
+      return Ok(Some(tombstone.clone()));
+    }
+    tree::get(&*self.store, &self.tombstones, key)?
+      .map(|bytes| Tombstone::decode(&bytes))
+      .transpose()
+  }
+
+  /// Adds an entry as [`Branch::add`] does.
+  pub fn add(&mut self, entry: E) -> Result<(), CatalogError> {
+    let key = entry.key();
+    let (old, tombstone) = (self.entry(&key)?, self.tombstone(&key)?);
+    check_add(&entry, old.as_ref(), tombstone.as_ref())?;
+    self.changed.insert(key, Some(entry));
+    Ok(())
+  }
+
+  /// Removes an entry as [`Branch::remove`] does.
+  pub fn remove(&mut self, tombstone: Tombstone) -> Result<(), CatalogError> {
+    let key = tombstone.key;
+    let (old, removed) = (self.entry(&key)?, self.tombstone(&key)?);
+    check_remove(&tombstone, old.as_ref(), removed.as_ref())?;
+    self.changed.insert(key, None);
+    self.removed.insert(key, tombstone);
+    Ok(())
+  }
+
+  /// Writes the changed tree nodes to the store and signs version `seq` of
+  /// the branch.
+  pub fn commit(
+    self,
+    signer: &SigningKey,
+    catalog: CatalogId,
+    seq: u64,
+    time: u64,
+  ) -> Result<BranchRoot, CatalogError> {
+    let entries = self
+      .changed
+      .iter()
+      .map(|(key, entry)| Ok((*key, entry.as_ref().map(E::encode).transpose()?)))
+      .collect::<Result<tree::Changes, CatalogError>>()?;
+    let records = tree::update(self.store, &self.records, &entries)?;
+    let tombstones = self
+      .removed
+      .iter()
+      .map(|(key, tombstone)| Ok((*key, Some(tombstone.encode()?))))
+      .collect::<Result<tree::Changes, CatalogError>>()?;
+    let tombstones = tree::update(self.store, &self.tombstones, &tombstones)?;
     BranchRoot::sign(signer, catalog, seq, time, (records, tombstones))
   }
 }

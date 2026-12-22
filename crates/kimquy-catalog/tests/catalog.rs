@@ -8,8 +8,8 @@ use std::error::Error;
 use common::{content_id, genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::{self, MemoryNodes};
 use kimquy_catalog::{
-  Branch, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, KeyId, MergedView,
-  PublicKey, PublisherParams, Record, Reset, Revoked, Signer, Successor,
+  Branch, BranchEdit, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, KeyId,
+  MergedView, PublicKey, PublisherParams, Record, Reset, Revoked, Signer, Successor,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -229,6 +229,54 @@ fn a_branch_refuses_changes_out_of_time_order() -> TestResult {
     branch.add(record(1, 105)),
     Err(CatalogError::Conflict(_))
   ));
+  Ok(())
+}
+
+#[test]
+fn an_edit_signs_the_same_trees_as_the_whole_branch() -> TestResult {
+  let id = genesis("owner", "recovery").id()?;
+  let mut nodes = MemoryNodes::new();
+  let mut branch = Branch::new();
+  for n in 0..300 {
+    branch.add(record(n, 100))?;
+  }
+  branch.remove(tombstone(7, 150))?;
+  let first = branch.commit(&mut nodes, &key("owner"), id, 1, 1_800_000_000)?;
+
+  let mut edit = BranchEdit::new(&mut nodes, Some(&first))?;
+  for (record, tombstone) in [
+    (Some(record(7, 200)), None),
+    (Some(record(500, 200)), None),
+    (None, Some(tombstone(20, 200))),
+    (None, Some(tombstone(900, 200))),
+  ] {
+    if let Some(record) = record {
+      branch.add(record.clone())?;
+      edit.add(record)?;
+    }
+    if let Some(tombstone) = tombstone {
+      branch.remove(tombstone.clone())?;
+      edit.remove(tombstone)?;
+    }
+  }
+  // The rules on times hold against the stored version and the edit alike.
+  for time in [150, 200] {
+    assert!(matches!(
+      edit.add(record(20, time)),
+      Err(CatalogError::Conflict(_))
+    ));
+    assert!(matches!(
+      edit.remove(tombstone(7, time)),
+      Err(CatalogError::Conflict(_))
+    ));
+  }
+  let second = edit.commit(&key("owner"), id, 2, 1_800_000_100)?;
+  assert_eq!(Branch::load(&nodes, &second)?, branch);
+  let whole = branch.commit(&mut MemoryNodes::new(), &key("owner"), id, 2, 1_800_000_100)?;
+  assert_eq!(
+    (second.records, second.tombstones),
+    (whole.records, whole.tombstones)
+  );
   Ok(())
 }
 

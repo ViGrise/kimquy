@@ -24,7 +24,7 @@ mod params;
 mod record;
 pub mod tree;
 
-pub use branch::{Branch, BranchRoot};
+pub use branch::{Branch, BranchEdit, BranchRoot};
 pub use chain::{HeaderChain, VerifiedCatalog};
 pub use directory::{BlockEntry, DirectoryEntry};
 pub use entry::Entry;

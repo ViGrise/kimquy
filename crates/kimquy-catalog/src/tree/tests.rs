@@ -2,6 +2,8 @@ use super::build::put;
 use super::node::{Bounds, load};
 use super::*;
 use crate::CatalogError;
+use std::cell::Cell;
+use std::collections::BTreeMap;
 
 fn key(n: u32) -> Key {
   *blake3::hash(&n.to_le_bytes()).as_bytes()
@@ -110,5 +112,88 @@ fn a_tampered_or_reshaped_tree_is_refused() -> Result<(), CatalogError> {
     fetch(&root, &mut MemoryNodes::new(), &tampered),
     Err(CatalogError::Invalid(_))
   ));
+  Ok(())
+}
+
+/// Counts the nodes read from a store.
+struct Counting {
+  nodes: MemoryNodes,
+  reads: Cell<usize>,
+}
+
+impl NodeSource for Counting {
+  fn node(&self, hash: &NodeHash) -> Result<Option<Vec<u8>>, CatalogError> {
+    self.reads.set(self.reads.get() + 1);
+    self.nodes.node(hash)
+  }
+}
+
+impl NodeStore for Counting {
+  fn put_node(&mut self, hash: NodeHash, bytes: Vec<u8>) -> Result<(), CatalogError> {
+    self.nodes.put_node(hash, bytes)
+  }
+
+  fn has_node(&self, hash: &NodeHash) -> Result<bool, CatalogError> {
+    self.nodes.has_node(hash)
+  }
+}
+
+#[test]
+fn updating_a_tree_gives_the_tree_built_from_its_entries() -> Result<(), CatalogError> {
+  let mut store = MemoryNodes::new();
+  let mut all: BTreeMap<Key, Vec<u8>> = BTreeMap::new();
+  let mut root = build([], &mut store)?;
+  let mut draws = blake3::Hasher::new().update(b"updates").finalize_xof();
+  let mut draw = |below: u32| {
+    let mut bytes = [0; 4];
+    draws.fill(&mut bytes);
+    u32::from_le_bytes(bytes) % below
+  };
+  for round in 0..400u32 {
+    // The tree grows, then shrinks to nothing and grows again.
+    let removing = if round % 200 < 120 { 2 } else { 9 };
+    let mut changes = Changes::new();
+    for _ in 0..=draw(40) {
+      let key = key(draw(600));
+      let value = (draw(10) >= removing).then(|| round.to_le_bytes().to_vec());
+      changes.insert(key, value);
+    }
+    if round % 200 == 199 {
+      changes.extend(all.keys().map(|key| (*key, None)));
+      changes.values_mut().for_each(|value| *value = None);
+    }
+    root = update(&mut store, &root, &changes)?;
+    for (key, value) in changes {
+      match value {
+        Some(value) => all.insert(key, value),
+        None => all.remove(&key),
+      };
+    }
+    // Built elsewhere, so the updated tree has to hold its own nodes.
+    assert_eq!(root, build(all.clone(), &mut MemoryNodes::new())?);
+    let mut seen = BTreeMap::new();
+    for_each(&store, &root, |key, value| {
+      seen.insert(*key, value.to_vec());
+      Ok(())
+    })?;
+    assert_eq!(seen, all, "round {round}");
+  }
+  Ok(())
+}
+
+#[test]
+fn updating_one_entry_reads_a_few_nodes_of_a_large_tree() -> Result<(), CatalogError> {
+  let mut store = Counting {
+    nodes: MemoryNodes::new(),
+    reads: Cell::new(0),
+  };
+  let root = build(entries(0..50_000), &mut store)?;
+  for n in 50_000..50_100 {
+    store.reads.set(0);
+    let changes = Changes::from([(key(n), Some(b"new".to_vec()))]);
+    update(&mut store, &root, &changes)?;
+    let reads = store.reads.get();
+    assert!(reads <= 20, "read {reads} nodes to add one entry");
+  }
   Ok(())
 }
