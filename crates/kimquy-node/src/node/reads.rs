@@ -14,11 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use kimquy_bittorrent::PIECE_LEN;
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, canonical_bytes, decode_canonical};
-use kimquy_content::{Codec, ContentId};
+use kimquy_content::{Codec, ContentId, replace_file};
 use kimquy_erasure::{LayoutRecord, ShardId, shard_size};
 use kimquy_store::{Owner, Store, StoreError};
 
-use super::ratings::replace;
 use super::{Node, now};
 use crate::{NodeError, lock};
 
@@ -129,7 +128,7 @@ impl SharedReads {
     // covers the write, so the file ends with the latest state.
     let files = self.files();
     let bytes = encode(&files).map_err(|e| NodeError::Unavailable(e.0))?;
-    replace(&self.folder.join(STATE_FILE), &bytes)?;
+    replace_file(&self.folder.join(STATE_FILE), &bytes)?;
     Ok(())
   }
 

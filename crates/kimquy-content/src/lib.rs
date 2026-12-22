@@ -15,6 +15,7 @@ mod frames;
 mod groups;
 pub mod proof;
 mod reader;
+mod replace;
 
 use std::io;
 
@@ -26,6 +27,7 @@ pub use content_id::{ContentId, read_hex, write_hex};
 pub use frames::{FrameTable, compress_stored_frame, read_stored_range};
 pub use groups::{group_ranges, group_size};
 pub use reader::OriginalReader;
+pub use replace::{TEMPORARY_EXTENSION, replace_file, replace_file_synced, temporary_in};
 
 /// Size of one block, in bytes (1 MiB). A group holds one block per data shard.
 pub const BLOCK_SIZE: usize = 1024 * 1024;

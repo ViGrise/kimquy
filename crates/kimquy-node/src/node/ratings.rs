@@ -4,11 +4,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kimquy_content::replace_file;
 use kimquy_net::ratings::Ratings;
 use kimquy_replicate::standing::Standing;
 
@@ -73,8 +73,7 @@ impl TrustedRatings {
   }
 
   fn keep(&self, ratings: Ratings) -> Result<(), NodeError> {
-    fs::create_dir_all(&self.folder)?;
-    replace(&self.folder.join(name(&ratings.signer)), &ratings.encode()?)?;
+    replace_file(&self.folder.join(name(&ratings.signer)), &ratings.encode()?)?;
     lock(&self.kept).insert(ratings.signer, ratings);
     Ok(())
   }
@@ -100,7 +99,7 @@ impl Node {
       let mut standing = lock(&self.standing);
       (standing.encode(now), standing.all_proven())
     };
-    replace(&self.folder.join(STANDING_FILE), &standing)?;
+    replace_file(&self.folder.join(STANDING_FILE), &standing)?;
     if self.config().shares_ratings()? {
       // A node announces the catalogs it gives space to. Naming holders of
       // others would tell which catalogs it only reads.
@@ -149,11 +148,4 @@ impl Node {
 
 fn name(key: &[u8; 32]) -> String {
   key.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Replaces a file as a whole, so a crash leaves the earlier one.
-pub(super) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-  let partial = path.with_extension("partial");
-  fs::write(&partial, bytes)?;
-  fs::rename(partial, path)
 }

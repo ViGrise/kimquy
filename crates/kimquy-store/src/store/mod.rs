@@ -18,7 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN};
+use kimquy_content::{BLOCK_SIZE, ContentId, HASH_LEN, replace_file};
 use kimquy_erasure::{LayoutId, LayoutRecord, ShardId};
 use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
@@ -108,7 +108,7 @@ impl Store {
       }
       layouts.insert(content.0, id.0)?;
     }
-    write_atomic(&self.layout_path(&id.0), &layout.encode()?)?;
+    replace_file(&self.layout_path(&id.0), &layout.encode()?)?;
     txn.commit()?;
     self.cache().insert(content, Arc::new(layout.clone()));
     Ok(id)
@@ -147,7 +147,7 @@ impl Store {
       None
     };
     if !packed {
-      write_atomic(&self.blob_path(&hash), shard)?;
+      replace_file(&self.blob_path(&hash), shard)?;
     }
     let txn = self.db.begin_write()?;
     let mut released = None;
@@ -399,7 +399,7 @@ impl Store {
       return remove_if_present(&self.owners_path(content));
     }
     let text: String = owners.iter().map(|o| format!("{}\n", hex(&o.0))).collect();
-    write_atomic(&self.owners_path(content), text.as_bytes())
+    Ok(replace_file(&self.owners_path(content), text.as_bytes())?)
   }
 
   /// Appends a short shard to the current pack unless it is packed already.
@@ -506,18 +506,6 @@ fn hex(bytes: &[u8]) -> String {
   let mut out = String::with_capacity(bytes.len() * 2);
   let _ = kimquy_content::write_hex(&mut out, bytes);
   out
-}
-
-/// Writes a file through a temporary name, so a crash never leaves a partial
-/// file under the final name.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-  if let Some(dir) = path.parent() {
-    fs::create_dir_all(dir)?;
-  }
-  let tmp = path.with_extension("tmp");
-  fs::write(&tmp, bytes)?;
-  fs::rename(&tmp, path)?;
-  Ok(())
 }
 
 fn remove_if_present(path: &Path) -> Result<(), StoreError> {

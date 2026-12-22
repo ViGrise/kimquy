@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use redb::ReadableTable;
 
-use kimquy_content::{ContentId, HASH_LEN};
+use kimquy_content::{ContentId, HASH_LEN, TEMPORARY_EXTENSION};
 use kimquy_erasure::LayoutRecord;
 
 use super::pack::{ENTRY_HEADER, PackLocation, Packs};
@@ -229,7 +229,7 @@ impl Store {
       };
       let temporary = path
         .extension()
-        .is_some_and(|e| e == "kimquy-tmp" || e == "kimquy-frames");
+        .is_some_and(|e| e == TEMPORARY_EXTENSION || e == "kimquy-frames");
       if temporary || safe_relative(&relative).is_err() {
         continue;
       }

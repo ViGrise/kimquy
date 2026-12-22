@@ -13,7 +13,7 @@ use kimquy_catalog::{
   Branch, CatalogHead, CatalogId, CompressionCodec, Genesis, Header, HeaderChain, License,
   PublicKey, PublisherParams, Record, RemovalReason, Signer, SigningKey, SourceRef, Tombstone,
 };
-use kimquy_content::{CodecChoice, CompressionOptions, ContentId};
+use kimquy_content::{CodecChoice, CompressionOptions, ContentId, replace_file};
 use kimquy_erasure::{CodingParams, EncodeOptions, LayoutRecord, ShardId, ShardSink, encode_file};
 use kimquy_store::{Owner, Store};
 
@@ -612,10 +612,7 @@ pub(crate) fn torrent_file(
     return Ok(torrent);
   }
   let torrent = torrent_of_file(file, &content.to_string())?;
-  fs::create_dir_all(store_folder.join(TORRENTS_FOLDER))?;
-  let partial = kept.with_extension("partial");
-  fs::write(&partial, &torrent.bytes)?;
-  fs::rename(&partial, &kept)?;
+  replace_file(&kept, &torrent.bytes)?;
   Ok(torrent)
 }
 

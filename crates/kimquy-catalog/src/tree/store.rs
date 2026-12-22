@@ -2,8 +2,10 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
+
+use kimquy_content::replace_file_synced;
 
 use super::NodeHash;
 use crate::CatalogError;
@@ -104,16 +106,7 @@ impl NodeStore for FolderNodes {
     if path.exists() {
       return Ok(());
     }
-    let dir = path.parent().unwrap_or(&self.folder);
-    fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
-    let temp = path.with_extension("kimquy-tmp");
-    let write = || -> io::Result<()> {
-      let mut file = fs::File::create(&temp)?;
-      file.write_all(&bytes)?;
-      file.sync_all()?;
-      fs::rename(&temp, &path)
-    };
-    write().map_err(|e| io_error(&path, e))
+    replace_file_synced(&path, &bytes).map_err(|e| io_error(&path, e))
   }
 
   fn has_node(&self, hash: &NodeHash) -> Result<bool, CatalogError> {

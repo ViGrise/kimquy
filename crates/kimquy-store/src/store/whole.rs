@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use kimquy_content::{
   Codec, CodecChoice, CompressionOptions, ContentId, FrameTable, compress_stored_frame,
-  group_ranges, prepare_stored_stream, read_stored_range,
+  group_ranges, prepare_stored_stream, read_stored_range, temporary_in,
 };
 use kimquy_erasure::{GroupEncoder, LayoutRecord, ShardId, shard_size};
 use redb::{ReadableDatabase, ReadableTable};
@@ -34,10 +34,9 @@ impl Store {
     let relative = safe_relative(path)?;
     let layout = self.layout(content)?.ok_or(StoreError::NoLayout(content))?;
     let dest = self.root.join("files").join(&relative);
-    if let Some(dir) = dest.parent() {
-      fs::create_dir_all(dir)?;
-    }
-    let tmp = dest.with_extension("kimquy-tmp");
+    let dir = dest.parent().unwrap_or(&self.root);
+    fs::create_dir_all(dir)?;
+    let tmp = temporary_in(dir);
     if copy_hashing(source, &tmp)? != content {
       remove_if_present(&tmp)?;
       return Err(StoreError::WholeFileMismatch(content));
@@ -79,11 +78,7 @@ impl Store {
     }
     let scratch = self.root.join("tmp");
     fs::create_dir_all(&scratch)?;
-    let frames = frame_table(
-      &original,
-      &layout,
-      &scratch.join(format!("{content}.kimquy-frames")),
-    )?;
+    let frames = frame_table(&original, &layout, &temporary_in(&scratch))?;
     self.record_whole(owner, content, Kept::Linked, &original, frames.as_ref())
   }
 

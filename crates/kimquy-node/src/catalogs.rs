@@ -2,12 +2,13 @@
 //! tree nodes of the versions it holds.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use kimquy_catalog::tree::FolderNodes;
 use kimquy_catalog::{Branch, CatalogHead, CatalogId, Entry, MergedView, VerifiedCatalog};
+use kimquy_content::replace_file_synced;
 
 use crate::{NodeError, lock};
 
@@ -100,11 +101,7 @@ impl Catalogs {
     if fs::read(&path).ok().as_deref() == Some(bytes.as_slice()) {
       return Ok(false);
     }
-    let temp = path.with_extension("kimquy-tmp");
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, &path)?;
+    replace_file_synced(&path, &bytes)?;
     Ok(true)
   }
 }

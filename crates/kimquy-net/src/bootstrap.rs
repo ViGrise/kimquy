@@ -2,13 +2,14 @@
 //! cache of peers from earlier runs. Any one source that answers is enough.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
 use ciborium::Value;
 use data_encoding::BASE64URL_NOPAD;
 use kimquy_content::cbor::{as_array, as_bytes, canonical_bytes, decode_canonical};
+use kimquy_content::replace_file_synced;
 
 use crate::NetError;
 use crate::dht::AddressRecord;
@@ -134,14 +135,8 @@ pub fn save_peers(path: &Path, peers: &[AddressRecord]) -> Result<(), NetError> 
     .map(|r| r.encode().map(Value::Bytes))
     .collect::<Result<Vec<_>, _>>()?;
   let bytes = canonical_bytes(Value::Array(records))?;
-  let temp = path.with_extension("kimquy-tmp");
-  let write = || -> io::Result<()> {
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, path)
-  };
-  write().map_err(|e| NetError::Config(format!("{}: {e}", path.display())))
+  replace_file_synced(path, &bytes)
+    .map_err(|e| NetError::Config(format!("{}: {e}", path.display())))
 }
 
 /// Reads the peer cache. Records that no longer verify are skipped; a

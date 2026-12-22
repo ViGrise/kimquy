@@ -19,7 +19,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 
 | Crate | Purpose | Main libraries |
 | --- | --- | --- |
-| `kimquy-content` | ContentID, compression, groups, deterministic CBOR | `blake3`, `bao`, `zstd`, `zeekstd`, `ciborium` |
+| `kimquy-content` | ContentID, compression, groups, deterministic CBOR, files replaced as a whole | `blake3`, `bao`, `zstd`, `zeekstd`, `ciborium` |
 | `kimquy-erasure` | Shard encode and reconstruct, layout records | `reed-solomon-simd` |
 | `kimquy-store` | Store folder: shards, packs, whole files, owners, rebuildable index | `redb` |
 | `kimquy-catalog` | Records, signing, Merkle sync, tombstones | `ed25519-dalek`, `ciborium` |
@@ -59,7 +59,7 @@ The arrows follow the crate manifests. `kimquy-content` does not depend on netwo
 ## Source organization
 
 ```text
-crates/kimquy-content/src/      ContentID, compression and frames, groups, chunk proofs, deterministic CBOR
+crates/kimquy-content/src/      ContentID, compression and frames, groups, chunk proofs, deterministic CBOR, files replaced as a whole
 crates/kimquy-erasure/src/      Coding parameters, group encoding, file encoding, layout records
 crates/kimquy-store/src/store/  Store, index tables, shard sink, packs, whole files, reindex
 crates/kimquy-catalog/src/

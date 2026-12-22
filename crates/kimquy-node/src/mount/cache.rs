@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use kimquy_content::{ContentId, HASH_LEN};
+use kimquy_content::{ContentId, HASH_LEN, replace_file};
 
 use crate::lock;
 
@@ -76,12 +76,9 @@ impl GroupCache {
       fs::remove_file(path)?;
       total -= freed;
     }
-    let path = self.path(content, group);
-    let partial = path.with_extension("partial");
     let mut framed = blake3::hash(bytes).as_bytes().to_vec();
     framed.extend_from_slice(bytes);
-    fs::write(&partial, framed)?;
-    fs::rename(partial, path)
+    replace_file(&self.path(content, group), &framed)
   }
 
   /// Drops the groups of files that are not in `listed`.

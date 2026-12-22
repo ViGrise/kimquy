@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kimquy_bittorrent::{BitTorrentClient, PIECE_LEN, PieceReader, Share, Torrent};
 use kimquy_catalog::{CatalogId, CatalogKind, Record};
-use kimquy_content::{Codec, ContentId};
+use kimquy_content::{Codec, ContentId, replace_file};
 use kimquy_erasure::{LayoutRecord, ShardId};
 use kimquy_sources::SourceError;
 use kimquy_store::Store;
@@ -298,7 +298,7 @@ impl SwarmTorrents {
           };
           match client.fetch_torrent(&btih, length, FETCH_TIMEOUT).await {
             Ok(torrent) => {
-              let _ = keep(&folder, &btih, &torrent);
+              let _ = replace_file(&folder.join(&btih), &torrent.bytes);
             }
             Err(SourceError::Mismatch) => {
               lock(&unfit).insert(btih);
@@ -310,11 +310,4 @@ impl SwarmTorrents {
       });
     }
   }
-}
-
-fn keep(folder: &Path, btih: &str, torrent: &Torrent) -> io::Result<()> {
-  std::fs::create_dir_all(folder)?;
-  let partial = folder.join(format!("{btih}.partial"));
-  std::fs::write(&partial, &torrent.bytes)?;
-  std::fs::rename(partial, folder.join(btih))
 }

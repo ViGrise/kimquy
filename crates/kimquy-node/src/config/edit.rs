@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use kimquy_catalog::CatalogId;
+use kimquy_content::replace_file;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 use super::{NodeConfig, Value};
@@ -72,15 +73,7 @@ impl NodeConfig {
   /// not at all.
   pub fn replace(path: &Path, text: &str) -> Result<Self, NodeError> {
     let config = Self::parse(text)?;
-    if let Some(folder) = path.parent() {
-      fs::create_dir_all(folder)?;
-    }
-    let partial = path.with_extension("toml.partial");
-    fs::write(&partial, text)?;
-    if let Ok(existing) = fs::metadata(path) {
-      fs::set_permissions(&partial, existing.permissions())?;
-    }
-    fs::rename(partial, path)?;
+    replace_file(path, text.as_bytes())?;
     Ok(config)
   }
 }
