@@ -37,7 +37,9 @@ command -v cygpath >/dev/null && target="$(cygpath -u "$target")"
 bundle="$target/release/bundle"
 rm -rf "$bundle"
 # The workspace version is the one release version, so the app takes it here.
-yarn tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
+# Yarn takes the first "--" and the options before it for itself, so the
+# program runs without it.
+node_modules/.bin/tauri build --ci --bundles "$(IFS=,; echo "${bundles[*]}")" \
   --config "{\"version\":\"$version\"}" -- --locked
 for folder in "${folders[@]}"; do
   ext="$folder"
