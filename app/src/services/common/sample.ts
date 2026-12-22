@@ -13,10 +13,11 @@ const catalog = (
   used: number,
   quota: number,
   published = false,
+  kind: Catalog["kind"] = "content",
 ): Catalog => ({
   id: id(n),
   name,
-  kind: "content",
+  kind,
   entries,
   quota: quota * 1e9,
   used: used * 1e9,
@@ -32,6 +33,7 @@ const catalogs = [
   catalog(4, "Scientific Image Collection", 86_412, 12.9, 100),
   catalog(5, "World Documentary Archive", 4208, 7.6, 50),
   catalog(6, "Delta field recordings", 318, 3.1, 0, true),
+  catalog(7, "Catalogs we recommend", 2, 0, 0, true, "directory"),
 ]
 const LIVE = [40, 39, 38, 34, 21, 12]
 const HOLDER_COUNTRIES = ["VN", "DE", "US", "NL", "JP", "FR", "BR", "VN", "CA", "DE", "IN"]
@@ -152,6 +154,7 @@ const startingOptions = (): Option[] => [
 /** Answers that remember the options changed, as a node does. */
 function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } {
   let options = startingOptions()
+  const signed = { signed: true } as const
   const live: Changed = { effect: "live", restart: [] }
   return {
     state: () => ({
@@ -249,6 +252,45 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     writeConfig: () => ({ effect: "restartNeeded", restart: ["network.bind"] }),
     follow: () => live,
     unfollow: () => live,
+    details: ({ catalog }) => {
+      const shown = catalogs.find((c) => c.id === catalog)
+      return {
+        name: shown?.name ?? "",
+        contact: "takedown@example.org",
+        description: "Interviews and songs recorded along the river",
+        homepage: "https://example.org",
+        languages: ["en"],
+        signers: [
+          {
+            key: id(60),
+            label: "owner",
+            owner: true,
+            thisNode: !!shown?.published,
+            published: true,
+          },
+          { key: id(61), label: "Reading room", owner: false, thisNode: false, published: false },
+        ],
+        owned: !!shown?.published,
+      }
+    },
+    entries: () => ({
+      total: 2,
+      entries: [
+        { id: id(1), name: "Public Domain Library", about: "Books whose copyright has expired" },
+        { id: id(3), name: "Historical Maps Collection", about: null },
+      ],
+    }),
+    signerKey: () => ({ key: id(62) }),
+    editCatalog: () => signed,
+    addSigner: () => signed,
+    revokeSigner: () => signed,
+    rotateOwner: () => signed,
+    recoverCatalog: () => signed,
+    listCatalog: () => signed,
+    unlistCatalog: () => signed,
+    block: () => signed,
+    unblock: () => signed,
+    unpublishFile: () => signed,
     createCatalog: () => ({ id: id(8) }),
     publishFile: () => ({ content: id(9) }),
     folders: () => [

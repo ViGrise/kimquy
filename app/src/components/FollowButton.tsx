@@ -4,6 +4,7 @@ import { SpaceSlider } from "@/components/SpaceSlider"
 import { ActionButton, Button, Field, Modal } from "@/components/ui"
 import { SUGGESTED_SPACE } from "@/services/catalogs/catalogs.constant"
 import { useFollow } from "@/services/catalogs/catalogs.hook"
+import { readId } from "@/utils/id"
 
 /** Follows a catalog by its ID, or the one given. */
 export function FollowButton({
@@ -38,8 +39,7 @@ function FollowDialog({
   const follow = useFollow()
   const [id, setId] = useState(catalog?.id ?? "")
   const [space, setSpace] = useState(SUGGESTED_SPACE)
-  const wanted = id.trim().toLowerCase()
-  const valid = /^[0-9a-f]{64}$/.test(wanted)
+  const wanted = readId(id)
   return (
     <Modal
       title={
@@ -54,7 +54,7 @@ function FollowDialog({
             placeholder={t("common.follow.idPlaceholder")}
             value={id}
             onChange={(e) => setId(e.target.value)}
-            note={id && !valid ? t("common.follow.idInvalid") : undefined}
+            note={id && !wanted ? t("common.follow.idInvalid") : undefined}
           />
         )}
         <SpaceSlider bytes={space} change={setSpace} />
@@ -62,8 +62,9 @@ function FollowDialog({
         <div className='flex justify-end'>
           <ActionButton
             look='main'
-            disabled={!valid}
+            disabled={!wanted}
             action={async () => {
+              if (!wanted) return
               await follow.mutateAsync({
                 catalog: wanted,
                 space,

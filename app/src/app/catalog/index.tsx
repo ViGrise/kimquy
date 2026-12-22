@@ -29,6 +29,9 @@ import { catalogName } from "@/utils/catalog"
 import { license, number, size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { isChanging } from "@/utils/options"
+import { About } from "./components/About"
+import { Entries } from "./components/Entries"
+import { RemoveFileDialog } from "./components/dialogs"
 
 export default function CatalogPage() {
   const { t } = useTranslation()
@@ -64,7 +67,11 @@ export default function CatalogPage() {
         <LivePieces catalog={catalog} />
         {catalog.followed && <YourPart catalog={catalog} />}
       </div>
+      <About catalog={catalog} />
       {catalog.kind === "content" && <Files catalog={catalog} />}
+      {(catalog.kind === "directory" || catalog.kind === "blocklist") && (
+        <Entries catalog={catalog} kind={catalog.kind} />
+      )}
       {leaving && <LeaveDialog catalog={catalog} close={() => setLeaving(false)} />}
     </Page>
   )
@@ -249,7 +256,7 @@ function Files({ catalog }: { catalog: Catalog }) {
           </thead>
           <tbody>
             {files.map((file) => (
-              <FileRow key={file.content} file={file} />
+              <FileRow key={file.content} file={file} catalog={catalog} />
             ))}
           </tbody>
         </Table>
@@ -265,8 +272,9 @@ function Files({ catalog }: { catalog: Catalog }) {
   )
 }
 
-function FileRow({ file }: { file: StoredFile }) {
+function FileRow({ file, catalog }: { file: StoredFile; catalog: Catalog }) {
   const { t } = useTranslation()
+  const [removing, setRemoving] = useState(false)
   return (
     <tr>
       <th scope='row' className={`${td} text-left font-semibold wrap-anywhere`}>
@@ -276,7 +284,15 @@ function FileRow({ file }: { file: StoredFile }) {
       <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{size(file.size)}</td>
       <td className={`${td} text-muted`}>{t(`catalog.files.held.${file.held}`)}</td>
       <td className={`${td} text-right`}>
-        <FileActions content={file.content} path={file.path} />
+        <span className='inline-flex gap-1.5'>
+          <FileActions content={file.content} path={file.path} />
+          {catalog.published && (
+            <Button onClick={() => setRemoving(true)}>{t("catalog.remove.open")}</Button>
+          )}
+        </span>
+        {removing && (
+          <RemoveFileDialog catalog={catalog.id} file={file} close={() => setRemoving(false)} />
+        )}
       </td>
     </tr>
   )

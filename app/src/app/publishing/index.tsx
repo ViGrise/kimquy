@@ -16,7 +16,8 @@ type Open = "catalog" | "file" | "folder" | undefined
 export default function PublishingPage() {
   const { t } = useTranslation()
   const { overview } = useNode()
-  const mine = overview.catalogs.filter((c) => c.published && c.kind === "content")
+  const signed = overview.catalogs.filter((c) => c.published)
+  const mine = signed.filter((c) => c.kind === "content")
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   return (
@@ -24,17 +25,19 @@ export default function PublishingPage() {
       title={t("publishing.title")}
       note={t("publishing.note")}
       actions={
-        mine.length > 0 && (
+        signed.length > 0 && (
           <>
             <Button onClick={() => setOpen("catalog")}>{t("publishing.catalog.title")}</Button>
-            <Button look='main' onClick={() => setOpen("file")}>
-              {t("publishing.file.title")}
-            </Button>
+            {mine.length > 0 && (
+              <Button look='main' onClick={() => setOpen("file")}>
+                {t("publishing.file.title")}
+              </Button>
+            )}
           </>
         )
       }
     >
-      {mine.length === 0 ? (
+      {signed.length === 0 ? (
         <Panel>
           <Empty title={t("publishing.first.title")}>
             <p className='max-w-prose text-muted'>{t("publishing.first.text")}</p>
@@ -48,7 +51,7 @@ export default function PublishingPage() {
           <Panel>
             <PanelTitle>{t("publishing.yours")}</PanelTitle>
             <ul>
-              {mine.map((catalog) => (
+              {signed.map((catalog) => (
                 <li
                   key={catalog.id}
                   className='flex items-center justify-between gap-4 border-b border-line-soft py-1.5 last:border-0'
@@ -57,13 +60,15 @@ export default function PublishingPage() {
                     {catalogName(catalog, catalog.id)}
                   </Link>
                   <span className='text-muted'>
-                    {t("catalog.files.count", { count: catalog.entries })}
+                    {t(`publishing.lists.${catalog.kind ?? "content"}`, { count: catalog.entries })}
                   </span>
                 </li>
               ))}
             </ul>
           </Panel>
-          <Folders catalogs={overview.catalogs} add={() => setOpen("folder")} />
+          {mine.length > 0 && (
+            <Folders catalogs={overview.catalogs} add={() => setOpen("folder")} />
+          )}
         </>
       )}
       {open === "catalog" && <CatalogDialog close={close} />}

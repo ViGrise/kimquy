@@ -22,8 +22,62 @@ export interface FilesPage {
   next: string | null
 }
 
+export type CatalogKind = "content" | "directory" | "blocklist"
+
 export interface NewCatalog {
+  kind: CatalogKind
   name: string
   contact: string
   recoveryOut: string
+}
+
+export interface Signer {
+  key: string
+  label: string
+  owner: boolean
+  thisNode: boolean
+  published: boolean
+}
+
+/** What a catalog says about itself, and who publishes in it. */
+export interface Details {
+  name: string
+  contact: string
+  description: string | null
+  homepage: string | null
+  languages: string[]
+  signers: Signer[]
+  /** Whether this node holds the owner key. */
+  owned: boolean
+}
+
+/** A catalog a directory lists, or a file a blocklist blocks. */
+export interface Entry {
+  id: string
+  /** The catalog's name, or the reason of the block. */
+  name: string
+  about: string | null
+}
+
+export type Reason = "copyright" | "legal" | "error" | "superseded" | "other"
+
+/** The calls that sign a change to a catalog, with their parameters. */
+export interface SignedChanges {
+  editCatalog: {
+    catalog: string
+    name?: string
+    contact?: string
+    description?: string
+    homepage?: string
+    languages?: string[]
+  }
+  addSigner: { catalog: string; key: string; label: string }
+  revokeSigner: { catalog: string; key: string; discard: boolean }
+  rotateOwner: { catalog: string }
+  recoverCatalog: { catalog: string; recovery: string; recoveryOut: string }
+  listCatalog: { directory: string; catalog: string; name?: string; description?: string }
+  unlistCatalog: { directory: string; catalog: string }
+  block: { blocklist: string; content: string; reason: Reason; note?: string }
+  unblock: { blocklist: string; content: string }
+  unpublishFile: { catalog: string; content: string; reason: Reason }
 }

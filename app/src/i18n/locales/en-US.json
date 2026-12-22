@@ -300,6 +300,113 @@
       "text": "The node stops updating the catalog and holding new pieces for it. Others lose the {{space}} you give.",
       "keep": "Keep following",
       "done": "You no longer follow the catalog."
+    },
+    "about": {
+      "title": "About this catalog",
+      "loading": "Loading the catalog’s details",
+      "contact": "Contact for complaints",
+      "description": "Description",
+      "homepage": "Home page",
+      "languages": "Languages",
+      "none": "None",
+      "edit": "Edit",
+      "rotate": "New owner key",
+      "recover": "Take back with the recovery key",
+      "askToPublish": "Ask to publish in it",
+      "signers": "Who publishes in it",
+      "owner": "Owner",
+      "thisNode": "This node",
+      "nothingYet": "Published nothing yet",
+      "add": "Add a publisher",
+      "revoke": "Remove"
+    },
+    "edit": {
+      "title": "Edit the catalog",
+      "languagesNote": "Codes such as vi or en, separated by commas",
+      "done": "The catalog is changed. Followers see it soon."
+    },
+    "addSigner": {
+      "title": "Add a publisher",
+      "text": "On the other computer, open this catalog in Kimquy, choose Ask to publish in it, and send its key here.",
+      "key": "Key of the other computer",
+      "label": "Whose it is",
+      "labelPlaceholder": "Reading room laptop",
+      "submit": "Add",
+      "done": "Added. It can publish once its node hears of it."
+    },
+    "revoke": {
+      "title": "Remove {{name}}?",
+      "text": "It can no longer publish in this catalog. Its key cannot be added again.",
+      "discard": "Also remove what it published",
+      "discardNote": "Choose this when its key was stolen. Holders delete files that nobody else lists.",
+      "submit": "Remove",
+      "done": "Removed."
+    },
+    "askToPublish": {
+      "title": "Ask to publish",
+      "text": "Send this key to the owner of the catalog, who adds it. It is safe to share. The secret part never leaves this computer.",
+      "copy": "Copy the key",
+      "copied": "Key copied."
+    },
+    "rotate": {
+      "title": "Give the catalog a new owner key?",
+      "text": "Do this when someone who could read the old key leaves. The catalog keeps its ID and its files, and the recovery key still works.",
+      "submit": "Make a new key",
+      "done": "The catalog has a new owner key."
+    },
+    "recover": {
+      "title": "Take the catalog back",
+      "text": "Use this when the owner key is lost or stolen. This node becomes the owner and goes on from the version it has.",
+      "stolen": "If the key was stolen, and this node already took what the thief signed, check the files and publishers afterwards.",
+      "key": "Recovery key",
+      "next": "Where to write the next recovery key",
+      "nextName": "{{name}} next recovery.key",
+      "nextNote": "A recovery key works once. Move the next one away from this computer.",
+      "submit": "Take it back",
+      "done": "This node owns the catalog. Move the new recovery key somewhere safe."
+    },
+    "remove": {
+      "open": "Remove",
+      "title": "Remove {{name}}?",
+      "text": "Every node that follows the catalog deletes its pieces. Copies people saved stay with them.",
+      "reason": "Reason",
+      "submit": "Remove the file",
+      "done": "Removed from the catalog."
+    },
+    "reasons": {
+      "error": "Published by mistake",
+      "copyright": "Copyright complaint",
+      "legal": "Another legal reason",
+      "superseded": "Replaced by a newer version",
+      "other": "Another reason"
+    },
+    "entries": {
+      "loading": "Loading the entries",
+      "more": "The first {{shown, number}} of {{total, number}} are shown.",
+      "directory": {
+        "title": "Catalogs it lists",
+        "none": "It lists no catalog yet.",
+        "add": "List a catalog",
+        "id": "Catalog ID",
+        "name": "Name",
+        "nameNote": "Leave empty when this node knows the catalog",
+        "about": "What it holds",
+        "submit": "List it",
+        "done": "Listed.",
+        "remove": "Take off",
+        "removed": "Taken off the directory."
+      },
+      "blocklist": {
+        "title": "Files it blocks",
+        "none": "It blocks no file yet.",
+        "add": "Block a file",
+        "id": "File ID",
+        "about": "Note",
+        "submit": "Block it",
+        "done": "Blocked for everyone who follows the list.",
+        "remove": "Lift the block",
+        "removed": "The block is lifted."
+      }
     }
   },
   "storage": {
@@ -374,7 +481,8 @@
       "keyName": "{{name}} recovery.key",
       "keyNote": "The recovery key takes the catalog back if this computer is lost or stolen. Keep it on a USB stick or on paper, away from this computer.",
       "submit": "Create",
-      "done": "Catalog created. Move its recovery key somewhere safe."
+      "done": "Catalog created. Move its recovery key somewhere safe.",
+      "kind": "What it lists"
     },
     "file": {
       "title": "Publish a file",
@@ -412,6 +520,19 @@
       "Apache-2.0": "Apache 2.0",
       "MIT": "MIT",
       "LicenseRef-own-work": "My own work, no open license yet"
+    },
+    "kinds": {
+      "content": "Files",
+      "directory": "Other catalogs, a directory",
+      "blocklist": "Files to refuse, a blocklist"
+    },
+    "lists": {
+      "content_one": "{{count, number}} file",
+      "content_other": "{{count, number}} files",
+      "directory_one": "{{count, number}} catalog",
+      "directory_other": "{{count, number}} catalogs",
+      "blocklist_one": "{{count, number}} blocked file",
+      "blocklist_other": "{{count, number}} blocked files"
     }
   },
   "network": {

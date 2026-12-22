@@ -1,4 +1,11 @@
-import type { FilesPage, ListedCatalog, NewCatalog } from "@/services/catalogs/catalogs.type"
+import type {
+  Details,
+  Entry,
+  FilesPage,
+  ListedCatalog,
+  NewCatalog,
+  SignedChanges,
+} from "@/services/catalogs/catalogs.type"
 import type { AppState, Overview, Status } from "@/services/node/node.type"
 import type {
   Changed,
@@ -10,8 +17,12 @@ import type {
 import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
 
+type SignedCalls = {
+  [M in keyof SignedChanges]: [SignedChanges[M], { signed: true }]
+}
+
 /** Every call of kimquy-api, with its parameters and its answer. */
-export interface Calls {
+export interface Calls extends SignedCalls {
   state: [undefined, AppState]
   restart: [undefined, Changed]
   overview: [undefined, Overview]
@@ -26,6 +37,9 @@ export interface Calls {
   writeConfig: [{ text: string }, Changed]
   follow: [{ catalog: string; space: number }, Changed]
   unfollow: [{ catalog: string }, Changed]
+  details: [{ catalog: string }, Details]
+  entries: [{ catalog: string }, { total: number; entries: Entry[] }]
+  signerKey: [{ catalog: string }, { key: string }]
   createCatalog: [NewCatalog, { id: string }]
   publishFile: [NewFile, { content: string }]
   folders: [undefined, Folder[]]

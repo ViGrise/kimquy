@@ -5,15 +5,20 @@ import { useClient } from "@/providers/ClientProvider"
 import {
   createCatalog,
   followCatalog,
+  listEntries,
   listFiles,
   listListed,
+  readDetails,
+  signerKey,
   unfollowCatalog,
 } from "./catalogs.service"
-import type { NewCatalog } from "./catalogs.type"
+import type { NewCatalog, SignedChanges } from "./catalogs.type"
 
 export const CATALOGS_QUERY_KEY = {
   LISTED: ["catalogs", "listed"] as const,
   FILES: (catalog: string) => ["catalogs", "files", catalog] as const,
+  DETAILS: (catalog: string) => ["catalogs", "details", catalog] as const,
+  ENTRIES: (catalog: string) => ["catalogs", "entries", catalog] as const,
 }
 
 /** The catalogs the directories this node follows list. */
@@ -66,4 +71,46 @@ export function useCreateCatalog() {
     onSuccess: (_created, { done }) => toast.success(done),
     onSettled: () => queryClient.invalidateQueries(),
   })
+}
+
+/** What a catalog says about itself, and who publishes in it. */
+export function useDetails(catalog: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: CATALOGS_QUERY_KEY.DETAILS(catalog),
+    queryFn: () => readDetails(client, catalog),
+  })
+}
+
+/** What a directory or a blocklist lists. */
+export function useEntries(catalog: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: CATALOGS_QUERY_KEY.ENTRIES(catalog),
+    queryFn: () => listEntries(client, catalog),
+  })
+}
+
+/** Makes or reads the key this node publishes with in a catalog. */
+export function useSignerKey(catalog: string) {
+  const client = useClient()
+  return useMutation({ mutationFn: () => signerKey(client, catalog) })
+}
+
+/** Has the node sign a change to a catalog, and says so with `done`. */
+export function useSign() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return async <M extends keyof SignedChanges>(
+    method: M,
+    params: SignedChanges[M],
+    done: string,
+  ) => {
+    try {
+      await client.call(method, params as never)
+      toast.success(done)
+    } finally {
+      await queryClient.invalidateQueries()
+    }
+  }
 }

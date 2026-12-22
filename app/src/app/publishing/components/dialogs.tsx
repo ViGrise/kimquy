@@ -1,12 +1,14 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { PathField } from "@/components/PathField"
 import { ActionButton, Field, Modal, Select } from "@/components/ui"
+import { KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
+import type { CatalogKind } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE, LICENSES } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePublishFile } from "@/services/publishing/publishing.hook"
 import { catalogName } from "@/utils/catalog"
-import { PathField } from "./PathField"
 
 function useLicenseChoices(): [string, string][] {
   const { t } = useTranslation()
@@ -16,12 +18,19 @@ function useLicenseChoices(): [string, string][] {
 export function CatalogDialog({ close }: { close: () => void }) {
   const { t } = useTranslation()
   const create = useCreateCatalog()
+  const [kind, setKind] = useState<CatalogKind>("content")
   const [name, setName] = useState("")
   const [contact, setContact] = useState("")
   const [key, setKey] = useState("")
   return (
     <Modal title={t("publishing.catalog.title")} close={close}>
       <div className='flex flex-col gap-3'>
+        <Select
+          label={t("publishing.catalog.kind")}
+          value={kind}
+          options={KINDS.map((id) => [id, t(`publishing.kinds.${id}`)])}
+          change={(id) => setKind(id as CatalogKind)}
+        />
         <Field
           label={t("publishing.catalog.name")}
           value={name}
@@ -48,7 +57,12 @@ export function CatalogDialog({ close }: { close: () => void }) {
             disabled={!name.trim() || !contact.trim() || !key.trim()}
             action={async () => {
               await create.mutateAsync({
-                catalog: { name: name.trim(), contact: contact.trim(), recoveryOut: key.trim() },
+                catalog: {
+                  kind,
+                  name: name.trim(),
+                  contact: contact.trim(),
+                  recoveryOut: key.trim(),
+                },
                 done: t("publishing.catalog.done"),
               })
               close()

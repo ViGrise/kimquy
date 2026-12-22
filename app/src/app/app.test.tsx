@@ -190,3 +190,72 @@ test("a catalog is checked again when its files change", async () => {
   act(() => changed())
   await waitFor(() => expect(checks).toBe(2))
 })
+
+const OWN = "06".repeat(32)
+const DIRECTORY = "07".repeat(32)
+
+test("an owner adds a publisher by the key of its computer", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}`)
+  fireEvent.click(await screen.findByRole("button", { name: "Add a publisher" }))
+  const dialog = within(screen.getByRole("dialog"))
+  const add = dialog.getByRole("button", { name: "Add" }) as HTMLButtonElement
+  fireEvent.change(dialog.getByLabelText("Whose it is"), { target: { value: "Laptop" } })
+  expect(add.disabled).toBe(true)
+  fireEvent.change(dialog.getByLabelText("Key of the other computer"), {
+    target: { value: ` ${"CD".repeat(32)} ` },
+  })
+  fireEvent.click(add)
+  await waitFor(() =>
+    expect(sent(asked, "addSigner")).toEqual({
+      catalog: OWN,
+      key: "cd".repeat(32),
+      label: "Laptop",
+    }),
+  )
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+})
+
+test("a file leaves a catalog only after its publisher says why", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}`)
+  const files = await screen.findByRole("table")
+  fireEvent.click(within(files).getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
+  expect(sent(asked, "unpublishFile")).toBeUndefined()
+  const dialog = within(screen.getByRole("dialog"))
+  fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "copyright" } })
+  fireEvent.click(dialog.getByRole("button", { name: "Remove the file" }))
+  await waitFor(() =>
+    expect(sent(asked, "unpublishFile")).toEqual({
+      catalog: OWN,
+      content: "0a".repeat(32),
+      reason: "copyright",
+    }),
+  )
+})
+
+test("a follower cannot change a catalog, and may ask to publish in it", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${"01".repeat(32)}`)
+  const ask = await screen.findByRole("button", { name: "Ask to publish in it" })
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull()
+  fireEvent.click(ask)
+  expect(await screen.findByText("3e".repeat(32))).toBeTruthy()
+  expect(sent(asked, "signerKey")).toEqual({ catalog: "01".repeat(32) })
+})
+
+test("a directory lists a catalog by its ID", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${DIRECTORY}`)
+  fireEvent.click(await screen.findByRole("button", { name: "List a catalog" }))
+  const dialog = within(screen.getByRole("dialog"))
+  fireEvent.change(dialog.getByLabelText("Catalog ID"), { target: { value: "ef".repeat(32) } })
+  fireEvent.click(dialog.getByRole("button", { name: "List it" }))
+  await waitFor(() =>
+    expect(sent(asked, "listCatalog")).toMatchObject({
+      directory: DIRECTORY,
+      catalog: "ef".repeat(32),
+    }),
+  )
+})

@@ -1,6 +1,6 @@
 import type { Client } from "@/services/common/client.type"
 import type { Changed } from "@/services/options/options.type"
-import type { FilesPage, ListedCatalog, NewCatalog } from "./catalogs.type"
+import type { Details, Entry, FilesPage, ListedCatalog, NewCatalog } from "./catalogs.type"
 
 export const listListed = (client: Client): Promise<ListedCatalog[]> =>
   client.call("listed", undefined)
@@ -16,3 +16,14 @@ export const unfollowCatalog = (client: Client, catalog: string): Promise<Change
 
 export const createCatalog = (client: Client, catalog: NewCatalog): Promise<{ id: string }> =>
   client.call("createCatalog", catalog)
+
+export const readDetails = (client: Client, catalog: string): Promise<Details> =>
+  client.call("details", { catalog })
+
+export const listEntries = (
+  client: Client,
+  catalog: string,
+): Promise<{ total: number; entries: Entry[] }> => client.call("entries", { catalog })
+
+export const signerKey = (client: Client, catalog: string): Promise<{ key: string }> =>
+  client.call("signerKey", { catalog })
