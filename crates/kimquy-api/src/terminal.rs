@@ -39,6 +39,9 @@ const SILENT: Duration = Duration::from_secs(90);
 /// gathers. The first after a pause, such as a letter that was just typed,
 /// goes at once.
 const GATHER: Duration = Duration::from_millis(4);
+/// Most bytes on their way to the browser that its page has not shown. A page
+/// takes messages in faster than it shows them, and drops what is too much.
+const MOST_UNSHOWN: u64 = 1 << 20;
 /// How long the last output of a shell that exited may take.
 const LAST_OUTPUT: Duration = Duration::from_millis(300);
 const ALL_LAST_OUTPUT: Duration = Duration::from_secs(3);
@@ -119,8 +122,12 @@ struct Begin {
 
 /// What a browser says in words; what is typed comes as bytes.
 #[derive(Deserialize)]
-struct Words {
-  resize: Size,
+#[serde(rename_all = "camelCase")]
+enum Words {
+  /// The window of the terminal has another size.
+  Resize(Size),
+  /// The page showed this many more bytes.
+  Shown(u32),
 }
 
 /// Opens a terminal for a page of this interface.
@@ -210,13 +217,14 @@ async fn converse(
     }
   };
   let begun = text(&json!({ "started": { "shell": running.shell.name } }));
+  let (showed, shown) = watch::channel(0);
   let talk = async {
     sink.send(begun).await.ok()?;
-    show(server, sink, told).await
+    show(server, sink, told, shown).await
   };
   let last = tokio::select! {
     last = talk => last,
-    () = listen(stream, &running.shell) => None,
+    () = listen(stream, &running.shell, &showed) => None,
     _ = stop.wait_for(|stop| *stop) => stopping(),
   };
   let _ = tokio::task::spawn_blocking(move || running.shell.end()).await;
@@ -281,11 +289,13 @@ async fn is_on(server: &Server) -> Result<bool, String> {
 }
 
 /// Sends what the shell writes, until it exits; `None` when the browser went
-/// away. A browser that takes it slowly slows the shell down.
+/// away. A page that shows it slowly slows the shell down: `shown` is how many
+/// bytes it showed.
 async fn show(
   server: &Server,
   sink: &mut SplitSink<WebSocket, Message>,
   told: Told,
+  mut shown: watch::Receiver<u64>,
 ) -> Option<Message> {
   let Told {
     mut output,
@@ -295,10 +305,14 @@ async fn show(
   ask.set_missed_tick_behavior(MissedTickBehavior::Delay);
   let mut writes = true;
   let mut next = Instant::now();
+  let mut sent = 0_u64;
   let code = loop {
+    let is_behind = sent.saturating_sub(*shown.borrow_and_update()) >= MOST_UNSHOWN;
     tokio::select! {
-      piece = take_at(next, &mut output), if writes => match piece {
+      Ok(()) = shown.changed(), if is_behind => {}
+      piece = take_at(next, &mut output), if writes && !is_behind => match piece {
         Some(piece) => {
+          sent += piece.len() as u64;
           sink.send(Message::Binary(piece.into())).await.ok()?;
           next = Instant::now() + GATHER;
         }
@@ -330,15 +344,15 @@ async fn take_at(next: Instant, output: &mut Output) -> Option<Vec<u8>> {
 }
 
 /// Passes on what the browser sends, until it goes away.
-async fn listen(stream: &mut SplitStream<WebSocket>, shell: &Shell) {
+async fn listen(stream: &mut SplitStream<WebSocket>, shell: &Shell, showed: &watch::Sender<u64>) {
   while let Ok(Some(Ok(message))) = timeout(SILENT, stream.next()).await {
     match message {
       Message::Binary(keys) => shell.write(keys).await,
-      Message::Text(words) => {
-        if let Ok(Words { resize }) = serde_json::from_str(&words) {
-          shell.resize(resize);
-        }
-      }
+      Message::Text(words) => match serde_json::from_str(&words) {
+        Ok(Words::Resize(size)) => shell.resize(size),
+        Ok(Words::Shown(bytes)) => showed.send_modify(|all| *all += u64::from(bytes)),
+        Err(_) => {}
+      },
       Message::Close(_) => return,
       Message::Ping(_) | Message::Pong(_) => {}
     }

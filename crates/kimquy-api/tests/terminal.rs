@@ -181,6 +181,20 @@ impl Browser {
     Ok(self.socket.send(keys).await?)
   }
 
+  /// Tells that the page showed `bytes` more. The shell may be gone by then.
+  async fn showed(&mut self, bytes: usize) {
+    let _ = self.say(&json!({ "shown": bytes })).await;
+  }
+
+  /// Reads what comes until nothing does for a while, and shows none of it.
+  async fn unshown(&mut self) -> usize {
+    let mut bytes = 0;
+    while let Ok(Some(Ok(message))) = timeout(Duration::from_secs(1), self.socket.next()).await {
+      bytes += message.len();
+    }
+    bytes
+  }
+
   /// The next message in words, past what the shell writes; null once the
   /// socket closed.
   async fn told(&mut self) -> TestResult<Value> {
@@ -190,6 +204,7 @@ impl Browser {
           Some(Ok(Message::Text(words))) => return Ok(serde_json::from_str(&words)?),
           Some(Ok(Message::Binary(piece))) => {
             self.seen.push_str(&String::from_utf8_lossy(&piece));
+            self.showed(piece.len()).await;
           }
           Some(Ok(_)) => {}
           None => return Ok(Value::Null),
@@ -209,6 +224,7 @@ impl Browser {
     timeout(PATIENCE, async {
       while !last.windows(3).any(|word| word == b"end") {
         if let Some(Ok(Message::Binary(piece))) = self.socket.next().await {
+          self.showed(piece.len()).await;
           bytes += piece.len();
           messages += 1;
           // The word may come in two pieces.
@@ -245,6 +261,7 @@ impl Browser {
         match self.socket.next().await {
           Some(Ok(Message::Binary(piece))) => {
             self.seen.push_str(&String::from_utf8_lossy(&piece));
+            self.showed(piece.len()).await;
           }
           Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
           other => return Err(format!("{other:?} after {:?}", self.seen).into()),
@@ -453,6 +470,15 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   let (bytes, messages) = browser.output_of("yes | head -c 1000000").await?;
   assert!(bytes >= 1_000_000, "{bytes}");
   assert!(messages < 5000, "{messages}");
+
+  // A page gets no more than it can show soon, and the rest once it did.
+  browser
+    .keys("yes | head -c 2000000; echo 'l'ast=1\n")
+    .await?;
+  let waiting = browser.unshown().await;
+  assert!((1 << 20..1_200_000).contains(&waiting), "{waiting}");
+  browser.showed(waiting).await;
+  assert_eq!(browser.line_after("last=").await?, "1");
   browser.keys("exit\n").await?;
   assert_eq!(browser.told().await?, json!({ "ended": { "code": 0 } }));
 
