@@ -34,7 +34,7 @@ export function Modal({
         e.preventDefault()
         close()
       }}
-      className='m-auto w-[min(500px,calc(100vw-32px))] bg-surface p-4 text-ink backdrop:bg-forest-950/55'
+      className='m-auto w-[min(500px,calc(100vw-32px))] bg-surface p-4 text-ink backdrop:bg-forest-950/45 backdrop:backdrop-blur-[3px]'
     >
       <div className='mb-3 flex items-center justify-between gap-4'>
         <h2 id={id} className='font-display text-xl font-bold tracking-tight'>
