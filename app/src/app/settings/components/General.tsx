@@ -5,6 +5,7 @@ import { useCopy } from "@/hooks/useCopy"
 import { LANGUAGE_NAMES, LOCALE } from "@/i18n/constant"
 import { useNode } from "@/services/node/node.hook"
 import { type Theme, useAppearanceStore } from "@/stores/useAppearanceStore"
+import { Card } from "./Card"
 import { OwnName } from "./OwnName"
 
 const THEMES: Theme[] = ["system", "light", "dark"]
@@ -16,9 +17,8 @@ export function General() {
   const { theme, language, change } = useAppearanceStore()
   const copy = useCopy()
   return (
-    <div className='grid gap-x-10 gap-y-5 lg:grid-cols-2'>
-      <section className='flex min-w-0 flex-col gap-3'>
-        <h2 className='font-display text-lg font-bold'>{t("settings.node.title")}</h2>
+    <div className='grid items-start gap-3 lg:grid-cols-2'>
+      <Card title={t("settings.node.title")}>
         <OwnName />
         <dl className='grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5'>
           <Fact name={t("network.nodeId")}>
@@ -40,12 +40,8 @@ export function General() {
             <bdi>{state.store}</bdi>
           </Fact>
         </dl>
-      </section>
-      <section className='flex min-w-0 flex-col gap-3'>
-        <div>
-          <h2 className='font-display text-lg font-bold'>{t("settings.app.title")}</h2>
-          <p className='text-sm text-muted'>{t("settings.app.note")}</p>
-        </div>
+      </Card>
+      <Card title={t("settings.app.title")} note={t("settings.app.note")}>
         <div className='flex flex-col items-start gap-1'>
           <span className='text-sm font-semibold'>{t("settings.app.theme")}</span>
           <Segmented
@@ -68,7 +64,7 @@ export function General() {
           />
           <p className='text-sm text-muted'>{t("settings.app.languageNote")}</p>
         </div>
-      </section>
+      </Card>
     </div>
   )
 }
