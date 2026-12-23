@@ -261,6 +261,21 @@ pub async fn remote_save_folder_file(
   .await
 }
 
+/// Opens the terminal of a remote node in the person's browser. The browser
+/// asks for the access token, which never leaves the app.
+#[tauri::command]
+pub fn open_remote_terminal(
+  app: AppHandle,
+  remotes: State<'_, Arc<Remotes>>,
+  url: String,
+) -> Result<(), String> {
+  let page = remotes.terminal(&url)?;
+  app
+    .opener()
+    .open_url(page, None::<&str>)
+    .map_err(|e| e.to_string())
+}
+
 /// Sends a piece of a file to a remote node, and answers the status and the
 /// body of what it said. The piece is the body of the request, and its headers
 /// name the node, the file and how much of it is there.

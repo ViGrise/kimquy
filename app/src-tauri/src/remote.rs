@@ -103,6 +103,12 @@ impl Remotes {
     write(&self.file, &nodes)
   }
 
+  /// The page with the terminal of the node at `url`, which must be a saved
+  /// one.
+  pub fn terminal(&self, url: &str) -> Result<String, String> {
+    Ok(format!("{}/terminal", self.find(url)?.node.url))
+  }
+
   /// Makes one call of `kimquy-api` on the node at `url`.
   pub fn call(&self, url: &str, request: &Value) -> Result<Value, String> {
     let saved = self.find(url)?;

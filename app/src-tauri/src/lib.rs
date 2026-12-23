@@ -72,6 +72,7 @@ pub fn run() -> Result<(), String> {
       commands::remote_save_file,
       commands::remote_save_folder_file,
       commands::remote_upload,
+      commands::open_remote_terminal,
     ])
     .build(tauri::generate_context!())
     .map_err(|e| e.to_string())?;
