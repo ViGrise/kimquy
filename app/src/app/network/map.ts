@@ -71,7 +71,7 @@ interface Spot extends Point {
 function spotsOf(
   nodes: MapNode[],
   home: Pick<NetworkMap, "country" | "place">,
-  unit: number,
+  pixel: number,
 ): Spot[] {
   const spots: Spot[] = []
   const put = (country: string | null, place: Place | null, node?: MapNode) => {
@@ -82,7 +82,9 @@ function spotsOf(
     const near = spots.find(
       (spot) =>
         spot.exact === exact &&
-        (exact ? Math.hypot(spot.x - at.x, spot.y - at.y) < TOGETHER * unit : spot.key === country),
+        (exact
+          ? Math.hypot(spot.x - at.x, spot.y - at.y) < TOGETHER * pixel
+          : spot.key === country),
     )
     const spot = near ?? {
       ...at,
@@ -106,16 +108,18 @@ function spotsOf(
 
 /**
  * Places nodes by city or country, or at their relay, and moves apart what
- * would overlap. Marks keep their size on the screen, so `unit`, a pixel in
- * the units of the map, gets smaller as the map is enlarged.
+ * would overlap. `unit` is what a mark is drawn in, and `pixel` what a pixel
+ * of the screen is, both in the units of the map: marks grow less than the
+ * map does, while cities part as soon as there is room to tell them apart.
  */
 export function clustersOf(
   nodes: MapNode[],
   home: Pick<NetworkMap, "country" | "place">,
   relays: NetworkMap["relays"] = [],
   unit = 1,
+  pixel = unit,
 ): Cluster[] {
-  const clusters = spotsOf(nodes, home, unit).map((spot): Cluster => {
+  const clusters = spotsOf(nodes, home, pixel).map((spot): Cluster => {
     // The middle is kept for this node.
     const first = spot.home ? 1 : 0
     const count = spot.nodes.length
@@ -179,6 +183,9 @@ export interface View extends Point {
 
 export const WHOLE: View = { x: 0, y: 0, zoom: 1 }
 export const MOST_ZOOM = 24
+
+/** The size marks and lines are drawn in, in the units of the map: enlarged 24 times, they are 2.6 times as large. */
+export const unitOf = (zoom: number) => zoom ** -0.7
 
 /** The view with another zoom, in which the point `at` of the map keeps its place. */
 export function zoomed(view: View, factor: number, at: Point): View {

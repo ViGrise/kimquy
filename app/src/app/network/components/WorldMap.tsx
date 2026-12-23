@@ -27,6 +27,7 @@ import {
   clustersOf,
   curve,
   halfway,
+  unitOf,
   within,
   zoomed,
 } from "../map"
@@ -53,8 +54,6 @@ interface Flow extends Shown {
   path: string
   direction: Direction
   rate: number
-  /** Whether the line bends up, so there is room above it. */
-  above: boolean
 }
 
 /** Lines between this node and those it exchanges files with, for each direction. */
@@ -70,12 +69,10 @@ function flowsOf(clusters: Cluster[], unit: number): Flow[] {
         const bytes = sum(nodes, direction)
         if (bytes === 0) return []
         const [from, to] = direction === "down" ? [at, home] : [home, at]
-        const middle = halfway(from, to)
         return [
           {
             key: `${direction} ${key}`,
-            at: middle,
-            above: middle.y < (from.y + to.y) / 2,
+            at: halfway(from, to),
             nodes,
             countries: cluster.countries,
             cities: cluster.cities,
@@ -109,6 +106,14 @@ const TAIL = [
   { length: 3, opacity: 1, width: 1.5 },
 ]
 
+/** The place of a pointer in the units of the map. */
+function placeOf(event: PointerEvent<SVGGraphicsElement>): Point | undefined {
+  const matrix = event.currentTarget.getScreenCTM()
+  if (!matrix) return undefined
+  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+  return { x, y }
+}
+
 function FlowLine({
   flow,
   unit,
@@ -123,7 +128,8 @@ function FlowLine({
   fastest: number
   dimmed: boolean
   active: boolean
-  hover: (on: boolean) => void
+  /** Called with the place of the pointer on the map, and with nothing when it leaves. */
+  hover: (at?: Point) => void
   open?: () => void
 }) {
   const share = flow.rate / fastest
@@ -168,8 +174,9 @@ function FlowLine({
         stroke='transparent'
         strokeWidth={14 * unit}
         pointerEvents='stroke'
-        onPointerEnter={() => hover(true)}
-        onPointerLeave={() => hover(false)}
+        onPointerEnter={(event) => hover(placeOf(event))}
+        onPointerMove={(event) => hover(placeOf(event))}
+        onPointerLeave={() => hover()}
         onClick={open}
         className={open && "cursor-pointer"}
       />
@@ -317,7 +324,10 @@ export function WorldMap({
   const navigate = useNavigate()
   const [hovered, setHovered] = useState<string>()
   const { svg, view, zoom, reset, dragging, handlers } = useView()
-  const unit = 1 / view.zoom
+  const unit = unitOf(view.zoom)
+  const pixel = 1 / view.zoom
+  /** Where the pointer is on a line, whose middle may be out of sight. */
+  const [pointer, setPointer] = useState<Point>()
   // The order by rate changes by the second; places do not.
   const clusters = useMemo(
     () =>
@@ -326,8 +336,9 @@ export function WorldMap({
         home,
         relays,
         unit,
+        pixel,
       ),
-    [nodes, home, relays, unit],
+    [nodes, home, relays, unit, pixel],
   )
   const homeAt = clusters.find((cluster) => cluster.home)
   const flows = flowsOf(clusters, unit)
@@ -387,7 +398,7 @@ export function WorldMap({
         role='group'
         aria-label={label}
         ref={svg}
-        viewBox={`${view.x} ${view.y} ${map.width * unit} ${map.height * unit}`}
+        viewBox={`${view.x} ${view.y} ${map.width * pixel} ${map.height * pixel}`}
         className={twMerge(
           "block h-auto w-full",
           view.zoom > 1 && (dragging ? "cursor-grabbing" : "cursor-grab"),
@@ -401,7 +412,7 @@ export function WorldMap({
             key={country}
             d={d}
             stroke='#ffffff'
-            strokeWidth={0.5 * unit}
+            strokeWidth={0.5 * pixel}
             className={taken.has(country) ? "fill-mint-200" : "fill-empty"}
           />
         ))}
@@ -415,7 +426,10 @@ export function WorldMap({
             dimmed={
               hovered !== undefined && flow.key !== hovered && !flow.key.endsWith(` ${hovered}`)
             }
-            hover={(on) => setHovered(on ? flow.key : undefined)}
+            hover={(at) => {
+              setHovered(at && flow.key)
+              setPointer(at)
+            }}
             open={openOf(flow.nodes)}
           />
         ))}
@@ -451,7 +465,7 @@ export function WorldMap({
           )
         })}
       </svg>
-      <div className='absolute bottom-0 left-0 flex border border-line-strong bg-white'>
+      <div className='absolute bottom-1 left-1 flex border border-line-strong bg-white/60 backdrop-blur-xs hover:bg-white/90'>
         {(
           [
             ["zoomIn", "+", () => zoom(1.8, homeAt), view.zoom < MOST_ZOOM],
@@ -466,14 +480,14 @@ export function WorldMap({
             title={t(`network.map.${name}`)}
             disabled={!usable}
             onClick={act}
-            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-mint-100 disabled:text-line-strong disabled:hover:bg-white'
+            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-mint-100 disabled:text-muted/50 disabled:hover:bg-transparent'
           >
             {sign}
           </button>
         ))}
       </div>
       {shown && !dragging && (
-        <Tip view={view} at={shown.at} line={line && (line.above ? "above" : "below")}>
+        <Tip view={view} at={(line && pointer) ?? shown.at} size={line ? 0 : unit / pixel}>
           {line && (
             <span
               className={twMerge(
@@ -553,34 +567,36 @@ function Mark({ count, relay, active }: { count: number; relay: boolean; active:
   )
 }
 
-/** A note beside a point of the map, on the side with more room, or outside the bend of a line. */
+/** A note beside a point of the map, on the side with more room, and never beyond what is shown. */
 function Tip({
   view,
   at,
-  line,
+  size,
   children,
 }: {
   view: View
   at: Point
-  line?: "above" | "below"
+  /** How much larger than usual the mark at the point is; 0 for a line. */
+  size: number
   children: ReactNode
 }) {
-  // Shares of the part that is shown.
-  const across = ((at.x - view.x) * view.zoom) / map.width
-  const down = ((at.y - view.y) * view.zoom) / map.height
-  const left = across > 0.5
-  const [x, y] = line ? [0, line === "above" ? -12 : 12] : [left ? -14 : 14, 8]
+  const share = (value: number, from: number, whole: number) =>
+    Math.min(1, Math.max(0, ((value - from) * view.zoom) / whole))
+  const across = share(at.x, view.x, map.width)
+  const down = share(at.y, view.y, map.height)
+  const [left, up] = [across > 0.5, down > 0.5]
+  const gap = 8 + 5 * size
   return (
     <div
       role='status'
       className={twMerge(
         "pointer-events-none absolute z-10 w-max max-w-64 border border-line-strong bg-white px-2.5 py-1.5 text-sm shadow-lg",
-        line ? "-translate-x-1/2" : left && "-translate-x-full",
-        line === "above" && "-translate-y-full",
+        left && "-translate-x-full",
+        up && "-translate-y-full",
       )}
       style={{
-        left: `calc(${across * 100}% + ${x}px)`,
-        top: `calc(${down * 100}% + ${y}px)`,
+        left: `calc(${across * 100}% + ${left ? -gap : gap}px)`,
+        top: `calc(${down * 100}% + ${up ? -gap : gap}px)`,
       }}
     >
       {children}
