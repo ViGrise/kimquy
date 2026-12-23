@@ -105,7 +105,7 @@ async fn both_ends_of_a_read_show_it_while_it_runs() -> TestResult {
       .file_transfers(Some(PeerId::Node([9; 32])))?
       .is_empty()
   );
-  let map = reader.network_map();
+  let map = reader.network_map().await;
   let [node] = &map.nodes[..] else {
     return Err(format!("{map:?}").into());
   };

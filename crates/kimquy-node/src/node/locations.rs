@@ -84,7 +84,7 @@ impl Node {
   /// The location of the relay at `url`. A node whose relay connections go
   /// through a pluggable transport looks up no relay, since resolving its
   /// name outside the transport would show the network a Kimquy relay name.
-  async fn relay_location(&self, url: &str) -> Location {
+  pub(super) async fn relay_location(&self, url: &str) -> Location {
     if self.wire.is_some() {
       return Location::default();
     }

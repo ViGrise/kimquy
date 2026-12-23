@@ -98,7 +98,15 @@ pub(crate) fn network_map(map: &NetworkMap) -> Json {
       "up": node.up,
     })
   });
-  json!({ "country": map.country, "nodes": nodes.collect::<Vec<_>>() })
+  let relays = map
+    .relays
+    .iter()
+    .map(|relay| json!({ "url": relay.url, "country": relay.country }));
+  json!({
+    "country": map.country,
+    "nodes": nodes.collect::<Vec<_>>(),
+    "relays": relays.collect::<Vec<_>>(),
+  })
 }
 
 pub(crate) fn transfer(transfer: &FileTransfer) -> Json {

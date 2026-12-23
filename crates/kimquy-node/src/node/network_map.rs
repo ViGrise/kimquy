@@ -1,7 +1,7 @@
 //! The nodes this node knows and transfers files with, by where the IP data
 //! places them, for a map.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use kimquy_net::Route;
 
@@ -30,6 +30,15 @@ pub struct MapNode {
   pub up: u64,
 }
 
+/// A relay that peers are reached through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapRelay {
+  /// Its URL, as in the route of the peers behind it.
+  pub url: String,
+  /// Where the IP data places it.
+  pub country: Option<String>,
+}
+
 /// What a map of the network shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetworkMap {
@@ -37,12 +46,15 @@ pub struct NetworkMap {
   pub country: Option<String>,
   /// The others, the fastest first.
   pub nodes: Vec<MapNode>,
+  /// The relays that files move through. The peers behind them have no
+  /// place of their own.
+  pub relays: Vec<MapRelay>,
 }
 
 impl Node {
   /// The contacts of this node and the peers it transfers files with. Asks
   /// no peer.
-  pub fn network_map(&self) -> NetworkMap {
+  pub async fn network_map(&self) -> NetworkMap {
     let ip_data = self.ip_data();
     let dht = self.network.dht();
     let own = dht.own_record();
@@ -80,9 +92,25 @@ impl Node {
     nodes.extend(moving.into_iter().map(|(id, rates)| node(id, rates, false)));
     nodes.sort_by_key(|node| std::cmp::Reverse((node.files > 0, node.down + node.up)));
     nodes.truncate(MOST_NODES);
+    // Only relays in use are looked up: the connection resolved their names,
+    // while a contact may name any host as its relay.
+    let used: BTreeSet<String> = nodes
+      .iter()
+      .filter(|node: &&MapNode| node.files > 0)
+      .filter_map(|node| match &node.route {
+        Some(Route::Relay(url)) => Some(url.clone()),
+        _ => None,
+      })
+      .collect();
+    let mut relays = Vec::new();
+    for url in used {
+      let country = self.relay_location(&url).await.country;
+      relays.push(MapRelay { url, country });
+    }
     NetworkMap {
       country: own.and_then(|location| location.country),
       nodes,
+      relays,
     }
   }
 }

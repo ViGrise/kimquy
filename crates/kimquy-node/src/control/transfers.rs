@@ -6,7 +6,9 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
 
 use super::codec::{decode_route, direct_of, invalid, relay_of};
-use crate::{FileTransfer, Flow, MapNode, NetworkMap, NodeError, TransferDetails, TransferPeer};
+use crate::{
+  FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, TransferDetails, TransferPeer,
+};
 
 fn cbor(e: CborError) -> NodeError {
   invalid(e.0)
@@ -142,9 +144,16 @@ pub(super) fn encode_map(map: &NetworkMap) -> Value {
       .uint("up", node.up)
       .build()
   });
+  let relays = map.relays.iter().map(|relay| {
+    MapBuilder::new()
+      .text("url", &relay.url)
+      .opt("country", text(&relay.country))
+      .build()
+  });
   MapBuilder::new()
     .opt("country", text(&map.country))
     .value("nodes", Value::Array(nodes.collect()))
+    .value("relays", Value::Array(relays.collect()))
     .build()
 }
 
@@ -163,8 +172,17 @@ pub(super) fn decode_map(value: Value) -> Result<NetworkMap, NodeError> {
       up: n.uint("up").map_err(cbor)?,
     });
   }
+  let mut relays = Vec::new();
+  for relay in fields.array("relays").map_err(cbor)? {
+    let mut r = Fields::new(relay).map_err(cbor)?;
+    relays.push(MapRelay {
+      url: r.text("url").map_err(cbor)?,
+      country: r.text_opt("country").map_err(cbor)?,
+    });
+  }
   Ok(NetworkMap {
     country: fields.text_opt("country").map_err(cbor)?,
     nodes,
+    relays,
   })
 }
