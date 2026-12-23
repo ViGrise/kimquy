@@ -22,6 +22,21 @@ export interface FilesPage {
   next: string | null
 }
 
+/** A folder inside another, with all that is below it. */
+export interface Subfolder {
+  name: string
+  files: number
+  bytes: number
+}
+
+/** A page of what one folder of a catalog holds: its folders, then its files. */
+export interface FolderPage {
+  folders: Subfolder[]
+  files: StoredFile[]
+  /** What to pass over for the next page. */
+  next: number | null
+}
+
 export type CatalogKind = "content" | "directory" | "blocklist"
 
 export interface NewCatalog {

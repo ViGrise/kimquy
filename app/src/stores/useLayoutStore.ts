@@ -6,6 +6,8 @@ interface LayoutState {
   detailsHeight?: number
   detailsFolded: boolean
   groupTransfers: boolean
+  /** How the files of a catalog are shown. */
+  fileView: "tree" | "list"
 
   change: (layout: Partial<Omit<LayoutState, "change">>) => void
 }
@@ -16,15 +18,17 @@ export const useLayoutStore = create<LayoutState>()(
     (set) => ({
       detailsFolded: false,
       groupTransfers: true,
+      fileView: "tree",
       change: (layout) => set(layout),
     }),
     {
       name: "kimquy-layout",
       version: 1,
-      partialize: ({ detailsHeight, detailsFolded, groupTransfers }) => ({
+      partialize: ({ detailsHeight, detailsFolded, groupTransfers, fileView }) => ({
         detailsHeight,
         detailsFolded,
         groupTransfers,
+        fileView,
       }),
     },
   ),

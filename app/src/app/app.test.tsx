@@ -135,6 +135,8 @@ test("links change the address without loading the page again, and back returns"
 test("only files that show something offer to open", async () => {
   const [client] = recording()
   show(client, `/catalog/${"05".repeat(32)}/files`)
+  fireEvent.click(await screen.findByRole("button", { name: /^reels/ }))
+  fireEvent.click(await screen.findByRole("button", { name: /^tools/ }))
   const row = async (name: RegExp) =>
     within((await screen.findByRole("rowheader", { name })).closest("tr") as HTMLElement)
   expect((await row(/reel 1\.mp4/)).getByRole("button", { name: "Open" })).toBeTruthy()
@@ -558,11 +560,34 @@ test("an owner adds a publisher by the key of its computer", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 })
 
+test("files are shown in folders, which open, or as one list", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}/files`)
+  const sound = await screen.findByRole("button", { name: /^sound/ })
+  expect(screen.getByRole("rowheader", { name: "Transcripts, 1962 to 1988.pdf" })).toBeTruthy()
+  expect(sent(asked, "catalogFolder")).toEqual({ catalog: OWN, path: "", skip: 0 })
+  fireEvent.click(sound)
+  fireEvent.click(await screen.findByRole("button", { name: /^1962/ }))
+  expect(await screen.findByRole("rowheader", { name: "Voices of the delta.flac" })).toBeTruthy()
+  expect(sent(asked, "catalogFolder")).toEqual({ catalog: OWN, path: "sound/1962", skip: 0 })
+  fireEvent.click(sound)
+  expect(screen.queryByRole("rowheader", { name: "Voices of the delta.flac" })).toBeNull()
+  expect(sent(asked, "files")).toBeUndefined()
+
+  fireEvent.click(screen.getByRole("button", { name: "List" }))
+  const whole = "sound/1962/Voices of the delta.flac"
+  expect(await screen.findByRole("rowheader", { name: whole })).toBeTruthy()
+  expect(screen.queryByRole("button", { name: /^sound/ })).toBeNull()
+})
+
 test("a file leaves a catalog only after its publisher says why", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${OWN}/files`)
   const files = await screen.findByRole("table", { name: "Files" })
-  fireEvent.click(within(files).getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
+  fireEvent.click(await within(files).findByRole("button", { name: /^reels/ }))
+  const reel = await within(files).findByRole("rowheader", { name: /reel 1/ })
+  const row = within(reel.closest("tr") as HTMLElement)
+  fireEvent.click(row.getByRole("button", { name: "Remove" }))
   expect(sent(asked, "unpublishFile")).toBeUndefined()
   const dialog = within(screen.getByRole("dialog"))
   choose(dialog.getByRole("combobox", { name: /^Reason/ }), "Copyright complaint")

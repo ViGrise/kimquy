@@ -2,6 +2,7 @@ import type {
   Details,
   Entry,
   FilesPage,
+  FolderPage,
   ListedCatalog,
   NewCatalog,
   SignedChanges,
@@ -42,6 +43,7 @@ export interface Calls extends SignedCalls {
   fileTransfers: [{ with?: string }, FileTransfer[]]
   fileTransfer: [{ content: string; flow: Flow }, TransferDetails | null]
   files: [{ catalog: string; after?: string }, FilesPage]
+  catalogFolder: [{ catalog: string; path?: string; skip?: number }, FolderPage]
   listed: [undefined, ListedCatalog[]]
   search: [SearchQuery, Hit[]]
   options: [{ catalog?: string }, Option[]]

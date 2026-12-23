@@ -1,4 +1,5 @@
 // Made-up answers, for work on the pages without a node.
+import type { FolderPage, StoredFile } from "@/services/catalogs/catalogs.type"
 import type {
   Catalog,
   FileHealth,
@@ -415,23 +416,8 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       networkMap(options.some((one) => one.name === "ip_data.city" && one.value === true)),
     fileTransfer: ({ content }) => transferDetails(content),
     status: ({ catalog }) => status(Number.parseInt(catalog.slice(0, 2), 16)),
-    files: () => ({
-      files: [
-        ["reels/Harbour life, reel 1.mp4", "CC-BY-4.0", 1.4e9, "whole"],
-        ["reels/Harbour life, reel 2.mp4", "CC-BY-4.0", 1.6e9, "pieces"],
-        ["sound/Voices of the delta.flac", "CC-BY-4.0", 8.2e8, "no"],
-        ["Transcripts, 1962 to 1988.pdf", "public-domain", 4.6e7, "whole"],
-        ["tools/reel-viewer.zip", "Apache-2.0", 2.1e6, "no"],
-      ].map(([path, license, bytes, held], i) => ({
-        content: id(10 + i),
-        path: path as string,
-        license: license as string,
-        size: bytes as number,
-        held: held as "whole",
-        pieces: 4,
-      })),
-      next: null,
-    }),
+    files: () => ({ files: FILES, next: null }),
+    catalogFolder: ({ path = "" }) => folderPage(path),
     listed: () => [
       {
         id: id(21),
@@ -569,6 +555,41 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     ],
     addFolder: () => live,
     removeFolder: () => live,
+  }
+}
+
+const FILES = [
+  ["reels/Harbour life, reel 1.mp4", "CC-BY-4.0", 1.4e9, "whole"],
+  ["reels/Harbour life, reel 2.mp4", "CC-BY-4.0", 1.6e9, "pieces"],
+  ["sound/1962/Voices of the delta.flac", "CC-BY-4.0", 8.2e8, "no"],
+  ["Transcripts, 1962 to 1988.pdf", "public-domain", 4.6e7, "whole"],
+  ["tools/reel-viewer.zip", "Apache-2.0", 2.1e6, "no"],
+  ["photos/Harbour, 1931.tiff", "public-domain", 9.4e7, "whole"],
+  ["data/Tide levels.csv", "CC0-1.0", 3.8e6, "pieces"],
+  ["tools/reel-viewer.py", "Apache-2.0", 4.2e4, "no"],
+  ["Songs of the delta.epub", "CC-BY-4.0", 5.1e6, "no"],
+  ["LICENSE", "CC0-1.0", 7e3, "whole"],
+].map(([path, license, bytes, held], i) => ({
+  content: id(10 + i),
+  path: path as string,
+  license: license as string,
+  size: bytes as number,
+  held: held as "whole",
+  pieces: 4,
+}))
+
+function folderPage(path: string): FolderPage {
+  const inside = path ? `${path}/` : ""
+  const below = FILES.filter((file) => file.path.startsWith(inside))
+  const rest = (file: StoredFile) => file.path.slice(inside.length).split("/")
+  const names = new Set(below.filter((f) => rest(f).length > 1).map((f) => rest(f)[0] ?? ""))
+  return {
+    folders: [...names].sort().map((name) => {
+      const files = below.filter((file) => file.path.startsWith(`${inside}${name}/`))
+      return { name, files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) }
+    }),
+    files: below.filter((file) => rest(file).length === 1),
+    next: null,
   }
 }
 

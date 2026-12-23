@@ -4,6 +4,7 @@ import type {
   Details,
   Entry,
   FilesPage,
+  FolderPage,
   ListedCatalog,
   NewCatalog,
   WaitingFiles,
@@ -14,6 +15,13 @@ export const listListed = (client: Client): Promise<ListedCatalog[]> =>
 
 export const listFiles = (client: Client, catalog: string, after?: string): Promise<FilesPage> =>
   client.call("files", after ? { catalog, after } : { catalog })
+
+export const listFolder = (
+  client: Client,
+  catalog: string,
+  path: string,
+  skip: number,
+): Promise<FolderPage> => client.call("catalogFolder", { catalog, path, skip })
 
 export const followCatalog = (client: Client, catalog: string, space: number): Promise<Changed> =>
   client.call("follow", { catalog, space })

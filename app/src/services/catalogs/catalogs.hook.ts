@@ -8,6 +8,7 @@ import {
   followCatalog,
   listEntries,
   listFiles,
+  listFolder,
   listListed,
   readDetails,
   requestOwner,
@@ -20,6 +21,7 @@ import type { NewCatalog, SignedChanges } from "./catalogs.type"
 export const CATALOGS_QUERY_KEY = {
   LISTED: ["catalogs", "listed"] as const,
   FILES: (catalog: string) => ["catalogs", "files", catalog] as const,
+  FOLDER: (catalog: string, path: string) => ["catalogs", "folder", catalog, path] as const,
   DETAILS: (catalog: string) => ["catalogs", "details", catalog] as const,
   ENTRIES: (catalog: string) => ["catalogs", "entries", catalog] as const,
   REVIEW: (catalog: string, count: number) => ["catalogs", "review", catalog, count] as const,
@@ -38,6 +40,17 @@ export function useFiles(catalog: string) {
     queryKey: CATALOGS_QUERY_KEY.FILES(catalog),
     queryFn: ({ pageParam }) => listFiles(client, catalog, pageParam),
     initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+  })
+}
+
+/** What the folder `path` of a catalog holds, a page at a time. */
+export function useFolder(catalog: string, path: string) {
+  const client = useClient()
+  return useInfiniteQuery({
+    queryKey: CATALOGS_QUERY_KEY.FOLDER(catalog, path),
+    queryFn: ({ pageParam }) => listFolder(client, catalog, path, pageParam),
+    initialPageParam: 0,
     getNextPageParam: (page) => page.next ?? undefined,
   })
 }
