@@ -280,6 +280,16 @@ pub enum Request {
     /// The last file of the page before, to list the files after it.
     after: Option<(CatalogId, ContentId)>,
   },
+  /// Lists what one folder of a content catalog holds, one page at a time;
+  /// see [`crate::CatalogFolder`].
+  CatalogFolder {
+    /// The catalog.
+    catalog: CatalogId,
+    /// The folder's path; empty for the top folder.
+    path: String,
+    /// Folders and files to pass over, as many as earlier pages gave.
+    skip: u64,
+  },
   /// Rebuilds the store's index from the store folder.
   Reindex,
   /// Takes files from a folder; see [`crate::Importer::import`].
@@ -340,6 +350,8 @@ pub enum Reply {
   Approved(u64),
   /// A page of the store's listing.
   Listing(crate::Listing),
+  /// A page of what a folder of a catalog holds.
+  CatalogFolder(crate::CatalogFolder),
   /// What a reindex found.
   Reindexed(kimquy_store::ReindexReport),
   /// The changed options that take effect after a restart.

@@ -43,7 +43,7 @@ pub use folder::{
 pub use import::{Imported, Importer};
 pub use kimquy_net::Route;
 pub use license::{license_from, parse_license, parse_source};
-pub use listing::{LIST_PAGE, Listing, StoredFile};
+pub use listing::{CatalogFolder, FOLDER_PAGE, LIST_PAGE, Listing, StoredFile, Subfolder};
 pub use node::{
   ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
   FileStatus, FileTransfer, Files, Flow, HolderStanding, HolderStatus, MAX_LISTED, MapNode,

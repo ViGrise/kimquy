@@ -181,6 +181,12 @@ impl Commands {
       Request::StoreList { catalog, after } => {
         crate::listing::list(&self.catalogs, &self.store, catalog, after).map(Reply::Listing)
       }
+      Request::CatalogFolder {
+        catalog,
+        path,
+        skip,
+      } => crate::listing::folder(&self.catalogs, &self.store, catalog, &path, skip)
+        .map(Reply::CatalogFolder),
       Request::Reindex => self
         .store
         .reindex()

@@ -9,7 +9,9 @@ use kimquy_catalog::{
   CatalogId, CatalogKind, KeyId, License, PublisherParams, RemovalReason, SourceRef,
 };
 use kimquy_content::ContentId;
-use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};
+use kimquy_content::cbor::{
+  CborError, Fields, MapBuilder, as_text, canonical_bytes, decode_canonical,
+};
 
 use super::transfers::{
   decode_details, decode_flow, decode_map, decode_names_of, decode_seeds, decode_transfers,
@@ -17,9 +19,10 @@ use super::transfers::{
 };
 use crate::locate::Location;
 use crate::{
-  Activity, CatalogEdit, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, Files,
-  FolderReport, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Names, Need,
-  NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Waiting, WaitingFile,
+  Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileInfo,
+  FileStatus, Files, FolderReport, HolderStanding, HolderStatus, Imported, Listing, ListingInfo,
+  Names, Need, NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder,
+  Waiting, WaitingFile,
 };
 use kimquy_net::Route;
 use kimquy_store::ReindexReport;
@@ -235,6 +238,15 @@ pub(super) fn encode_request(
         "after_content",
         after.map(|(_, f)| Value::Bytes(f.0.to_vec())),
       ),
+    Request::CatalogFolder {
+      catalog,
+      path,
+      skip,
+    } => map
+      .text("op", "catalog_folder")
+      .bytes("catalog", &catalog.0)
+      .text("path", path)
+      .uint("skip", *skip),
     Request::Unpublish {
       catalog,
       content,
@@ -436,6 +448,11 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
         _ => return Err(invalid("a listing cursor names a catalog and a file")),
       },
     },
+    "catalog_folder" => Request::CatalogFolder {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      path: fields.text("path").map_err(cbor)?,
+      skip: fields.uint("skip").map_err(cbor)?,
+    },
     "status" => Request::Status {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
     },
@@ -541,26 +558,30 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
       "listing",
       MapBuilder::new()
         .bool("more", listing.more)
+        .value("files", stored_files(&listing.files))
+        .build(),
+    ),
+    Ok(Reply::CatalogFolder(folder)) => MapBuilder::new().value(
+      "catalog_folder",
+      MapBuilder::new()
+        .bool("more", folder.more)
         .value(
-          "files",
+          "folders",
           Value::Array(
-            listing
-              .files
+            folder
+              .folders
               .iter()
               .map(|f| {
                 MapBuilder::new()
-                  .bytes("catalog", &f.catalog.0)
-                  .bytes("content", &f.content.0)
-                  .text("path", &f.path)
-                  .text("license", &f.license)
-                  .uint("size", f.size)
-                  .bool("whole", f.whole)
-                  .uint("shards", f.shards)
+                  .text("name", &f.name)
+                  .uint("files", f.files)
+                  .uint("bytes", f.bytes)
                   .build()
               })
               .collect(),
           ),
         )
+        .value("files", stored_files(&folder.files))
         .build(),
     ),
     Ok(Reply::Reindexed(report)) => MapBuilder::new().value(
@@ -752,20 +773,27 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   if let Some(listing) = fields.take_opt("listing") {
     let mut listing = Fields::new(listing).map_err(cbor)?;
     let more = listing.bool_opt("more").map_err(cbor)? == Some(true);
-    let mut files = Vec::new();
-    for file in listing.array("files").map_err(cbor)? {
-      let mut f = Fields::new(file).map_err(cbor)?;
-      files.push(StoredFile {
-        catalog: CatalogId(f.hash("catalog").map_err(cbor)?),
-        content: ContentId(f.hash("content").map_err(cbor)?),
-        path: f.text("path").map_err(cbor)?,
-        license: f.text("license").map_err(cbor)?,
-        size: f.uint("size").map_err(cbor)?,
-        whole: f.bool_opt("whole").map_err(cbor)? == Some(true),
-        shards: f.uint("shards").map_err(cbor)?,
+    let files = decode_stored_files(&mut listing).map_err(cbor)?;
+    return Ok(Reply::Listing(Listing { files, more }));
+  }
+  if let Some(folder) = fields.take_opt("catalog_folder") {
+    let mut folder = Fields::new(folder).map_err(cbor)?;
+    let more = folder.bool_opt("more").map_err(cbor)? == Some(true);
+    let mut folders = Vec::new();
+    for inner in folder.array("folders").map_err(cbor)? {
+      let mut f = Fields::new(inner).map_err(cbor)?;
+      folders.push(Subfolder {
+        name: f.text("name").map_err(cbor)?,
+        files: f.uint("files").map_err(cbor)?,
+        bytes: f.uint("bytes").map_err(cbor)?,
       });
     }
-    return Ok(Reply::Listing(Listing { files, more }));
+    let files = decode_stored_files(&mut folder).map_err(cbor)?;
+    return Ok(Reply::CatalogFolder(CatalogFolder {
+      folders,
+      files,
+      more,
+    }));
   }
   if let Some(report) = fields.take_opt("reindexed") {
     let mut r = Fields::new(report).map_err(cbor)?;
@@ -1131,4 +1159,40 @@ pub(super) fn frame(bytes: &[u8]) -> io::Result<Vec<u8>> {
   let mut framed = length.to_be_bytes().to_vec();
   framed.extend_from_slice(bytes);
   Ok(framed)
+}
+
+fn stored_files(files: &[StoredFile]) -> Value {
+  Value::Array(
+    files
+      .iter()
+      .map(|f| {
+        MapBuilder::new()
+          .bytes("catalog", &f.catalog.0)
+          .bytes("content", &f.content.0)
+          .text("path", &f.path)
+          .text("license", &f.license)
+          .uint("size", f.size)
+          .bool("whole", f.whole)
+          .uint("shards", f.shards)
+          .build()
+      })
+      .collect(),
+  )
+}
+
+fn decode_stored_files(fields: &mut Fields) -> Result<Vec<StoredFile>, CborError> {
+  let mut files = Vec::new();
+  for file in fields.array("files")? {
+    let mut f = Fields::new(file)?;
+    files.push(StoredFile {
+      catalog: CatalogId(f.hash("catalog")?),
+      content: ContentId(f.hash("content")?),
+      path: f.text("path")?,
+      license: f.text("license")?,
+      size: f.uint("size")?,
+      whole: f.bool_opt("whole")? == Some(true),
+      shards: f.uint("shards")?,
+    });
+  }
+  Ok(files)
 }

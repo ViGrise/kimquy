@@ -200,6 +200,11 @@ impl Api {
         }
       }
       Call::Files { catalog, after } => self.files(catalog_id(&catalog)?, after.as_deref()),
+      Call::CatalogFolder {
+        catalog,
+        path,
+        skip,
+      } => self.catalog_folder(catalog_id(&catalog)?, path, skip),
       Call::Listed => self.listed(),
       Call::Needs => match self.ask(&Request::Needs)? {
         Reply::Needs(needs) => Ok(needs.iter().map(view::need).collect()),
@@ -552,6 +557,18 @@ impl Api {
       .map(|file| file.content.to_string());
     let files: Vec<Json> = page.iter().map(view::file).collect();
     Ok(json!({ "files": files, "next": next }))
+  }
+
+  fn catalog_folder(&self, catalog: CatalogId, path: String, skip: u64) -> Result<Json, ApiError> {
+    let request = Request::CatalogFolder {
+      catalog,
+      path,
+      skip,
+    };
+    let Reply::CatalogFolder(folder) = self.ask(&request)? else {
+      return Err(unexpected());
+    };
+    Ok(view::catalog_folder(&folder, skip))
   }
 
   fn listed(&self) -> Result<Json, ApiError> {

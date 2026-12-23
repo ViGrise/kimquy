@@ -55,6 +55,17 @@ pub enum Call {
     /// The last file of the page before.
     after: Option<String>,
   },
+  /// A page of what one folder of a catalog holds.
+  CatalogFolder {
+    /// The catalog.
+    catalog: String,
+    /// The folder's path; the top folder when left out.
+    #[serde(default)]
+    path: String,
+    /// Folders and files to pass over, as the page before says.
+    #[serde(default)]
+    skip: u64,
+  },
   /// The catalogs that the followed directories list.
   Listed,
   /// Catalogs that have fewer holders than they need. Asks the network.

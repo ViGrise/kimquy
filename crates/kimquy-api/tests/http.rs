@@ -108,6 +108,10 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   assert_eq!(shown["catalogs"][0]["entries"], 1);
   let (_, files) = ask(json!({ "method": "files", "params": { "catalog": catalog } }))?;
   assert_eq!(files["files"][0]["held"], "whole");
+  let top = json!({ "method": "catalogFolder", "params": { "catalog": catalog } });
+  let (_, top) = ask(top)?;
+  assert_eq!(top["files"][0]["content"], content);
+  assert_eq!((&top["folders"], &top["next"]), (&json!([]), &json!(null)));
 
   // The page changes what the catalog says, lets another node publish in it
   // and stops it again.

@@ -2,9 +2,9 @@
 
 use kimquy_node::locate::Place;
 use kimquy_node::{
-  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
-  HolderStanding, Names, Need, NetworkMap, NodeNames, Origin, Overview, Route, SeedStatus,
-  StoredFile, TransferDetails, Value, Waiting, option_info,
+  Applies, CatalogDetails, CatalogFolder, CatalogStatus, Event, FileStatus, FileTransfer, Files,
+  FolderReport, HolderStanding, Names, Need, NetworkMap, NodeNames, Origin, Overview, Route,
+  SeedStatus, StoredFile, TransferDetails, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -268,6 +268,19 @@ pub(crate) fn file(file: &StoredFile) -> Json {
     "size": file.size,
     "held": if file.whole { "whole" } else if file.shards > 0 { "pieces" } else { "no" },
     "pieces": file.shards,
+  })
+}
+
+pub(crate) fn catalog_folder(folder: &CatalogFolder, skip: u64) -> Json {
+  let folders = folder
+    .folders
+    .iter()
+    .map(|inner| json!({ "name": inner.name, "files": inner.files, "bytes": inner.bytes }));
+  let shown = (folder.folders.len() + folder.files.len()) as u64;
+  json!({
+    "folders": folders.collect::<Vec<_>>(),
+    "files": folder.files.iter().map(file).collect::<Vec<_>>(),
+    "next": folder.more.then(|| skip.saturating_add(shown)),
   })
 }
 
