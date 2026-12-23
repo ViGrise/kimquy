@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
+import { Country, useCountryName } from "@/components/Country"
 import { Panel, PanelTitle, Segmented } from "@/components/ui"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import { WorldMap } from "./WorldMap"
@@ -8,18 +9,11 @@ type Layer = "contacts" | "holders"
 
 /** Where the nodes this node knows are, and where the holders of its catalogs are, by country. */
 export function NetworkMap() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const { overview } = useNode()
   const statuses = useStatuses(overview.catalogs.filter((c) => c.kind === "content"))
   const [layer, setLayer] = useState<Layer>("contacts")
-  const names = new Intl.DisplayNames([i18n.language], { type: "region" })
-  const name = (country: string) => {
-    try {
-      return names.of(country) ?? country
-    } catch {
-      return country
-    }
-  }
+  const name = useCountryName()
 
   // A holder of several catalogs counts once.
   const holders = new Map<string, string>()
@@ -71,7 +65,7 @@ export function NetworkMap() {
                     key={country}
                     className='flex justify-between gap-3 border-b border-line-soft py-1'
                   >
-                    <span>{name(country)}</span>
+                    <Country code={country} />
                     <span className='tabular-nums'>{count}</span>
                   </li>
                 ))}

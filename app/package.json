@@ -30,6 +30,7 @@
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "astro": "7.0.7",
+    "country-flag-icons": "1.6.20",
     "i18next": "26.3.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
