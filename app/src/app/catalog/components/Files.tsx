@@ -1,26 +1,13 @@
-import { twMerge } from "tailwind-merge"
-import { type ReactNode, useState } from "react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { FileActions } from "@/components/FileActions"
-import { FileLabel } from "@/components/FileLabel"
-import {
-  Button,
-  Icon,
-  Loading,
-  Panel,
-  PanelTitle,
-  Pill,
-  Problem,
-  Segmented,
-  Table,
-  td,
-  th,
-} from "@/components/ui"
+import { FileCell, FolderRows, PagesRow } from "@/components/FolderTree"
+import { Button, Panel, PanelTitle, Segmented, Table, td, th, thEnd } from "@/components/ui"
 import { useFiles, useFolder } from "@/services/catalogs/catalogs.hook"
-import type { StoredFile, Subfolder } from "@/services/catalogs/catalogs.type"
+import type { StoredFile } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
 import { useLayoutStore } from "@/stores/useLayoutStore"
-import { fileName, license, number, size } from "@/utils/format"
+import { license, size } from "@/utils/format"
 import { RemoveFileDialog } from "./dialogs"
 
 const COLUMNS = 5
@@ -62,20 +49,27 @@ export function Files({ catalog }: { catalog: Catalog }) {
               <th scope='col' className={th}>
                 {t("explore.column.license")}
               </th>
-              <th scope='col' className={`${th} text-end`}>
+              <th scope='col' className={thEnd}>
                 {t("explore.column.size")}
               </th>
               <th scope='col' className={th}>
                 {t("catalog.files.where")}
               </th>
-              <th scope='col' className={`${th} text-end`}>
+              <th scope='col' className={thEnd}>
                 {t("explore.column.read")}
               </th>
             </tr>
           </thead>
           <tbody>
             {view === "tree" ? (
-              <FolderRows catalog={catalog} path='' depth={0} />
+              <FolderRows
+                columns={COLUMNS}
+                sizeAt={2}
+                useContents={(path) => useFolder(catalog.id, path)}
+                row={(file, depth) => (
+                  <FileRow key={file.content} file={file} catalog={catalog} depth={depth} />
+                )}
+              />
             ) : (
               <ListRows catalog={catalog} />
             )}
@@ -95,124 +89,8 @@ function ListRows({ catalog }: { catalog: Catalog }) {
         .map((file) => (
           <FileRow key={file.content} file={file} catalog={catalog} />
         ))}
-      <PagesRow pages={pages} depth={0} />
+      <PagesRow pages={pages} depth={0} columns={COLUMNS} />
     </>
-  )
-}
-
-/** What a folder holds, asked of the node once the folder is open. */
-function FolderRows({ catalog, path, depth }: { catalog: Catalog; path: string; depth: number }) {
-  const pages = useFolder(catalog.id, path)
-  const shown = pages.data?.pages ?? []
-  return (
-    <>
-      {shown
-        .flatMap((page) => page.folders)
-        .map((folder) => (
-          <FolderRow
-            key={folder.name}
-            folder={folder}
-            catalog={catalog}
-            path={path ? `${path}/${folder.name}` : folder.name}
-            depth={depth}
-          />
-        ))}
-      {shown
-        .flatMap((page) => page.files)
-        .map((file) => (
-          <FileRow key={file.content} file={file} catalog={catalog} depth={depth} />
-        ))}
-      <PagesRow pages={pages} depth={depth} />
-    </>
-  )
-}
-
-function FolderRow({
-  folder,
-  catalog,
-  path,
-  depth,
-}: {
-  folder: Subfolder
-  catalog: Catalog
-  path: string
-  depth: number
-}) {
-  const [open, setOpen] = useState(false)
-  const toggle = () => setOpen(!open)
-  return (
-    <>
-      <tr onClick={toggle} className='cursor-pointer hover:bg-paper'>
-        <th scope='row' className={`${td} text-start font-semibold`}>
-          <Indent depth={depth}>
-            <button
-              type='button'
-              aria-expanded={open}
-              onClick={(event) => {
-                event.stopPropagation()
-                toggle()
-              }}
-              className='inline-flex min-h-6 items-center gap-2 text-start wrap-anywhere'
-            >
-              <span className={twMerge("shrink-0", !open && "-rotate-90 rtl:rotate-90")}>
-                <Icon name='chevron' size={14} />
-              </span>
-              <span className='shrink-0 text-muted'>
-                <Icon name={open ? "folderOpen" : "folder"} />
-              </span>
-              {folder.name}
-              <Pill tone='neutral'>{number(folder.files)}</Pill>
-            </button>
-          </Indent>
-        </th>
-        <td className={td} />
-        <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(folder.bytes)}</td>
-        <td className={td} />
-        <td className={td} />
-      </tr>
-      {open && <FolderRows catalog={catalog} path={path} depth={depth + 1} />}
-    </>
-  )
-}
-
-/** Moves a name in by the folders it is in. */
-function Indent({ depth, children }: { depth: number; children: ReactNode }) {
-  return (
-    <span className='block' style={{ paddingInlineStart: depth * 22 }}>
-      {children}
-    </span>
-  )
-}
-
-/** Says that a page is loading or why it did not, or offers the next one. */
-function PagesRow({
-  pages,
-  depth,
-}: {
-  pages: Pick<
-    ReturnType<typeof useFiles>,
-    "error" | "isPending" | "hasNextPage" | "isFetchingNextPage"
-  > & { fetchNextPage: () => Promise<unknown> }
-  depth: number
-}) {
-  const { t } = useTranslation()
-  if (!pages.error && !pages.isPending && !pages.hasNextPage) return null
-  return (
-    <tr>
-      <td colSpan={COLUMNS} className={td}>
-        <Indent depth={depth}>
-          {pages.error ? (
-            <Problem>{pages.error.message}</Problem>
-          ) : pages.isPending ? (
-            <Loading text={t("catalog.files.loading")} />
-          ) : (
-            <Button loading={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-              {t("catalog.files.more")}
-            </Button>
-          )}
-        </Indent>
-      </td>
-    </tr>
   )
 }
 
@@ -231,14 +109,7 @@ function FileRow({
   return (
     <tr>
       <th scope='row' className={`${td} text-start font-semibold wrap-anywhere`}>
-        <Indent depth={depth ?? 0}>
-          {/* In a folder, the room of the arrow puts icons below each other. */}
-          <span className={twMerge("block", depth !== undefined && "ps-5.5")}>
-            <FileLabel path={file.path}>
-              {depth === undefined ? file.path : fileName(file.path)}
-            </FileLabel>
-          </span>
-        </Indent>
+        <FileCell path={file.path} depth={depth} />
       </th>
       <td className={td}>{license(file.license)}</td>
       <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(file.size)}</td>

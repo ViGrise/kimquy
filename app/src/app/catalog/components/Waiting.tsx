@@ -10,6 +10,7 @@ import {
   Table,
   td,
   th,
+  thEnd,
 } from "@/components/ui"
 import { useApprove, useReview } from "@/services/catalogs/catalogs.hook"
 import type { Catalog } from "@/services/node/node.type"
@@ -40,7 +41,7 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
                 <th scope='col' className={th}>
                   {t("explore.column.license")}
                 </th>
-                <th scope='col' className={`${th} text-end`}>
+                <th scope='col' className={thEnd}>
                   {t("explore.column.size")}
                 </th>
                 <th scope='col' className={th}>

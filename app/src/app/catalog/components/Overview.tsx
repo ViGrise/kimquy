@@ -11,6 +11,7 @@ import { health } from "@/utils/health"
 import { isChanging } from "@/utils/options"
 import { Entries } from "./Entries"
 import { FileHealth } from "./FileHealth"
+import { GuestAccess } from "./GuestAccess"
 import { Waiting } from "./Waiting"
 
 /** How safe a catalog is, what this node does for it, and what waits for the person. */
@@ -23,6 +24,7 @@ export function Overview({ catalog }: { catalog: Catalog }) {
       </div>
       <Waiting catalog={catalog} />
       <FileHealth catalog={catalog} />
+      {catalog.kind === "content" && <GuestAccess catalog={catalog} />}
       {(catalog.kind === "directory" || catalog.kind === "blocklist") && (
         <Entries catalog={catalog} kind={catalog.kind} />
       )}

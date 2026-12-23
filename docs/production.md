@@ -201,6 +201,29 @@ In a container, listen on `0.0.0.0:8433` and publish the port on the loopback ad
 
 A browser names files and folders by their path on the node's machine, and downloads what it reads. An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, and `GET /api/files/<content-id>` downloads a file. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
 
+### Page for guests
+
+A node can show catalogs to people who have no access token, such as the readers of a library. The page has an address of its own, so the web interface that controls the node stays where it is:
+
+```toml
+[guest]
+listen = "127.0.0.1:8434"
+total_rate = "5 MiB"
+
+[catalog."<catalog-id>"]
+guest.show = true
+guest.downloads = "whole"
+```
+
+`kimquy run` prints `guests http://127.0.0.1:8434/` at its start. The page is plain HTTP for anyone who reaches it, so put a proxy with HTTPS in front of it that forwards a host name of its own to `guest.listen`. A desktop app serves no page for guests.
+
+- **What guests see:** each catalog of files with `guest.show`, which its page in the web interface also switches: its description, contact address for complaints, home page, folders and files with license and credit, a search in them, how many files have enough live pieces, and its ID, by which others follow it. The page has `network.name` as its title.
+- **What guests download:** `guest.downloads` is `none` to look only, `whole` for the files the node keeps whole, or `all` for the others too. For those the node asks other holders as a guest downloads, which takes its bandwidth twice, and keeps what it read in the cache of [mounts](#mounting). It does so only under the licenses `licenses.allow` accepts.
+- **Limits:** `guest.total_rate` holds for all downloads together, `guest.download_rate` for each, and `guest.downloads_at_once` for their number. They apply to a running node, also to downloads under way. A download that broke off goes on where it stopped, and one whose guest takes nothing for a minute ends.
+- **What guests never reach:** the calls of a guest are a list of their own, `GuestCall` in `crates/kimquy-api/src/guest.rs`. None changes anything, and no answer names a catalog that is not shown, an address or key of a node, a path on the machine or a transfer. Files that wait for approval, were removed or are on the blocklist are not listed.
+
+The health of a catalog is asked of its holders at most every 15 minutes, however many guests look.
+
 ## Monitoring
 
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, how long each has passed this node's audits, and the files below their durability target ([durability target](replication.md#durability-target)).

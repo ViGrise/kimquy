@@ -250,7 +250,7 @@ const option = (
     origin = "default",
     choices = [],
     fallback = value,
-    live = !/^network\.(address|public_network|relays|bind|transport|bridges|transport_command|dht_per_range)$|^web\./.test(
+    live = !/^network\.(address|public_network|relays|bind|transport|bridges|transport_command|dht_per_range)$|^web\.|^guest\.listen$/.test(
       name,
     ),
   }: {
@@ -306,6 +306,19 @@ const startingOptions = (): Option[] => [
     '"full" keeps every file whole, as ordinary files, within the quota.',
     { choices: ["none", "full"] },
   ),
+  option(
+    "guest.listen",
+    "address",
+    null,
+    "Serves a page for guests here, who need no access token.",
+  ),
+  option("guest.show", "flag", false, "Whether guests see a catalog."),
+  option("guest.downloads", "word", "whole", "Which files guests may download.", {
+    choices: ["none", "whole", "all"],
+  }),
+  option("guest.total_rate", "size", 0, "Bytes per second of all downloads of guests together."),
+  option("guest.download_rate", "size", 0, "Bytes per second of each download."),
+  option("guest.downloads_at_once", "count", 8, "How many downloads may run side by side."),
   option("updates.lock", "flag", true, "Whether files a catalog adds wait until you approve them."),
   option(
     "sharing.reads",

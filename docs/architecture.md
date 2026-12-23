@@ -6,7 +6,7 @@ The workspace is split into crates that each own one layer or one part of a laye
 
 | Layer | Contents |
 | --- | --- |
-| Application | CLI, desktop app, web interface, optional web search gateway |
+| Application | CLI, desktop app, web interface, page for guests, optional web search gateway |
 | Catalog and search | Signed records, mandatory license, tombstones, local Tantivy index |
 | Replication | Catalog subscriptions, rendezvous placement, sampled audits, self-healing, diversity limits |
 | Storage | BLAKE3 ContentID, optional zstd compression, layout records, Reed-Solomon 10+30, a store folder of plain files with a rebuildable index |
@@ -77,7 +77,7 @@ crates/kimquy-node/src/
   control/                      Control channel server and client, message codec
   node/                         Node: upkeep, reads, status, file transfers, IP locations, pacing
     replicate/                  Holders, peers, group rounds, audits
-crates/kimquy-api/src/          Calls of the interfaces, their answers, HTTP server
+crates/kimquy-api/src/          Calls of the interfaces and of guests, their answers, HTTP servers
 crates/kimquy-cli/src/
   cli/                          Arguments and one file per command
 app/src/                        Interface: pages, shared parts, API client

@@ -134,6 +134,17 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | `web.listen` (address and port where `kimquy run` serves the [web interface](production.md#web-interface) and its API) | global | none: not served |
 | `web.files` (folder with the files of the web interface) | global | none: the folder `web` beside the program, or else `../share/kimquy/web` from it, where releases install them; without either, the API alone |
 
+### `guest`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `guest.listen` (address and port where `kimquy run` serves the [page for guests](production.md#page-for-guests), who need no access token; refused with `network.address = "relay-only"`, and it differs from `web.listen`) | global | none: not served |
+| `guest.show` (whether guests see a catalog of files) | global, catalog | off |
+| `guest.downloads` (files guests may download: `none`; `whole`, those the node keeps whole; `all`, also those it reads from other holders as a guest asks, under licenses `licenses.allow` accepts) | global, catalog | `whole` |
+| `guest.total_rate` (bytes per second of all downloads of guests together) | global | 0: no limit |
+| `guest.download_rate` (bytes per second of each download) | global | 0: no limit |
+| `guest.downloads_at_once` (downloads that run side by side; further guests are asked to try again) | global | 8 |
+
 ### `compute`
 
 | Operator option | Scopes | Default |
@@ -170,7 +181,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
-| `cache.mount_size` (disk for the groups that [mounts](production.md#mounting) have read; 0 keeps none) | global | 1 GiB |
+| `cache.mount_size` (disk for the groups that [mounts](production.md#mounting) and [guests](production.md#page-for-guests) have read; 0 keeps none) | global | 1 GiB |
 | `cache.read_ahead` (memory for the groups a read fetches side by side, one at least) | global | 64 MiB |
 
 ### `search`

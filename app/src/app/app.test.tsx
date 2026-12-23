@@ -9,6 +9,7 @@ import enUS from "@/i18n/locales/en-US.json"
 import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
+import { sampleGuestClient } from "@/services/guest/guest.sample"
 import type { MapNode, Overview, Status } from "@/services/node/node.type"
 import { useAppearanceStore } from "@/stores/useAppearanceStore"
 import { useLayoutStore } from "@/stores/useLayoutStore"
@@ -20,6 +21,7 @@ import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
 import { compare } from "@/utils/sort"
 import { App } from "."
+import { GuestApp } from "./guest"
 import { MOST_ZOOM, clustersOf, pointOf } from "./network/map"
 
 type Asked = [method: string, params: unknown]
@@ -570,6 +572,39 @@ test("the icon of a file follows the ending of its name", () => {
   expect(fileIcon("data/stations.tar.gz")).toBe("archive")
   expect(fileIcon("maps.pdf/README")).toBe("file")
   expect(fileIcon("home/.zip")).toBe("file")
+})
+
+test("a guest looks through a catalog and downloads only what is offered", async () => {
+  const sample = sampleGuestClient()
+  window.history.replaceState(null, "", "/")
+  render(<GuestApp client={sample} />)
+  expect(await screen.findByText("City Library")).toBeTruthy()
+  fireEvent.click(await screen.findByRole("link", { name: "World Documentary Archive" }))
+  fireEvent.click(await screen.findByRole("button", { name: /^reels/ }))
+  const row = async (name: RegExp) =>
+    within((await screen.findByRole("rowheader", { name })).closest("tr") as HTMLElement)
+  // The credit that the license asks for stands beside the file.
+  expect((await row(/reel 1/)).getByText("CC-BY-4.0 · Harbour Museum")).toBeTruthy()
+  expect((await row(/reel 1/)).getByRole("link", { name: "Download" })).toBeTruthy()
+  expect((await row(/reel 2/)).queryByRole("link", { name: "Download" })).toBeNull()
+  expect(screen.queryByRole("navigation")).toBeNull()
+})
+
+test("a catalog is shown to guests by a switch, which asks for their page", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}`)
+  fireEvent.click(await screen.findByRole("switch", { name: "Show this catalog to guests" }))
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({ catalog: OWN, options: { "guest.show": true } }),
+  )
+  expect(await screen.findByText(/Set guest\.listen/)).toBeTruthy()
+  choose(screen.getByRole("combobox", { name: /^Files guests may download/ }), "View only")
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({
+      catalog: OWN,
+      options: { "guest.downloads": "none" },
+    }),
+  )
 })
 
 test("sizes move to the next unit instead of showing 1,000", () => {

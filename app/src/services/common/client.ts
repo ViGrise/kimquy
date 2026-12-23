@@ -78,7 +78,7 @@ async function signIn() {
   await post("/api/session", { token })
 }
 
-async function post(path: string, body: unknown): Promise<unknown> {
+export async function post(path: string, body: unknown): Promise<unknown> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
