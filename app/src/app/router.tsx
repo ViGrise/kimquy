@@ -7,6 +7,7 @@ import NotFoundPage from "@/app/not-found"
 import OverviewPage from "@/app/overview"
 import PublishingPage from "@/app/publishing"
 import SettingsPage from "@/app/settings"
+import TransfersPage from "@/app/transfers"
 import { ROUTER } from "@/config/router"
 import Layout from "./layout"
 
@@ -19,6 +20,7 @@ export default function Router() {
         <Route path={ROUTER.EXPLORE} element={<ExplorePage />} />
         <Route path={ROUTER.CATALOG} element={<CatalogPage />} />
         <Route path={ROUTER.CATALOGS} element={<CatalogsPage />} />
+        <Route path={ROUTER.TRANSFERS} element={<TransfersPage />} />
         <Route path={ROUTER.PUBLISHING} element={<PublishingPage />} />
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />
         <Route path={ROUTER.SETTINGS} element={<SettingsPage />} />

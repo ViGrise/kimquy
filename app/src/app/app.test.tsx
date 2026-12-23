@@ -5,6 +5,7 @@ import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
 import type { Overview, Status } from "@/services/node/node.type"
+import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
@@ -43,6 +44,7 @@ const sent = (asked: Asked[], method: string) => asked.filter(([m]) => m === met
 afterEach(() => {
   cleanup()
   useTableStore.setState({ views: {} })
+  useLayoutStore.setState(useLayoutStore.getInitialState())
 })
 
 test("following a catalog sends its ID and the space chosen", async () => {
@@ -93,7 +95,7 @@ test("a switch moves at once, and goes back when the node refuses the change", a
           })
         : sample.call(method, params),
   })
-  show(client, "/catalogs")
+  show(client, "/transfers")
   fireEvent.click(await screen.findByRole("button", { name: "Sharing settings" }))
   const healing = await screen.findByRole("switch", { name: "Rebuild lost pieces" })
   expect(healing.getAttribute("aria-checked")).toBe("true")
@@ -209,6 +211,28 @@ test("a holder behind a relay shows the relay in place of an address", async () 
   const relayed = within(table).getAllByText("relay.example.org")[0]?.closest("tr") as HTMLElement
   expect(within(relayed).getByText("Relay")).toBeTruthy()
   expect(within(relayed).getByText("(declared)")).toBeTruthy()
+})
+
+test("transfers fold by catalog, and a file chosen shows who it comes from", async () => {
+  const [client, asked] = recording()
+  show(client, "/transfers")
+  const table = await screen.findByRole("table", { name: "Transfers" })
+  const group = within(table).getByRole("button", { name: /Scientific Image Collection/ })
+  expect(group.textContent).toContain("2")
+  fireEvent.click(group.closest("tr") as HTMLElement)
+  expect(within(table).queryByText("plates/Orchids of Annam.tar")).toBeNull()
+  expect(window.location.pathname).toBe("/transfers")
+  fireEvent.click(group)
+  fireEvent.click(within(table).getByText("plates/Orchids of Annam.tar"))
+  const peers = await screen.findByRole("table", { name: "Peers" })
+  expect(within(peers).getByText("198.51.100.20")).toBeTruthy()
+  expect(within(peers).getAllByText("Relay").length).toBeGreaterThan(0)
+  expect(sent(asked, "fileTransfer")).toEqual({ content: "2a".repeat(32), flow: "holding" })
+  // A file of 2.2 TB still shows as 80 squares.
+  fireEvent.click(screen.getByRole("tab", { name: "Pieces" }))
+  expect(await screen.findByText(/Each square is 328 groups/)).toBeTruthy()
+  fireEvent.click(screen.getByRole("tab", { name: "Pieces" }))
+  expect(screen.queryByRole("tabpanel")).toBeNull()
 })
 
 test("a setting keeps the kind of its value", () => {

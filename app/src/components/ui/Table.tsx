@@ -1,3 +1,4 @@
+import { twMerge } from "tailwind-merge"
 import type { ReactNode } from "react"
 
 export const th =
@@ -8,16 +9,30 @@ export function Table({
   children,
   minWidth,
   label,
+  fill,
 }: {
   children: ReactNode
   minWidth: number
   label?: string
+  /** Takes the height its parent leaves and scrolls under its header. */
+  fill?: boolean
 }) {
   return (
-    <div className='overflow-x-auto'>
+    <div
+      className={
+        fill
+          ? "min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-white"
+          : "overflow-x-auto"
+      }
+    >
       <table
         aria-label={label}
-        className='w-full border-separate border-spacing-0 [&_tbody_tr:last-child>*]:border-b-0 [&_tr>*:first-child]:pl-0 [&_tr>*:last-child]:pr-0'
+        className={twMerge(
+          "w-full border-separate border-spacing-0 [&_tr>*:first-child]:pl-0 [&_tr>*:last-child]:pr-0",
+          fill
+            ? "[&_tr>*:first-child]:pl-3.5 [&_tr>*:last-child]:pr-3.5"
+            : "[&_tbody_tr:last-child>*]:border-b-0",
+        )}
         style={{ minWidth }}
       >
         {children}

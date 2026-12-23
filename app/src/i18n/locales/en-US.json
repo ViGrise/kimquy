@@ -65,6 +65,17 @@
       "away": "Not connected",
       "relay": "Relay",
       "declared": "(declared)"
+    },
+    "dock": {
+      "resize": "Height of the details",
+      "hint": "Drag to resize. Double-click for the default height."
+    },
+    "wait": {
+      "seconds": "{{count}} s",
+      "minutes": "{{count}} min",
+      "hours": "{{count}} h",
+      "days_one": "{{count, number}} day",
+      "days_other": "{{count, number}} days"
     }
   },
   "layout": {
@@ -74,6 +85,7 @@
       "overview": "Overview",
       "explore": "Explore",
       "catalogs": "Catalogs",
+      "transfers": "Transfers",
       "publishing": "Publishing",
       "network": "Network",
       "settings": "Settings"
@@ -171,7 +183,8 @@
       "healthy_other": "{{count, number}} catalogs are healthy.",
       "checking_one": "{{count, number}} is still being checked.",
       "checking_other": "{{count, number}} are still being checked.",
-      "all": "See all catalogs"
+      "all": "See all catalogs",
+      "transfers": "See transfers"
     },
     "activity": {
       "title": "Recent activity",
@@ -517,6 +530,67 @@
       "directory": "Directory",
       "blocklist": "Blocklist",
       "waiting": "Waiting for it"
+    }
+  },
+  "transfers": {
+    "title": "Transfers",
+    "note": "What this node moves at the moment.",
+    "rates": "Down {{down}}, up {{up}}",
+    "show": "Show",
+    "all": "All",
+    "kind": {
+      "downloading": "Downloading",
+      "healing": "Healing",
+      "serving": "Serving",
+      "seeding": "Seeding"
+    },
+    "filter": "Filter by file or catalog",
+    "group": "Group by catalog",
+    "none": "Nothing moves at the moment",
+    "noneText": "Files appear here while this node reads, holds, serves or seeds them.",
+    "noMatch": "No transfer matches.",
+    "unlisted": "In no catalog on this node",
+    "column": {
+      "file": "File",
+      "status": "Status",
+      "catalog": "Catalog",
+      "size": "Size",
+      "progress": "Progress",
+      "down": "Down",
+      "up": "Up",
+      "received": "Received",
+      "sent": "Sent",
+      "peers": "Peers",
+      "left": "Time left",
+      "sources": "Sources"
+    },
+    "details": {
+      "label": "Details of the transfer",
+      "choose": "Choose a file to see its peers and pieces.",
+      "ended": "This transfer ended.",
+      "tabs": {
+        "general": "General",
+        "peers": "Peers",
+        "pieces": "Pieces",
+        "sources": "Sources"
+      },
+      "content": "Content ID",
+      "groups": "Groups",
+      "groupsDone": "{{done}} of {{all}}",
+      "noPeers": "No peer is connected.",
+      "node": "Node",
+      "type": "Type",
+      "client": "Program",
+      "holder": "Holder",
+      "reader": "Reader",
+      "bittorrent": "BitTorrent",
+      "pieces": "{{done}} of {{all}} groups are done.",
+      "cell_one": "Each square is {{count, number}} group.",
+      "cell_other": "Each square is {{count, number}} groups.",
+      "cellShare": "{{share}} done",
+      "serves": "This node has every piece it sends. How much of the file the other side has, only that side knows.",
+      "noSources": "No external source was needed. Everything comes from holders.",
+      "source": "Source"
     }
   },
   "sharing": {

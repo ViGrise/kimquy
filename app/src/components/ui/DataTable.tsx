@@ -1,10 +1,11 @@
 import { twMerge } from "tailwind-merge"
-import { type ReactNode, useCallback, useMemo, useState } from "react"
+import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { type TableView, useTableStore } from "@/stores/useTableStore"
 import { type SortValue, compare } from "@/utils/sort"
 import { ColumnMenu } from "./ColumnMenu"
 import { Icon } from "./Icon"
+import { Pill } from "./Pill"
 import { Table, td, th } from "./Table"
 
 export interface Column<Row> {
@@ -20,6 +21,15 @@ export interface Column<Row> {
   className?: string
 }
 
+/** Puts rows under a line for each group, which folds them. */
+export interface Grouping<Row> {
+  /** The group of a row. */
+  of: (row: Row) => string
+  name: (group: string) => string
+  /** What a column says of the whole group. */
+  cell?: (column: string, rows: Row[]) => ReactNode
+}
+
 export interface DataTableProps<Row> {
   /** Names the table where the person's choice of columns and order is kept. */
   id: string
@@ -32,6 +42,12 @@ export interface DataTableProps<Row> {
   minWidth: number
   /** Says what the rows are, where no heading does. */
   label?: string
+  /** Takes the height its parent leaves and scrolls under its header. */
+  fill?: boolean
+  group?: Grouping<Row>
+  /** The key of the row that is selected. */
+  selected?: string
+  select?: (row: Row) => void
 }
 
 const NO_VIEW: TableView = {}
@@ -45,10 +61,15 @@ export function DataTable<Row>({
   sort: firstSort,
   minWidth,
   label,
+  fill,
+  group,
+  selected,
+  select,
 }: DataTableProps<Row>) {
   const { t } = useTranslation()
   const view = useTableStore((state) => state.views[id]) ?? NO_VIEW
   const change = useTableStore((state) => state.change)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<{ x: number; y: number }>()
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const shown = columns.filter((c, i) => i === 0 || (view.shown?.[c.id] ?? !c.hidden))
@@ -60,9 +81,35 @@ export function DataTable<Row>({
     [rows, by, down],
   )
 
+  const line = (row: Row) => {
+    const key = rowKey(row)
+    return (
+      <tr
+        key={key}
+        {...(select && {
+          tabIndex: 0,
+          "aria-selected": key === selected,
+          onClick: () => select(row),
+          onKeyDown: (event: KeyboardEvent) => {
+            if (event.key !== "Enter" && event.key !== " ") return
+            event.preventDefault()
+            select(row)
+          },
+        })}
+        className={twMerge(
+          select && "cursor-pointer hover:bg-paper",
+          key === selected && "bg-mint-100 hover:bg-mint-100",
+          group && "[&>*:first-child]:!pl-10",
+        )}
+      >
+        <Cells columns={shown} row={row} />
+      </tr>
+    )
+  }
+
   return (
     <>
-      <Table minWidth={minWidth} label={label}>
+      <Table minWidth={minWidth} label={label} fill={fill}>
         <thead
           onContextMenu={(event) => {
             event.preventDefault()
@@ -120,11 +167,27 @@ export function DataTable<Row>({
           </tr>
         </thead>
         <tbody>
-          {ordered.map((row) => (
-            <tr key={rowKey(row)}>
-              <Cells columns={shown} row={row} />
-            </tr>
-          ))}
+          {group
+            ? groupsOf(ordered, group).map(([key, members]) => (
+                <Fragment key={key}>
+                  <GroupLine
+                    columns={shown}
+                    group={group}
+                    name={group.name(key)}
+                    members={members}
+                    folded={folded.has(key)}
+                    fold={() =>
+                      setFolded((before) => {
+                        const next = new Set(before)
+                        if (!next.delete(key)) next.add(key)
+                        return next
+                      })
+                    }
+                  />
+                  {!folded.has(key) && members.map(line)}
+                </Fragment>
+              ))
+            : ordered.map(line)}
         </tbody>
       </Table>
       {menu && (
@@ -141,6 +204,71 @@ export function DataTable<Row>({
         />
       )}
     </>
+  )
+}
+
+/** The groups by name, each with its rows in their order. */
+function groupsOf<Row>(rows: Row[], { of, name }: Grouping<Row>): [string, Row[]][] {
+  const groups = new Map<string, Row[]>()
+  for (const row of rows) {
+    const members = groups.get(of(row))
+    if (members) members.push(row)
+    else groups.set(of(row), [row])
+  }
+  return [...groups].sort(([a], [b]) => compare(name(a), name(b), false))
+}
+
+function GroupLine<Row>({
+  columns,
+  group,
+  name,
+  members,
+  folded,
+  fold,
+}: {
+  columns: Column<Row>[]
+  group: Grouping<Row>
+  name: string
+  members: Row[]
+  folded: boolean
+  fold: () => void
+}) {
+  return (
+    <tr onClick={fold} className='cursor-pointer bg-paper font-semibold hover:bg-line-soft'>
+      {columns.map((column, i) =>
+        i === 0 ? (
+          <th key={column.id} scope='rowgroup' className={twMerge(td, "text-left")}>
+            <button
+              type='button'
+              aria-expanded={!folded}
+              onClick={(event) => {
+                event.stopPropagation()
+                fold()
+              }}
+              className='inline-flex min-h-6 items-center gap-2 text-left'
+            >
+              <span className={folded ? "-rotate-90" : undefined}>
+                <Icon name='chevron' size={14} />
+              </span>
+              {name}
+              <Pill tone='neutral'>{members.length}</Pill>
+            </button>
+          </th>
+        ) : (
+          <td
+            key={column.id}
+            className={twMerge(
+              td,
+              column.number && "text-right whitespace-nowrap tabular-nums",
+              column.className,
+            )}
+          >
+            {group.cell?.(column.id, members)}
+          </td>
+        ),
+      )}
+      <td className={td} />
+    </tr>
   )
 }
 

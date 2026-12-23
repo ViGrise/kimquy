@@ -180,13 +180,17 @@ function Attention({
         {notes.map((note) => (
           <Note key={note.id} tone={note.tone} title={note.title}>
             <p>{note.text}</p>
-            {note.act && (
-              <div>
+            <div>
+              {note.act ? (
                 <Link to={catalogPath(note.id)} className={buttonClassName()}>
                   {t("overview.attention.open")}
                 </Link>
-              </div>
-            )}
+              ) : (
+                <Link to={ROUTER.TRANSFERS} className={buttonClassName()}>
+                  {t("overview.attention.transfers")}
+                </Link>
+              )}
+            </div>
           </Note>
         ))}
         <p className='text-sm text-muted'>

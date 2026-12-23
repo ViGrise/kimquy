@@ -4,9 +4,11 @@ import { NavLink, matchPath, useLocation } from "react-router"
 import { NodeSwitcher } from "@/components/NodeSwitcher"
 import type { WindowFrame } from "@/components/WindowButtons"
 import { Icon, Mark } from "@/components/ui"
-import { NAV } from "@/config/router"
+import { NAV, ROUTER } from "@/config/router"
 import { useCopy } from "@/hooks/useCopy"
 import type { AppState, Overview } from "@/services/node/node.type"
+import { useTransfers } from "@/services/transfers/transfers.hook"
+import { number } from "@/utils/format"
 
 const DOTS = {
   running: "bg-[#6bc58a]",
@@ -36,6 +38,7 @@ export function Sidebar({
       : node.state === "starting"
         ? t("layout.state.starting")
         : t("layout.state.stopped")
+  const transfers = useTransfers(false, online)
   const current = NAV.find((item) =>
     [item.to, ...(item.also ?? [])].some((route) => matchPath(route, pathname)),
   )
@@ -70,6 +73,11 @@ export function Sidebar({
                 <Icon name={item.icon} />
               </span>
               <span className='max-lg:max-md:sr-only'>{t(item.name)}</span>
+              {item.to === ROUTER.TRANSFERS && !!transfers.data?.length && (
+                <span className='ml-auto text-xs font-semibold text-mint-200 tabular-nums max-md:hidden'>
+                  {number(transfers.data.length)}
+                </span>
+              )}
             </NavLink>
           )
         })}

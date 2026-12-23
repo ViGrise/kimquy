@@ -1,6 +1,7 @@
 // Made-up answers, for work on the pages without a node.
 import type { Catalog, FileHealth, Holder, Status } from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
+import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type { Calls, Client } from "./client.type"
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -90,6 +91,75 @@ function status(n: number): Status {
           file(path, Math.min(35, live + i)),
         )
       : [],
+  }
+}
+
+const TRANSFERS: [Flow, string, number, number, number | null, number, number, number, boolean][] =
+  [
+    ["reading", "reels/Harbour life, reel 1.mp4", 5, 1.4e9, 0.62, 6.2e6, 0, 6, false],
+    ["holding", "maps/Mekong delta, 1902.tif", 3, 3.8e8, 0.18, 2.1e6, 0, 3, false],
+    ["holding", "plates/Orchids of Annam.tar", 4, 2.2e12, 0.41, 3.4e6, 1.1e6, 8, true],
+    ["holding", "plates/Coral survey, 1931.zip", 4, 9.1e8, 0.07, 1.2e6, 3e5, 4, true],
+    ["serving", "books/Complete botany, volume 4.pdf", 1, 8.6e7, null, 0, 1.8e6, 2, false],
+    ["serving", "papers/Sea level records.pdf", 2, 1.2e7, null, 0, 6.4e5, 1, false],
+    ["seeding", "sound/Voices of the delta.flac", 6, 8.2e8, null, 0, 2.6e6, 5, false],
+  ]
+const started = now()
+
+/** Transfers that go on while the page shows them. */
+function transfers(): FileTransfer[] {
+  const seconds = now() - started
+  return TRANSFERS.map(([flow, path, from, bytes, share, down, up, peers, healing], i) => {
+    const sway = 1 + Math.sin(seconds + i) * 0.1
+    const all = Math.ceil(bytes / 84e6)
+    const done = Math.min(all, Math.floor(all * (share ?? 0) + (down * seconds) / 84e6))
+    return {
+      content: id(40 + i),
+      flow,
+      healing,
+      catalog: id(from),
+      path,
+      size: bytes,
+      groups: share === null ? null : { done, all },
+      received: down * (300 + seconds),
+      sent: up * (300 + seconds),
+      down: down * sway,
+      up: up * sway,
+      left: share === null ? null : ((all - done) * 84e6) / down,
+      peers,
+      sources: i === 0 ? ["bittorrent"] : [],
+    }
+  })
+}
+
+function transferDetails(content: string): TransferDetails | null {
+  const transfer = transfers().find((one) => one.content === content)
+  if (!transfer) return null
+  const weights = Array.from({ length: transfer.peers }, (_, i) => transfer.peers - i)
+  const total = weights.reduce((sum, weight) => sum + weight, 0)
+  const cells = Math.min(80, transfer.groups?.all ?? 0)
+  const progress = transfer.groups ? (transfer.groups.done / transfer.groups.all) * cells : 0
+  return {
+    transfer,
+    peers: weights.map((weight, i) => {
+      const swarm = transfer.flow === "seeding" || (transfer.sources.length > 0 && i > 3)
+      const relayed = !swarm && i % 3 === 1
+      return {
+        publicKey: swarm ? null : id(100 + i),
+        route: relayed
+          ? { address: null, relay: "https://relay.example.org/" }
+          : { address: `${swarm ? "203.0.113" : "198.51.100"}.${20 + i * 7}`, relay: null },
+        country: relayed ? null : (HOLDER_COUNTRIES[i] ?? null),
+        client: swarm ? "qBittorrent 5.1.2" : null,
+        received: (transfer.received * weight) / total,
+        sent: (transfer.sent * weight) / total,
+        down: (transfer.down * weight) / total,
+        up: (transfer.up * weight) / total,
+      }
+    }),
+    cells: Array.from({ length: cells }, (_, i) =>
+      Math.round(Math.max(0, Math.min(1, progress - i)) * 100),
+    ),
   }
 }
 
@@ -208,6 +278,8 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
         { time: now() - 9000, catalog: id(6), event: "published", count: 12, text: null },
       ],
     }),
+    fileTransfers: () => transfers(),
+    fileTransfer: ({ content }) => transferDetails(content),
     status: ({ catalog }) => status(Number.parseInt(catalog.slice(0, 2), 16)),
     files: () => ({
       files: [

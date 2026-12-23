@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { FollowButton } from "@/components/FollowButton"
-import { SharingButton } from "@/components/SharingButton"
 import { type Column, DataTable, Empty, Page, Panel, Pill } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { useNode, useStatuses } from "@/services/node/node.hook"
@@ -133,12 +132,7 @@ export default function CatalogsPage() {
     <Page
       title={t("catalogs.title")}
       note={t("catalogs.note", { store: state.store })}
-      actions={
-        <>
-          <SharingButton />
-          <FollowButton look='main' />
-        </>
-      }
+      actions={<FollowButton look='main' />}
     >
       <Panel>
         {catalogs.length === 0 ? (

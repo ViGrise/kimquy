@@ -14,6 +14,17 @@ export function size(bytes: number): string {
   return `${value.toLocaleString("en", { maximumFractionDigits: digits })} ${UNITS[unit]}`
 }
 
+/** A rate such as "6.2 MB/s"; a dash for nothing. */
+export const rate = (bytes: number): string => (bytes > 0 ? `${size(bytes)}/s` : "–")
+
+/** A time to wait such as "12 min". */
+export function wait(seconds: number): string {
+  if (seconds < 90) return i18n.t("common.wait.seconds", { count: Math.round(seconds) })
+  if (seconds < 5400) return i18n.t("common.wait.minutes", { count: Math.round(seconds / 60) })
+  if (seconds < 129_600) return i18n.t("common.wait.hours", { count: Math.round(seconds / 3600) })
+  return i18n.t("common.wait.days", { count: Math.round(seconds / 86_400) })
+}
+
 /** A whole number with separators, as the page's language writes it. */
 export const number = (n: number): string => n.toLocaleString(i18n.language)
 

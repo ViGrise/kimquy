@@ -17,6 +17,7 @@ import type {
 } from "@/services/options/options.type"
 import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
+import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 
 type SignedCalls = {
   [M in keyof SignedChanges]: [SignedChanges[M], { signed: true }]
@@ -28,6 +29,8 @@ export interface Calls extends SignedCalls {
   restart: [undefined, Changed]
   overview: [undefined, Overview]
   status: [{ catalog: string }, Status]
+  fileTransfers: [undefined, FileTransfer[]]
+  fileTransfer: [{ content: string; flow: Flow }, TransferDetails | null]
   files: [{ catalog: string; after?: string }, FilesPage]
   listed: [undefined, ListedCatalog[]]
   search: [SearchQuery, Hit[]]
