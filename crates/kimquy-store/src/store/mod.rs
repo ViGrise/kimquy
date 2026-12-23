@@ -13,13 +13,13 @@ mod sink;
 mod tables;
 mod whole;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use kimquy_content::{BlockSize, ContentId, HASH_LEN, replace_file};
+use kimquy_content::{BlockSize, ContentId, HASH_LEN, replace_file, replace_file_synced};
 use kimquy_erasure::{HeldShards, LayoutId, LayoutRecord, LayoutShape, ShardId};
 use redb::{Database, ReadableDatabase, ReadableTable, WriteTransaction};
 
@@ -54,17 +54,34 @@ pub struct Store {
   /// The sizes of every file whose layout was read.
   shapes: Mutex<HashMap<ContentId, LayoutShape>>,
   compressed: CompressedFrames,
+  /// Held while files and the index change together, so a file that one
+  /// caller deletes is never the one another just wrote, and a reindex sees a
+  /// folder that stands still.
+  changing: Mutex<()>,
+  /// Whole files that gave a wrong shard and hash to their ContentID all the
+  /// same, as after the encoder changed.
+  intact: Mutex<HashSet<ContentId>>,
 }
+
+/// Names a store whose index is being rebuilt. While it exists the index may
+/// lack what the folder holds.
+const REBUILDING: &str = "index.rebuilding";
 
 impl Store {
   /// Opens the store in `root`, creating it if needed. Without an index but
-  /// with files in the folder, rebuilds the index first.
+  /// with files in the folder, or after a rebuild that did not end, rebuilds
+  /// the index first.
   pub fn open(root: &Path) -> Result<Self, StoreError> {
     for dir in ["layouts", "owners", "shards", "files"] {
       fs::create_dir_all(root.join(dir))?;
     }
     let index = root.join("index.redb");
-    let rebuild = !index.exists() && fs::read_dir(root.join("layouts"))?.next().is_some();
+    let marker = root.join(REBUILDING);
+    let rebuild =
+      marker.exists() || !index.exists() && fs::read_dir(root.join("layouts"))?.next().is_some();
+    if rebuild {
+      replace_file_synced(&marker, b"")?;
+    }
     let db = Database::create(&index)?;
     let txn = db.begin_write()?;
     create_tables(&txn)?;
@@ -76,9 +93,12 @@ impl Store {
       layouts: Mutex::default(),
       shapes: Mutex::default(),
       compressed: CompressedFrames::new(),
+      changing: Mutex::default(),
+      intact: Mutex::default(),
     };
     if rebuild {
       store.reindex()?;
+      remove_if_present(&marker)?;
     }
     Ok(store)
   }
@@ -112,18 +132,20 @@ impl Store {
     Ok(Some(part))
   }
 
-  /// Keeps the layout record of a file. Refuses a layout that differs from
-  /// one the store already holds for the same ContentID.
+  /// Keeps the layout record of a file, or writes it again when its file was
+  /// lost or damaged. Refuses a layout that differs from one the store already
+  /// holds for the same ContentID.
   pub fn put_layout(&self, layout: &LayoutRecord) -> Result<LayoutId, StoreError> {
     let id = layout.id()?;
     let content = layout.content_id();
+    let _changing = self.changing();
     let txn = self.db.begin_write()?;
     {
       let mut layouts = txn.open_table(LAYOUTS)?;
       match layouts.get(content.0)?.map(|v| v.value()) {
         Some(existing) if existing != id.0 => return Err(StoreError::LayoutConflict(content)),
-        Some(_) => return Ok(id),
-        None => {}
+        Some(_) if self.layout(content)?.is_some() => return Ok(id),
+        _ => {}
       }
       let shards = txn.open_table(SHARDS)?;
       for entry in shards.range(content_range(content))? {
@@ -135,13 +157,14 @@ impl Store {
       }
       layouts.insert(content.0, id.0)?;
     }
-    replace_file(&self.layout_path(&id.0), &layout.encode()?)?;
+    replace_file_synced(&self.layout_path(&id.0), &layout.encode()?)?;
     txn.commit()?;
     self.remember(content, Arc::new(layout.clone()));
     Ok(id)
   }
 
-  /// The layout the store holds for a file.
+  /// The layout the store holds for a file. A record whose file is gone or
+  /// damaged counts as missing, so it is fetched again.
   pub fn layout(&self, content: ContentId) -> Result<Option<Arc<LayoutRecord>>, StoreError> {
     if let Some(layout) = self.cache().get(&content) {
       return Ok(Some(layout));
@@ -150,7 +173,13 @@ impl Store {
     let Some(id) = txn.open_table(LAYOUTS)?.get(content.0)?.map(|v| v.value()) else {
       return Ok(None);
     };
-    let layout = Arc::new(LayoutRecord::decode(&fs::read(self.layout_path(&id))?)?);
+    let bytes = match fs::read(self.layout_path(&id)) {
+      Ok(bytes) if blake3::hash(&bytes).as_bytes() == &id => bytes,
+      Ok(_) => return Ok(None),
+      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+      Err(e) => return Err(e.into()),
+    };
+    let layout = Arc::new(LayoutRecord::decode(&bytes)?);
     self.remember(content, layout.clone());
     Ok(Some(layout))
   }
@@ -173,9 +202,10 @@ impl Store {
     {
       return Err(StoreError::Mismatch(id));
     }
-    if self.whole_entry(id.content_id)?.is_some() {
+    if self.whole_entry(id.content_id)?.is_some() && !self.forget_changed_whole(id.content_id)? {
       return self.add_owner(owner, id.content_id);
     }
+    let _changing = self.changing();
     let packed = shard.len() < BlockSize::MIN.bytes();
     let location = if packed {
       self.pack_location(&hash, shard)?
@@ -193,14 +223,18 @@ impl Store {
       .is_some();
     {
       let mut shards = txn.open_table(SHARDS)?;
+      if let Some(location) = location {
+        let mut packed = txn.open_table(PACKED)?;
+        let earlier = packed.insert(hash, location)?.map(|v| v.value());
+        if let Some(earlier) = earlier.filter(|earlier| *earlier != location) {
+          add_dead(&txn, earlier)?;
+        }
+      }
       let previous = shards.insert(shard_key(id), hash)?.map(|v| v.value());
       if previous != Some(hash) {
         let mut blobs = txn.open_table(BLOBS)?;
         let count = blobs.get(hash)?.map_or(0, |v| v.value());
         blobs.insert(hash, count + 1)?;
-        if let Some(location) = location {
-          txn.open_table(PACKED)?.insert(hash, location)?;
-        }
         if let Some(old) = previous {
           released = decrement(&txn, &mut blobs, old)?;
         }
@@ -215,8 +249,21 @@ impl Store {
   }
 
   /// Returns shard `id`, checked against its hash, or `None` if the store
-  /// does not hold it.
+  /// does not hold it. The store forgets a shard that fails, and a whole file
+  /// of its own that changed, so replication fetches them again.
   pub fn get_shard(&self, id: ShardId) -> Result<Option<Vec<u8>>, StoreError> {
+    let read = self.read_shard(id);
+    if matches!(read, Err(StoreError::Corrupt(_))) {
+      if self.whole_entry(id.content_id)?.is_some() {
+        self.forget_damaged_whole(id.content_id)?;
+      } else {
+        self.remove_shard(id)?;
+      }
+    }
+    read
+  }
+
+  fn read_shard(&self, id: ShardId) -> Result<Option<Vec<u8>>, StoreError> {
     if let Some(entry) = self.whole_entry(id.content_id)? {
       return self.shard_from_whole(id, &entry).map(Some);
     }
@@ -249,6 +296,7 @@ impl Store {
   /// Drops shard `id`, for example after placement moves it to another node.
   /// Returns whether the store held it as a shard.
   pub fn remove_shard(&self, id: ShardId) -> Result<bool, StoreError> {
+    let _changing = self.changing();
     let txn = self.db.begin_write()?;
     let released = {
       let mut shards = txn.open_table(SHARDS)?;
@@ -356,6 +404,7 @@ impl Store {
   /// owner list, and forgets a linked whole file without touching it. Returns
   /// how many shards were deleted.
   pub fn release(&self, owner: Owner, content: ContentId) -> Result<usize, StoreError> {
+    let _changing = self.changing();
     let txn = self.db.begin_write()?;
     let mut released = Vec::new();
     let mut deleted = 0;
@@ -380,7 +429,7 @@ impl Store {
         whole = txn
           .open_table(WHOLE)?
           .remove(content.0)?
-          .map(|v| v.value().0.to_string());
+          .map(|v| self.in_store(v.value()));
         txn.open_table(FRAMES)?.remove(content.0)?;
         txn.open_table(LINKED)?.remove(content.0)?;
         layout_id = txn
@@ -400,8 +449,9 @@ impl Store {
       if let Some(id) = layout_id {
         remove_if_present(&self.layout_path(&id))?;
       }
-      if let Some(path) = whole {
-        remove_if_present(&self.root.join("files").join(path))?;
+      // A file that changed may be another one that has the path since.
+      if let Some(whole) = whole.filter(WholeEntry::is_unchanged) {
+        remove_if_present(&whole.path)?;
       }
     } else {
       self.write_owners(content)?;
@@ -412,6 +462,7 @@ impl Store {
   /// Rewrites packs whose unreferenced entries take more than half their
   /// size, and returns how many packs were rewritten.
   pub fn compact_packs(&self) -> Result<usize, StoreError> {
+    let _changing = self.changing();
     let mut packs = self.lock_packs();
     let txn = self.db.begin_write()?;
     let mut rewritten = Vec::new();
@@ -426,16 +477,23 @@ impl Store {
         if dead_bytes * 2 <= packs.size(number) {
           continue;
         }
-        if number == packs.current() {
-          packs.start_new();
-        }
         let live: Vec<(Hash, PackLocation)> = packed
           .iter()?
           .filter_map(|e| e.ok().map(|(k, v)| (k.value(), v.value())))
           .filter(|(_, location)| location.0 == number)
           .collect();
-        for (hash, location) in live {
-          let bytes = packs.read(location)?;
+        // A pack that cannot be read whole stays, with what still reads.
+        let Ok(live) = live
+          .into_iter()
+          .map(|(hash, location)| Ok((hash, packs.read(location)?)))
+          .collect::<io::Result<Vec<_>>>()
+        else {
+          continue;
+        };
+        if number == packs.current() {
+          packs.start_new();
+        }
+        for (hash, bytes) in live {
           packed.insert(hash, packs.append(&hash, &bytes)?)?;
         }
         dead.remove(number)?;
@@ -477,24 +535,23 @@ impl Store {
     Ok(replace_file(&self.owners_path(content), text.as_bytes())?)
   }
 
-  /// Appends a short shard to the current pack unless it is packed already.
+  /// Appends a short shard to the current pack unless a pack has it intact.
   fn pack_location(&self, hash: &Hash, shard: &[u8]) -> Result<Option<PackLocation>, StoreError> {
     let txn = self.db.begin_read()?;
-    if let Some(location) = txn.open_table(PACKED)?.get(*hash)?.map(|v| v.value()) {
+    let known = txn.open_table(PACKED)?.get(*hash)?.map(|v| v.value());
+    let mut packs = self.lock_packs();
+    if let Some(location) = known
+      && packs.read(location).is_ok_and(|bytes| bytes == shard)
+    {
       return Ok(Some(location));
     }
-    Ok(Some(self.lock_packs().append(hash, shard)?))
+    Ok(Some(packs.append(hash, shard)?))
   }
 
   fn whole_entry(&self, content: ContentId) -> Result<Option<WholeEntry>, StoreError> {
     let txn = self.db.begin_read()?;
     if let Some(v) = txn.open_table(WHOLE)?.get(content.0)? {
-      let (path, size, mtime) = v.value();
-      return Ok(Some(WholeEntry {
-        path: self.root.join("files").join(path),
-        size,
-        mtime,
-      }));
+      return Ok(Some(self.in_store(v.value())));
     }
     let linked = txn.open_table(LINKED)?.get(content.0)?.map(|v| {
       let (path, size, mtime) = v.value();
@@ -505,6 +562,22 @@ impl Store {
       }
     });
     Ok(linked)
+  }
+
+  /// The entry of a whole file under `files/`, as the index has it.
+  fn in_store(&self, (path, size, mtime): (&str, u64, u64)) -> WholeEntry {
+    WholeEntry {
+      path: self.root.join("files").join(path),
+      size,
+      mtime,
+    }
+  }
+
+  fn changing(&self) -> MutexGuard<'_, ()> {
+    self
+      .changing
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 
   fn remember(&self, content: ContentId, layout: Arc<LayoutRecord>) {
@@ -560,6 +633,7 @@ impl Store {
 }
 
 /// Where a whole file is and what it looked like when it was checked.
+#[derive(PartialEq, Eq)]
 struct WholeEntry {
   path: PathBuf,
   size: u64,
@@ -580,13 +654,19 @@ fn decrement(
     return Ok(None);
   }
   blobs.remove(hash)?;
-  let Some((number, _, len)) = txn.open_table(PACKED)?.remove(hash)?.map(|v| v.value()) else {
+  let Some(location) = txn.open_table(PACKED)?.remove(hash)?.map(|v| v.value()) else {
     return Ok(Some(hash));
   };
+  add_dead(txn, location)?;
+  Ok(None)
+}
+
+/// Counts the bytes of a pack entry that nothing references any more.
+fn add_dead(txn: &WriteTransaction, (number, _, len): PackLocation) -> Result<(), StoreError> {
   let mut dead = txn.open_table(PACK_DEAD)?;
   let total = dead.get(number)?.map_or(0, |v| v.value()) + ENTRY_HEADER + u64::from(len);
   dead.insert(number, total)?;
-  Ok(None)
+  Ok(())
 }
 
 fn hex(bytes: &[u8]) -> String {

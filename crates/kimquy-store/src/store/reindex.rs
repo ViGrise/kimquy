@@ -12,8 +12,8 @@ use kimquy_erasure::LayoutRecord;
 use super::pack::{ENTRY_HEADER, PackLocation, Packs};
 use super::whole::{frame_table, safe_relative};
 use super::{
-  BLOBS, FRAMES, Hash, LAYOUTS, OWNERS, Owner, PACK_DEAD, PACKED, SHARDS, Store, StoreError, WHOLE,
-  create_tables, hex, remove_if_present,
+  BLOBS, FRAMES, Hash, LAYOUTS, LINKED, OWNERS, Owner, PACK_DEAD, PACKED, SHARDS, Store,
+  StoreError, WHOLE, create_tables, hex, remove_if_present,
 };
 
 /// What a rebuild of the index found.
@@ -27,11 +27,15 @@ pub struct ReindexReport {
   pub missing_shards: usize,
   /// Whole files found and indexed.
   pub whole_files: usize,
-  /// Shard files and whole files that matched nothing and were removed.
+  /// Shard files whose bytes do not match their name, and those that no
+  /// layout lists, which were removed.
   pub removed: usize,
   /// Layout records skipped because the store holds another layout for the
-  /// same ContentID, or because they do not decode.
+  /// same ContentID, or because they cannot be read. While there are any,
+  /// nothing is removed: what looks unlisted may belong to one of them.
   pub skipped_layouts: usize,
+  /// Files that could not be read, which stay where they are.
+  pub unreadable: usize,
   /// Files with a layout but no owner list.
   pub unowned: Vec<ContentId>,
 }
@@ -39,15 +43,18 @@ pub struct ReindexReport {
 impl Store {
   /// Rebuilds the index from the store folder. It hashes every shard file,
   /// pack entry and whole file, and indexes those that match a layout record.
+  /// The store takes nothing in and drops nothing until it is done. Whole
+  /// files are never removed.
   pub fn reindex(&self) -> Result<ReindexReport, StoreError> {
+    let _changing = self.changing();
     let mut report = ReindexReport::default();
     self.cache().clear();
     self.shapes().clear();
     let layouts = self.read_layouts(&mut report)?;
     let owners = self.read_owners(&layouts)?;
-    let files = self.scan_shard_files()?;
+    let files = self.scan_shard_files(&mut report)?;
     let packed = self.scan_packs()?;
-    let wholes = self.scan_whole_files(&layouts)?;
+    let wholes = self.scan_whole_files(&layouts, &mut report)?;
 
     let txn = self.db.begin_write()?;
     txn.delete_table(SHARDS)?;
@@ -57,7 +64,6 @@ impl Store {
     txn.delete_table(LAYOUTS)?;
     txn.delete_table(OWNERS)?;
     txn.delete_table(WHOLE)?;
-    txn.delete_table(FRAMES)?;
     create_tables(&txn)?;
     let mut referenced = HashSet::new();
     let mut live_pack_bytes: HashMap<u32, u64> = HashMap::new();
@@ -69,6 +75,12 @@ impl Store {
       let mut packed_table = txn.open_table(PACKED)?;
       let mut whole_table = txn.open_table(WHOLE)?;
       let mut frames_table = txn.open_table(FRAMES)?;
+      let linked = txn.open_table(LINKED)?;
+      let linked: HashSet<Hash> = linked
+        .iter()?
+        .map(|entry| entry.map(|(content, _)| content.value()))
+        .collect::<Result<_, _>>()?;
+      frames_table.retain(|content, _| linked.contains(&content))?;
       for (content, (id, layout)) in &layouts {
         layout_table.insert(content.0, *id)?;
         report.layouts += 1;
@@ -86,6 +98,9 @@ impl Store {
             frames_table.insert(content.0, frames.as_slice())?;
           }
           report.whole_files += 1;
+          continue;
+        }
+        if linked.contains(&content.0) {
           continue;
         }
         let total = layout.params().total();
@@ -124,16 +139,11 @@ impl Store {
     }
     txn.commit()?;
 
-    for hash in files.difference(&referenced) {
-      remove_if_present(&self.blob_path(hash))?;
-      report.removed += 1;
-    }
-    for whole in wholes
-      .values()
-      .filter(|w| !layouts.contains_key(&w.content))
-    {
-      remove_if_present(&self.root.join("files").join(&whole.relative))?;
-      report.removed += 1;
+    if report.skipped_layouts == 0 {
+      for hash in files.difference(&referenced) {
+        remove_if_present(&self.blob_path(hash))?;
+        report.removed += 1;
+      }
     }
     for (content, (_, layout)) in layouts {
       self.cache().insert(content, layout.into());
@@ -151,7 +161,10 @@ impl Store {
     let mut paths: Vec<PathBuf> = list_files(&self.root.join("layouts"))?;
     paths.sort();
     for path in paths {
-      let Ok(bytes) = fs::read(&path) else { continue };
+      let Ok(bytes) = fs::read(&path) else {
+        report.skipped_layouts += 1;
+        continue;
+      };
       let id = *blake3::hash(&bytes).as_bytes();
       let named = path
         .file_name()
@@ -185,21 +198,26 @@ impl Store {
   }
 
   /// Hashes of the shard files whose bytes match their name. A file that does
-  /// not match is removed.
-  fn scan_shard_files(&self) -> Result<HashSet<Hash>, StoreError> {
+  /// not match is removed, and one that cannot be read stays.
+  fn scan_shard_files(&self, report: &mut ReindexReport) -> Result<HashSet<Hash>, StoreError> {
     let mut found = HashSet::new();
     for path in walk(&self.root.join("shards"))? {
       let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-      let matches = parse_hash(&name)
-        .filter(|hash| fs::read(&path).is_ok_and(|bytes| blake3::hash(&bytes).as_bytes() == hash));
-      match matches {
+      let Ok(bytes) = fs::read(&path) else {
+        report.unreadable += 1;
+        continue;
+      };
+      match parse_hash(&name).filter(|hash| blake3::hash(&bytes).as_bytes() == hash) {
         Some(hash) => {
           found.insert(hash);
         }
-        None => remove_if_present(&path)?,
+        None => {
+          remove_if_present(&path)?;
+          report.removed += 1;
+        }
       }
     }
     Ok(found)
@@ -221,6 +239,7 @@ impl Store {
   fn scan_whole_files(
     &self,
     layouts: &HashMap<ContentId, (Hash, LayoutRecord)>,
+    report: &mut ReindexReport,
   ) -> Result<HashMap<ContentId, FoundWhole>, StoreError> {
     let base = self.root.join("files");
     let mut found = HashMap::new();
@@ -234,7 +253,10 @@ impl Store {
       if temporary || safe_relative(&relative).is_err() {
         continue;
       }
-      let content = ContentId::of_file(&path)?;
+      let Ok(content) = ContentId::of_file(&path) else {
+        report.unreadable += 1;
+        continue;
+      };
       let frames = match layouts.get(&content) {
         Some((_, layout)) => {
           match frame_table(&path, layout, &path.with_extension("kimquy-frames")) {
@@ -249,7 +271,6 @@ impl Store {
       found.insert(
         content,
         FoundWhole {
-          content,
           relative,
           size,
           mtime,
@@ -262,7 +283,6 @@ impl Store {
 }
 
 struct FoundWhole {
-  content: ContentId,
   relative: PathBuf,
   size: u64,
   mtime: u64,

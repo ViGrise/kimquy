@@ -598,6 +598,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
         .uint("whole_files", report.whole_files as u64)
         .uint("removed", report.removed as u64)
         .uint("skipped_layouts", report.skipped_layouts as u64)
+        .uint("unreadable", report.unreadable as u64)
         .value(
           "unowned",
           Value::Array(
@@ -810,6 +811,7 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
       whole_files: count(r.uint("whole_files").map_err(cbor)?)?,
       removed: count(r.uint("removed").map_err(cbor)?)?,
       skipped_layouts: count(r.uint("skipped_layouts").map_err(cbor)?)?,
+      unreadable: count(r.uint("unreadable").map_err(cbor)?)?,
       unowned: r
         .array("unowned")
         .map_err(cbor)?

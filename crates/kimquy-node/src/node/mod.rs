@@ -632,6 +632,7 @@ impl Node {
     self.share_reads().await?;
     report.seeding = self.seed().await?;
     report.indexed = self.index().await?;
+    self.compact_store().await;
     self.network.dht().expire();
     save_peers(
       &self.folder.join(PEERS_FILE),
@@ -639,6 +640,20 @@ impl Node {
     )?;
     self.activity.round(&report);
     Ok(report)
+  }
+
+  /// Gives the space of deleted short shards back.
+  async fn compact_store(&self) {
+    let stores = [Arc::clone(&self.store), Arc::clone(self.reads.store())];
+    let compact = move || {
+      stores
+        .iter()
+        .try_for_each(|s| s.compact_packs().map(|_| ()))
+    };
+    // What cannot be compacted now waits for the next round.
+    if let Ok(Err(e)) = tokio::task::spawn_blocking(compact).await {
+      self.activity.add(None, Event::Trouble(e.to_string()));
+    }
   }
 
   /// Locks a catalog at the version the node has when nothing of it was

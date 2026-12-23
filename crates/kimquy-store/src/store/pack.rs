@@ -25,7 +25,35 @@ impl Packs {
   pub(super) fn open(dir: PathBuf) -> io::Result<Self> {
     fs::create_dir_all(&dir)?;
     let current = Self::numbers(&dir)?.into_iter().max().unwrap_or(0);
-    Ok(Self { dir, current })
+    let packs = Self { dir, current };
+    packs.cut_torn_tail()?;
+    Ok(packs)
+  }
+
+  /// Removes an entry that a crash left unfinished at the end of the current
+  /// pack, so the next one starts where a scan looks for it.
+  fn cut_torn_tail(&self) -> io::Result<()> {
+    let path = self.path(self.current);
+    let size = self.size(self.current);
+    if size == 0 {
+      return Ok(());
+    }
+    let mut file = File::open(&path)?;
+    let mut end = 0;
+    while end + ENTRY_HEADER <= size {
+      let mut len = [0; 4];
+      file.seek(SeekFrom::Start(end + ENTRY_HEADER - 4))?;
+      file.read_exact(&mut len)?;
+      let next = end + ENTRY_HEADER + u64::from(u32::from_le_bytes(len));
+      if next > size {
+        break;
+      }
+      end = next;
+    }
+    if end < size {
+      OpenOptions::new().write(true).open(&path)?.set_len(end)?;
+    }
+    Ok(())
   }
 
   /// Numbers of the pack files in `dir`.
@@ -56,14 +84,17 @@ impl Packs {
       .create(true)
       .append(true)
       .open(self.path(self.current))?;
-    let offset = file.seek(SeekFrom::End(0))? + ENTRY_HEADER;
+    let start = file.seek(SeekFrom::End(0))?;
     let mut entry = Vec::with_capacity(ENTRY_HEADER as usize + shard.len());
     entry.extend_from_slice(hash);
     entry.extend_from_slice(&len.to_le_bytes());
     entry.extend_from_slice(shard);
-    file.write_all(&entry)?;
-    file.sync_data()?;
-    Ok((self.current, offset, len))
+    if let Err(e) = file.write_all(&entry).and_then(|()| file.sync_data()) {
+      // As on a full disk; what is left of the entry would hide later ones.
+      let _ = file.set_len(start);
+      return Err(e);
+    }
+    Ok((self.current, start + ENTRY_HEADER, len))
   }
 
   pub(super) fn read(&self, (number, offset, len): PackLocation) -> io::Result<Vec<u8>> {
@@ -77,6 +108,7 @@ impl Packs {
   /// Every entry of a pack whose bytes match its hash, in file order. A torn
   /// entry at the end, left by a crash during an append, ends the scan.
   pub(super) fn scan(&self, number: u32) -> io::Result<Vec<(Hash, PackLocation)>> {
+    let size = self.size(number);
     let mut reader = BufReader::new(File::open(self.path(number))?);
     let mut entries = Vec::new();
     let mut offset = 0u64;
@@ -88,6 +120,9 @@ impl Packs {
       let mut hash = [0u8; 32];
       hash.copy_from_slice(&header[..32]);
       let len = u32::from_le_bytes([header[32], header[33], header[34], header[35]]);
+      if offset + ENTRY_HEADER + u64::from(len) > size {
+        break;
+      }
       let mut bytes = vec![0u8; len as usize];
       if reader.read_exact(&mut bytes).is_err() {
         break;

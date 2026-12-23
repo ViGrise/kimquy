@@ -42,13 +42,14 @@ pub fn store(store: &Path, config_path: &Path, command: StoreCommand) -> Result<
         return Err("the node sent no reindex report".into());
       };
       println!(
-        "layouts: {}, shards: {}, missing shards: {}, whole files: {}, removed: {}, skipped layouts: {}, files without an owner: {}",
+        "layouts: {}, shards: {}, missing shards: {}, whole files: {}, removed: {}, skipped layouts: {}, unreadable: {}, files without an owner: {}",
         report.layouts,
         report.shards,
         report.missing_shards,
         report.whole_files,
         report.removed,
         report.skipped_layouts,
+        report.unreadable,
         report.unowned.len()
       );
       Ok(())

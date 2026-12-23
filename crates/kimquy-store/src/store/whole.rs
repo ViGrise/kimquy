@@ -15,14 +15,15 @@ use redb::{ReadableDatabase, ReadableTable};
 
 use super::{BLOBS, LINKED, Owner};
 use super::{
-  FRAMES, OWNERS, SHARDS, Store, StoreError, WHOLE, WholeEntry, content_range, decrement,
+  FRAMES, OWNERS, SHARDS, Store, StoreError, WHOLE, WholeEntry, content_range, decrement, hex,
   remove_if_present,
 };
 
 impl Store {
   /// Keeps a whole copy of a file at `files/<path>` on behalf of `owner`,
   /// copied from `source`, and drops the shards of it the store held: the
-  /// whole file serves them from then on. The store must hold the file's
+  /// whole file serves them from then on. When something else has the path,
+  /// the copy gets a name with the start of its ContentID. The store must hold the file's
   /// layout, and `source` must hash to its ContentID.
   pub fn pin_whole_file(
     &self,
@@ -33,22 +34,34 @@ impl Store {
   ) -> Result<PathBuf, StoreError> {
     let relative = safe_relative(path)?;
     let layout = self.layout(content)?.ok_or(StoreError::NoLayout(content))?;
-    let dest = self.root.join("files").join(&relative);
-    let dir = dest.parent().unwrap_or(&self.root);
-    fs::create_dir_all(dir)?;
-    let tmp = temporary_in(dir);
-    if copy_hashing(source, &tmp)? != content {
+    let scratch = self.root.join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let tmp = temporary_in(&scratch);
+    let kept = self.keep_copy(owner, &layout, source, &tmp, &relative);
+    if kept.is_err() {
       remove_if_present(&tmp)?;
+    }
+    kept
+  }
+
+  /// Copies `source` to `tmp`, checks it and gives it its place.
+  fn keep_copy(
+    &self,
+    owner: Owner,
+    layout: &LayoutRecord,
+    source: &Path,
+    tmp: &Path,
+    relative: &Path,
+  ) -> Result<PathBuf, StoreError> {
+    let content = layout.content_id();
+    if copy_hashing(source, tmp)? != content {
       return Err(StoreError::WholeFileMismatch(content));
     }
-    let frames = match frame_table(&tmp, &layout, &tmp.with_extension("kimquy-frames")) {
-      Ok(frames) => frames,
-      Err(e) => {
-        remove_if_present(&tmp)?;
-        return Err(e);
-      }
-    };
-    fs::rename(&tmp, &dest)?;
+    let frames = frame_table(tmp, layout, &tmp.with_extension("kimquy-frames"))?;
+    let _changing = self.changing();
+    let relative = self.place_for(content, relative)?;
+    let dest = self.root.join("files").join(&relative);
+    fs::rename(tmp, &dest)?;
     self.record_whole(
       owner,
       content,
@@ -57,6 +70,97 @@ impl Store {
       frames.as_ref(),
     )?;
     Ok(dest)
+  }
+
+  /// Where under `files/` the copy of `content` goes that asks for `wanted`:
+  /// the place it has, or the first free one of `wanted`, the same name with
+  /// the start of the ContentID, and a folder of its own.
+  fn place_for(&self, content: ContentId, wanted: &Path) -> Result<PathBuf, StoreError> {
+    let txn = self.db.begin_read()?;
+    if let Some(kept) = txn.open_table(WHOLE)?.get(content.0)? {
+      return Ok(PathBuf::from(kept.value().0));
+    }
+    let id = hex(&content.0);
+    let name = wanted.file_name().unwrap_or_default();
+    let stem = wanted.file_stem().unwrap_or_default().to_string_lossy();
+    let mut marked = PathBuf::from(format!("{stem} ({})", &id[..8]));
+    if let Some(extension) = wanted.extension() {
+      marked.as_mut_os_string().push(".");
+      marked.as_mut_os_string().push(extension);
+    }
+    let files = self.root.join("files");
+    [
+      wanted.to_path_buf(),
+      wanted.with_file_name(marked),
+      Path::new(&id).join(name),
+    ]
+    .into_iter()
+    .find(|place| {
+      let place = files.join(place);
+      // Another file may have the name of a folder on the way.
+      place
+        .parent()
+        .is_some_and(|dir| fs::create_dir_all(dir).is_ok())
+        && fs::symlink_metadata(&place).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    })
+    .ok_or_else(|| StoreError::UnsafePath(wanted.display().to_string()))
+  }
+
+  /// Forgets a whole file of the store that changed since it was checked,
+  /// and leaves the file, which someone may have edited. Returns whether it
+  /// did.
+  pub(super) fn forget_changed_whole(&self, content: ContentId) -> Result<bool, StoreError> {
+    self.forget_whole(content, |entry| Ok(!entry.is_unchanged()))
+  }
+
+  /// Forgets a whole file of the store that gave a wrong shard, unless it
+  /// still hashes to its ContentID.
+  pub(super) fn forget_damaged_whole(&self, content: ContentId) -> Result<bool, StoreError> {
+    let intact = || self.intact.lock().unwrap_or_else(|e| e.into_inner());
+    if intact().contains(&content) {
+      return Ok(false);
+    }
+    self.forget_whole(content, |entry| {
+      let damaged = !entry.is_unchanged() || ContentId::of_file(&entry.path)? != content;
+      if !damaged {
+        intact().insert(content);
+      }
+      Ok(damaged)
+    })
+  }
+
+  fn forget_whole(
+    &self,
+    content: ContentId,
+    is_bad: impl FnOnce(&WholeEntry) -> Result<bool, StoreError>,
+  ) -> Result<bool, StoreError> {
+    let entry = {
+      let txn = self.db.begin_read()?;
+      let table = txn.open_table(WHOLE)?;
+      let Some(row) = table.get(content.0)? else {
+        return Ok(false);
+      };
+      self.in_store(row.value())
+    };
+    if !is_bad(&entry)? {
+      return Ok(false);
+    }
+    let _changing = self.changing();
+    let txn = self.db.begin_write()?;
+    {
+      let mut table = txn.open_table(WHOLE)?;
+      let same = table
+        .get(content.0)?
+        .is_some_and(|row| self.in_store(row.value()) == entry);
+      // Another copy may have taken its place meanwhile.
+      if !same {
+        return Ok(false);
+      }
+      table.remove(content.0)?;
+      txn.open_table(FRAMES)?.remove(content.0)?;
+    }
+    txn.commit()?;
+    Ok(true)
   }
 
   /// Serves a file whole from `original` where it is, on behalf of `owner`,
@@ -79,6 +183,7 @@ impl Store {
     let scratch = self.root.join("tmp");
     fs::create_dir_all(&scratch)?;
     let frames = frame_table(&original, &layout, &temporary_in(&scratch))?;
+    let _changing = self.changing();
     self.record_whole(owner, content, Kept::Linked, &original, frames.as_ref())
   }
 
@@ -158,7 +263,7 @@ impl Store {
     let Some(entry) = self.whole_entry(content)? else {
       return Ok(None);
     };
-    if stamp(&entry.path).ok() != Some((entry.size, entry.mtime)) {
+    if !entry.is_unchanged() {
       return Ok(None);
     }
     Ok(File::open(&entry.path).ok())
@@ -172,7 +277,7 @@ impl Store {
     entry: &WholeEntry,
   ) -> Result<Vec<u8>, StoreError> {
     let corrupt = || StoreError::Corrupt(id);
-    if stamp(&entry.path).ok() != Some((entry.size, entry.mtime)) {
+    if !entry.is_unchanged() {
       return Err(corrupt());
     }
     let layout = self
@@ -259,6 +364,14 @@ pub(super) fn frame_table(
     });
   remove_if_present(&compressed)?;
   result.map(Some)
+}
+
+impl WholeEntry {
+  /// Whether the file has the size and modification time it had when it was
+  /// checked.
+  pub(super) fn is_unchanged(&self) -> bool {
+    stamp(&self.path).ok() == Some((self.size, self.mtime))
+  }
 }
 
 /// Where a whole file is kept.

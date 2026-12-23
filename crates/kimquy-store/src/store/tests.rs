@@ -303,3 +303,177 @@ fn compaction_rewrites_mostly_dead_packs_and_keeps_live_shards() -> TestResult {
   assert_eq!(rebuilt(&store, &kept)?, text(1 << 20));
   Ok(())
 }
+
+#[test]
+fn two_files_with_one_path_keep_a_copy_each() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let store = Store::open(&dir.path().join("store"))?;
+  let mut kept = Vec::new();
+  for (name, owner) in [("first", CATALOG), ("second", PIN)] {
+    let bytes = noise(3 << 20, name);
+    let layout = add(&store, dir.path(), name, &bytes, owner)?;
+    let content = layout.content_id();
+    let source = dir.path().join(name);
+    let path = store.pin_whole_file(owner, content, &source, Path::new("a/README.txt"))?;
+    // A copy that is made again stays where it is.
+    assert_eq!(
+      store.pin_whole_file(owner, content, &source, Path::new("a/README.txt"))?,
+      path
+    );
+    kept.push((owner, layout, bytes, path));
+  }
+  assert!(kept[0].3.ends_with("a/README.txt"));
+  assert_ne!(kept[0].3, kept[1].3);
+  for (_, layout, bytes, _) in &kept {
+    assert_eq!(&rebuilt(&store, layout)?, bytes);
+  }
+  // A file whose name is a folder of another gets a place, too.
+  let bytes = noise(3 << 20, "third");
+  let layout = add(&store, dir.path(), "third", &bytes, PIN)?;
+  let under = Path::new("a/README.txt/inner.txt");
+  store.pin_whole_file(PIN, layout.content_id(), &dir.path().join("third"), under)?;
+  assert_eq!(rebuilt(&store, &layout)?, bytes);
+
+  store.release(CATALOG, kept[0].1.content_id())?;
+  assert!(!kept[0].3.exists());
+  assert_eq!(rebuilt(&store, &kept[1].1)?, kept[1].2);
+  Ok(())
+}
+
+#[test]
+fn a_damaged_shard_is_forgotten_and_can_be_stored_again() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let root = dir.path().join("store");
+  let store = Store::open(&root)?;
+  // One file has its shards in files of their own, the other in a pack.
+  for (name, len) in [("large", 12 << 20), ("small", 100_000)] {
+    let layout = add(&store, dir.path(), name, &noise(len, name), CATALOG)?;
+    let damaged = id(layout.content_id(), 0, 0);
+    let good = store.get_shard(damaged)?.ok_or("not held")?;
+    let held = store.shards_of(layout.content_id())?.len();
+    let path = if name == "large" {
+      store.blob_path(blake3::hash(&good).as_bytes())
+    } else {
+      root.join("packs/0.pack")
+    };
+    let mut bytes = fs::read(&path)?;
+    let at = bytes
+      .windows(64)
+      .position(|window| window == &good[..64])
+      .ok_or("no shard")?;
+    bytes[at] ^= 1;
+    fs::write(&path, bytes)?;
+
+    assert!(matches!(
+      store.get_shard(damaged),
+      Err(StoreError::Corrupt(_))
+    ));
+    assert_eq!(store.shards_of(layout.content_id())?.len(), held - 1);
+    store.put_shard(CATALOG, damaged, &good)?;
+    assert_eq!(store.get_shard(damaged)?, Some(good));
+  }
+  Ok(())
+}
+
+#[test]
+fn a_reindex_that_cannot_read_a_layout_removes_nothing() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let root = dir.path().join("store");
+  let store = Store::open(&root)?;
+  let bytes = noise(12 << 20, "kept");
+  let layout = add(&store, dir.path(), "kept", &bytes, CATALOG)?;
+  let record = root.join("layouts").join(super::hex(&layout.id()?.0));
+  let good = fs::read(&record)?;
+  fs::write(&record, &good[..good.len() / 2])?;
+
+  let report = store.reindex()?;
+  assert_eq!((report.skipped_layouts, report.removed), (1, 0));
+  fs::write(&record, good)?;
+  store.reindex()?;
+  assert_eq!(rebuilt(&store, &layout)?, bytes);
+  Ok(())
+}
+
+#[test]
+fn a_rebuild_of_the_index_that_did_not_end_starts_again() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let root = dir.path().join("store");
+  let bytes = noise(12 << 20, "restored");
+  let layout = add(
+    &Store::open(&root)?,
+    dir.path(),
+    "restored",
+    &bytes,
+    CATALOG,
+  )?;
+  // As a rebuild leaves it that was stopped: an index with nothing in it.
+  fs::remove_file(root.join("index.redb"))?;
+  let layouts = root.join("layouts");
+  fs::rename(&layouts, dir.path().join("away"))?;
+  drop(Store::open(&root)?);
+  fs::remove_dir(&layouts)?;
+  fs::rename(dir.path().join("away"), &layouts)?;
+  fs::write(root.join("index.rebuilding"), "")?;
+
+  let store = Store::open(&root)?;
+  assert_eq!(rebuilt(&store, &layout)?, bytes);
+  assert!(!root.join("index.rebuilding").exists());
+  Ok(())
+}
+
+#[test]
+fn a_lost_layout_record_is_written_again() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let root = dir.path().join("store");
+  let bytes = noise(12 << 20, "layout");
+  let layout = add(&Store::open(&root)?, dir.path(), "layout", &bytes, CATALOG)?;
+  let record = root.join("layouts").join(super::hex(&layout.id()?.0));
+  // As after a power failure before its bytes reached the disk.
+  fs::write(&record, "")?;
+
+  let store = Store::open(&root)?;
+  assert!(store.layout(layout.content_id())?.is_none());
+  store.put_layout(&layout)?;
+  drop(store);
+  let store = Store::open(&root)?;
+  assert_eq!(rebuilt(&store, &layout)?, bytes);
+  Ok(())
+}
+
+#[test]
+fn a_torn_pack_entry_hides_no_later_one() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let root = dir.path().join("store");
+  add(
+    &Store::open(&root)?,
+    dir.path(),
+    "one",
+    &noise(90_000, "one"),
+    CATALOG,
+  )?;
+  let pack = root.join("packs/0.pack");
+  let mut bytes = fs::read(&pack)?;
+  let whole = bytes.len();
+  bytes.extend_from_within(..5_000);
+  fs::write(&pack, &bytes)?;
+
+  let store = Store::open(&root)?;
+  assert_eq!(fs::metadata(&pack)?.len(), whole as u64);
+  let later = noise(80_000, "later");
+  let layout = add(&store, dir.path(), "later", &later, CATALOG)?;
+  assert_eq!(store.reindex()?.missing_shards, 0);
+  assert_eq!(rebuilt(&store, &layout)?, later);
+  Ok(())
+}
+
+#[test]
+fn a_compressed_file_outside_the_store_is_served_after_a_reindex() -> TestResult {
+  let dir = tempfile::tempdir()?;
+  let store = Store::open(&dir.path().join("store"))?;
+  let bytes = text(3 << 20);
+  let layout = add(&store, dir.path(), "linked.txt", &bytes, CATALOG)?;
+  store.link_whole_file(CATALOG, layout.content_id(), &dir.path().join("linked.txt"))?;
+  assert_eq!(store.reindex()?.missing_shards, 0);
+  assert_eq!(rebuilt(&store, &layout)?, bytes);
+  Ok(())
+}
