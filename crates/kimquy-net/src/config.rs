@@ -133,7 +133,7 @@ impl NetConfig {
     Ok(crate::bootstrap::resolve_seeds(&seeds, lookup).await)
   }
 
-  fn relay_urls(&self) -> Result<Vec<RelayUrl>, NetError> {
+  pub(crate) fn relay_urls(&self) -> Result<Vec<RelayUrl>, NetError> {
     self
       .relays
       .iter()

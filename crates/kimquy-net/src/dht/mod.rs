@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use iroh::endpoint::Connection;
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{Endpoint, EndpointAddr, RelayUrl, SecretKey};
 
 pub(crate) use handler::DhtHandler;
 pub(crate) use lookup::DhtLookup;
@@ -73,6 +73,8 @@ pub(crate) struct Inner {
   secret: SecretKey,
   nonce: u64,
   local_addresses: bool,
+  /// The relays this node uses, any of which may be a peer's home by now.
+  relays: Vec<RelayUrl>,
   own: NodeId,
   provider: Arc<dyn Provider>,
   table: Mutex<RoutingTable>,
@@ -125,6 +127,7 @@ impl Dht {
         secret,
         nonce,
         local_addresses: config.local_addresses,
+        relays: config.relay_urls()?,
         own,
         provider,
         table: Mutex::new(RoutingTable::new(
@@ -215,7 +218,7 @@ impl Dht {
   pub async fn resolve(&self, public_key: &[u8; 32]) -> Option<EndpointAddr> {
     let node = NodeId::of(public_key);
     if let Some(record) = lock(&self.inner.table).get(&node).cloned() {
-      return record.endpoint_addr().ok();
+      return record.endpoint_addr().ok().map(|addr| self.any_relay(addr));
     }
     let (_, values) = self.lookup(node, Some((ValueKind::Address, node.0))).await;
     values
@@ -225,6 +228,18 @@ impl Dht {
       .filter(|r| r.public_key == *public_key && is_current(r.time, now()))
       .max_by_key(|r| r.time)
       .and_then(|r| r.endpoint_addr().ok())
+      .map(|addr| self.any_relay(addr))
+  }
+
+  /// `addr` with the relays of this node added when it names a relay. A node
+  /// moves to whichever of its relays is fastest, so a record names the home
+  /// it had when it was signed, and nodes of one network share their relays.
+  fn any_relay(&self, addr: EndpointAddr) -> EndpointAddr {
+    if addr.relay_urls().next().is_none() {
+      return addr;
+    }
+    let relays = self.inner.relays.iter().cloned();
+    relays.fold(addr, EndpointAddr::with_relay_url)
   }
 
   /// Publishes this node's address record. Returns how many nodes kept it.

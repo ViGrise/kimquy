@@ -12,6 +12,7 @@ use kimquy_content::ContentId;
 use kimquy_content::proof::verify_chunk;
 use kimquy_erasure::{HeldShards, ShardId};
 use kimquy_net::audit::{Answer, Challenge};
+use kimquy_net::dht::AddressRecord;
 use kimquy_net::{
   AddressMode, DEFAULT_DHT_PER_RANGE, FETCH_ALPN, NetConfig, NetError, Network, OBJECT_PART,
   Provider, Route,
@@ -363,6 +364,38 @@ async fn nodes_on_one_local_network_meet_through_a_relay_and_connect_directly() 
   tokio::time::timeout(Duration::from_secs(20), direct).await?;
   client.shutdown().await?;
   server.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test]
+async fn an_invite_works_after_its_node_moved_to_another_relay() -> TestResult {
+  let (_first_map, first, _first) = iroh::test_utils::run_relay_server().await?;
+  let (_second_map, second, _second) = iroh::test_utils::run_relay_server().await?;
+  let bind = async |seed, relays: &[&iroh::RelayUrl]| -> Result<Network, NetError> {
+    let relays = relays.iter().map(|url| url.to_string()).collect();
+    let cfg = config(seed, AddressMode::RelayOnly, relays);
+    let builder = cfg
+      .endpoint_builder()?
+      .ca_tls_config(CaTlsConfig::insecure_skip_verify());
+    Network::bind_with(&cfg, builder, provider(false)).await
+  };
+  let moved = bind(51, &[&second]).await?;
+  tokio::time::timeout(Duration::from_secs(20), moved.online()).await?;
+  let current = moved.dht().own_record().ok_or("no record")?;
+  // The invite is from the time when the node's home was the first relay.
+  let old = AddressRecord::sign(
+    moved.endpoint().secret_key(),
+    current.nonce,
+    Some(first.to_string()),
+    vec![],
+    current.time,
+  )?;
+  let joining = bind(52, &[&first, &second]).await?;
+  assert_eq!(joining.join(&[], &[old]).await, 1);
+  let peer = joining.connect(moved.endpoint().id()).await?;
+  assert_eq!(peer.head(&[5; 32]).await?, Some(b"heads".to_vec()));
+  joining.shutdown().await?;
+  moved.shutdown().await?;
   Ok(())
 }
 

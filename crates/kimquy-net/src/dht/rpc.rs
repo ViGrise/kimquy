@@ -81,7 +81,7 @@ impl Dht {
     let connection = self
       .inner
       .endpoint
-      .connect(addr.clone(), DHT_ALPN)
+      .connect(self.any_relay(addr.clone()), DHT_ALPN)
       .await
       .map_err(|e| NetError::Connect(e.to_string()))?;
     lock(&self.inner.connections).insert(key, (connection.clone(), Instant::now()));
