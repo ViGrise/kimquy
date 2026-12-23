@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kimquy_content::{BlockSize, ContentId};
 use kimquy_erasure::{HeldShards, ShardId};
-use kimquy_net::Peer;
+use kimquy_net::{Peer, Route};
 use tokio::sync::OnceCell;
 
 use super::{PEER_TIMEOUT, SHARD_TIMEOUT};
@@ -73,6 +73,11 @@ impl<'a> Peers<'a> {
   /// Whether the holder `key` was reached this round, once it was tried.
   pub(in crate::node) fn reached(&self, key: &[u8; 32]) -> Option<bool> {
     lock(&self.open).get(key)?.get().map(Option::is_some)
+  }
+
+  /// How the connection to the holder `key` reaches it, while there is one.
+  pub(in crate::node) fn route(&self, key: &[u8; 32]) -> Option<Route> {
+    lock(&self.open).get(key)?.get()?.as_ref()?.route()
   }
 
   /// Drops what holders said they hold of `content`, once the work on the

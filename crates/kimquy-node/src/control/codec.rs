@@ -13,10 +13,11 @@ use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_
 
 use crate::locate::Location;
 use crate::{
-  Activity, CatalogEdit, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, FolderReport,
-  HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Names, Need, NodeError, Overview,
-  ReadReport, Reply, Request, StoredFile, Waiting, WaitingFile,
+  Activity, CatalogEdit, CatalogOverview, CatalogStatus, Event, FileInfo, FileStatus, Files,
+  FolderReport, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Names, Need,
+  NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Waiting, WaitingFile,
 };
+use kimquy_net::Route;
 use kimquy_store::ReindexReport;
 
 /// Version of the control protocol, sent with every request.
@@ -779,6 +780,8 @@ fn encode_status(status: &CatalogStatus) -> Value {
         .bool("answered", h.answered)
         .opt("proven_since", h.proven_since.map(Value::from))
         .opt("trusted_since", h.trusted_since.map(Value::from))
+        .opt("address", direct_of(h.route.as_ref()))
+        .opt("relay", relay_of(h.route.as_ref()))
         .build()
     })
     .collect();
@@ -787,12 +790,75 @@ fn encode_status(status: &CatalogStatus) -> Value {
     .value("holders", Value::Array(holders))
     .uint("files", status.files)
     .uint("shards_per_group", u64::from(status.shards_per_group))
-    .uint("unknown", status.unknown)
     .uint("below_target", status.below_target)
-    .uint("needs_source", status.needs_source)
+    .value("spread", encode_spread(&status.spread))
     .value("listed", Value::Array(listed))
     .opt("weakest", status.weakest.as_ref().map(encode_file_status))
     .build()
+}
+
+pub(super) fn direct_of(route: Option<&Route>) -> Option<Value> {
+  match route {
+    Some(Route::Direct(address)) => Some(Value::Text(address.to_string())),
+    _ => None,
+  }
+}
+
+pub(super) fn relay_of(route: Option<&Route>) -> Option<Value> {
+  match route {
+    Some(Route::Relay(url)) => Some(Value::Text(url.clone())),
+    _ => None,
+  }
+}
+
+/// The route in the fields `address` and `relay`.
+pub(super) fn decode_route(fields: &mut Fields) -> Result<Option<Route>, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let relay = fields.text_opt("relay").map_err(cbor)?;
+  Ok(match fields.text_opt("address").map_err(cbor)? {
+    Some(address) => {
+      Some(Route::Direct(address.parse().map_err(|_| {
+        invalid(format!("{address} is not an IP address"))
+      })?))
+    }
+    None => relay.map(Route::Relay),
+  })
+}
+
+/// The kinds of files in a spread, by the name of their field.
+fn spread_fields(spread: &mut Spread) -> [(&'static str, &mut Files); 5] {
+  [
+    ("enough", &mut spread.enough),
+    ("below", &mut spread.below),
+    ("critical", &mut spread.critical),
+    ("lost", &mut spread.lost),
+    ("unknown", &mut spread.unknown),
+  ]
+}
+
+fn encode_spread(spread: &Spread) -> Value {
+  let mut spread = *spread;
+  let mut map = MapBuilder::new();
+  for (name, files) in spread_fields(&mut spread) {
+    let pair = vec![Value::from(files.count), Value::from(files.bytes)];
+    map = map.value(name, Value::Array(pair));
+  }
+  map.build()
+}
+
+fn decode_spread(value: Value) -> Result<Spread, NodeError> {
+  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let mut spread = Spread::default();
+  for (name, files) in spread_fields(&mut spread) {
+    let number = |value: &Value| value.as_integer().and_then(|n| u64::try_from(n).ok());
+    let pair = fields.array(name).map_err(cbor)?;
+    let [Some(count), Some(bytes)] = [0, 1].map(|at| pair.get(at).and_then(number)) else {
+      return Err(invalid(format!("{name} is not a count and a size")));
+    };
+    *files = Files { count, bytes };
+  }
+  Ok(spread)
 }
 
 fn encode_file_status(file: &FileStatus) -> Value {
@@ -972,6 +1038,7 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
       answered: h.bool_opt("answered").map_err(cbor)? == Some(true),
       proven_since: h.uint_opt("proven_since").map_err(cbor)?,
       trusted_since: h.uint_opt("trusted_since").map_err(cbor)?,
+      route: decode_route(&mut h)?,
     });
   }
   let mut listed = Vec::new();
@@ -982,9 +1049,8 @@ fn decode_status(value: Value) -> Result<CatalogStatus, NodeError> {
     holders,
     files: fields.uint("files").map_err(cbor)?,
     shards_per_group: small(fields.uint("shards_per_group").map_err(cbor)?)?,
-    unknown: fields.uint("unknown").map_err(cbor)?,
     below_target: fields.uint("below_target").map_err(cbor)?,
-    needs_source: fields.uint("needs_source").map_err(cbor)?,
+    spread: decode_spread(fields.take("spread").map_err(cbor)?)?,
     listed,
     weakest: fields
       .take_opt("weakest")

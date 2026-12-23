@@ -36,6 +36,7 @@ mod replicate;
 mod seed;
 mod sources;
 mod status;
+mod survey;
 
 pub use needs::{ESTABLISHED_AFTER, Need};
 pub use overview::{Activity, CatalogOverview, Event, Overview};
@@ -43,7 +44,9 @@ pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
-pub use status::{CatalogStatus, FileStatus, HolderStanding, HolderStatus, MAX_LISTED};
+pub use status::{
+  CatalogStatus, FileStatus, Files, HolderStanding, HolderStatus, MAX_LISTED, Spread,
+};
 
 use crate::config::IpDataFiles;
 use crate::control::ControlServer;
@@ -185,6 +188,9 @@ pub struct Node {
   blocklist: Arc<Blocklist>,
   /// Held while the blocklist is read again.
   refreshing: Mutex<()>,
+  /// What the node found out about the files of the catalogs whose status
+  /// was asked.
+  surveys: Mutex<HashMap<CatalogId, status::SharedSurvey>>,
   /// When each catalog the node publishes was last checked for alerts.
   checked: Mutex<HashMap<CatalogId, u64>>,
   /// Sources and identifiers that returned bytes failing the layout
@@ -302,6 +308,7 @@ impl Node {
       refreshing: Mutex::new(()),
       bad_sources: Mutex::new(HashMap::new()),
       source_pace: Mutex::new(HashMap::new()),
+      surveys: Mutex::default(),
       checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
@@ -547,9 +554,12 @@ impl Node {
       if !due || !self.lists_files(catalog)? {
         continue;
       }
-      lock(&self.checked).insert(catalog, now());
       match self.status(catalog).await {
+        // A large catalog is judged once all of it was checked, in a later
+        // round.
+        Ok(status) if status.checked() < status.files => {}
         Ok(status) => {
+          lock(&self.checked).insert(catalog, now());
           let holders = status
             .holders
             .iter()
@@ -561,11 +571,14 @@ impl Node {
               holders,
               needed: status.shards_per_group,
               below_target: status.below_target,
-              needs_source: status.needs_source,
+              needs_source: status.needs_source(),
             });
           }
         }
-        Err(e) => report.failed.push((catalog, e.to_string())),
+        Err(e) => {
+          lock(&self.checked).insert(catalog, now());
+          report.failed.push((catalog, e.to_string()));
+        }
       }
     }
     self.exchange_ratings().await?;
@@ -726,6 +739,7 @@ impl Node {
       Arc::clone(&stopping),
       Arc::clone(&mounts),
     ));
+    let surveying = tokio::spawn(Arc::clone(&node).finish_surveys());
     // A change that arrives during a round waits for the next one.
     *lock(&node.watch) =
       FolderWatch::start(node.config().folders(), &node.folder, Arc::clone(&changed));
@@ -755,6 +769,8 @@ impl Node {
         Err(e) => break Err(e),
       }
     };
+    surveying.abort();
+    let _ = surveying.await;
     node.publisher.stop();
     stopping.notify_one();
     let _ = control.await;

@@ -1,8 +1,8 @@
 //! The node's answers as the interface reads them in JSON.
 
 use kimquy_node::{
-  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FolderReport, HolderStanding, Names,
-  Need, Origin, Overview, StoredFile, Value, Waiting, option_info,
+  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, Files, FolderReport, HolderStanding,
+  Names, Need, Origin, Overview, Route, StoredFile, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -77,6 +77,18 @@ pub(crate) fn overview(overview: &Overview) -> Json {
   })
 }
 
+/// How a connection reaches a peer: its IP address, or the relay between.
+fn route(route: &Route) -> Json {
+  match route {
+    Route::Direct(address) => json!({ "address": address.to_string(), "relay": null }),
+    Route::Relay(url) => json!({ "address": null, "relay": url }),
+  }
+}
+
+fn files(files: &Files) -> Json {
+  json!({ "count": files.count, "bytes": files.bytes })
+}
+
 fn file_status(file: &FileStatus) -> Json {
   json!({
     "content": file.content.to_string(),
@@ -102,15 +114,24 @@ pub(crate) fn status(status: &CatalogStatus) -> Json {
       },
       "answered": h.answered,
       "provenSince": h.proven_since,
+      "declaredCountry": h.declared.country,
+      "route": h.route.as_ref().map(route),
     })
   });
   json!({
     "holders": holders.collect::<Vec<_>>(),
     "files": status.files,
+    "checked": status.checked(),
     "piecesPerGroup": status.shards_per_group,
     "belowTarget": status.below_target,
-    "needsSource": status.needs_source,
-    "unknown": status.unknown,
+    "needsSource": status.needs_source(),
+    "spread": {
+      "enough": files(&status.spread.enough),
+      "below": files(&status.spread.below),
+      "critical": files(&status.spread.critical),
+      "lost": files(&status.spread.lost),
+      "unknown": files(&status.spread.unknown),
+    },
     "weakest": status.weakest.as_ref().map(file_status),
     "listed": status.listed.iter().map(file_status).collect::<Vec<_>>(),
   })

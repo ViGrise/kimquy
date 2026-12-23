@@ -316,9 +316,16 @@ fn print_status(status: &CatalogStatus) {
       if h.answered { "" } else { "  no answer" }
     );
   }
+  if status.checked() < status.files {
+    println!(
+      "checked {} of {} files so far, a random sample; a running node checks the rest",
+      status.checked(),
+      status.files
+    );
+  }
   println!(
     "files: {}, below target: {}, layout unknown: {}",
-    status.files, status.below_target, status.unknown
+    status.files, status.below_target, status.spread.unknown.count
   );
   for f in &status.listed {
     let needs = if f.fewest_live < f.data {

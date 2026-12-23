@@ -10,6 +10,7 @@ use std::net::Ipv4Addr;
 use common::mmdb::{asn, country, database};
 use kimquy_catalog::{License, PublisherParams};
 use kimquy_erasure::CodingParams;
+use kimquy_net::Route;
 use kimquy_node::locate::Location;
 use kimquy_node::{FileInfo, HolderStanding, Node, NodeConfig};
 
@@ -93,7 +94,13 @@ async fn a_holder_that_declares_nothing_is_counted_where_it_is_seen() -> TestRes
   assert_eq!(other.counted, vietnam, "{other:?}");
   assert!(other.answered);
   assert_ne!(other.standing, HolderStanding::Lost);
-  assert_eq!((status.files, status.unknown), (1, 0));
+  assert_eq!((status.files, status.checked()), (1, 1));
+  assert_eq!(status.spread.unknown.count, 0);
+  assert_eq!(
+    other.route,
+    Some(Route::Direct(Ipv4Addr::LOCALHOST.into())),
+    "{other:?}"
+  );
 
   // A follower that audits no holder counts no shard as live.
   let follower_folder = tempfile::tempdir()?;
@@ -160,6 +167,10 @@ async fn a_publisher_without_enough_holders_is_alerted_once_a_day() -> TestResul
     .find(|a| a.catalog == catalog)
     .ok_or("no alert")?;
   assert_eq!((alert.holders, alert.needed), (1, 4), "{alert:?}");
+  // It holds all it can, so nothing is below target, and still one more
+  // loss ends the file.
+  let status = publisher.status(catalog).await?;
+  assert_eq!((status.below_target, status.spread.critical.count), (0, 1));
   assert!(publisher.upkeep().await?.alerts.is_empty());
   publisher.shutdown().await?;
   Ok(())

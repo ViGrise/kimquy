@@ -41,12 +41,13 @@ pub use folder::{
   SIDECAR_SUFFIX,
 };
 pub use import::{Imported, Importer};
+pub use kimquy_net::Route;
 pub use license::{license_from, parse_license, parse_source};
 pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
   ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
-  FileStatus, HolderStanding, HolderStatus, MAX_LISTED, Need, Node, Overview, ReadReport,
-  Replication, SEARCH_FOLDER, Upkeep,
+  FileStatus, Files, HolderStanding, HolderStatus, MAX_LISTED, Need, Node, Overview, ReadReport,
+  Replication, SEARCH_FOLDER, Spread, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};
