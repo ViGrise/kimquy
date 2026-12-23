@@ -56,12 +56,14 @@ export default function CatalogsPage() {
       cell: ({ catalog, name, color }) => (
         <span className='flex items-center gap-2'>
           <span className='size-2.5 shrink-0' style={{ background: color }} />
-          <Link to={catalogPath(catalog.id)} className='hover:text-accent'>
-            {name}
-          </Link>
-          {catalog.waiting > 0 && (
-            <Pill tone='warn'>{t("catalogs.waiting", { count: catalog.waiting })}</Pill>
-          )}
+          <span className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
+            <Link to={catalogPath(catalog.id)} className='hover:text-accent'>
+              {name}
+            </Link>
+            {catalog.waiting > 0 && (
+              <Pill tone='warn'>{t("catalogs.waiting", { count: catalog.waiting })}</Pill>
+            )}
+          </span>
         </span>
       ),
       className: "w-[32%]",
@@ -71,6 +73,7 @@ export default function CatalogsPage() {
       name: t("catalogs.column.role"),
       value: ({ catalog }) => t(`catalogs.role.${roleOf(catalog)}`),
       cell: ({ catalog }) => t(`catalogs.role.${roleOf(catalog)}`),
+      className: "whitespace-nowrap",
     },
     {
       id: "health",
