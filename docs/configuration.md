@@ -141,6 +141,9 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | `guest.listen` (address and port where `kimquy run` serves the [page for guests](production.md#page-for-guests), who need no access token; refused with `network.address = "relay-only"`, and it differs from `web.listen`) | global | none: not served |
 | `guest.show` (whether guests see a catalog of files) | global, catalog | off |
 | `guest.downloads` (files guests may download: `none`; `whole`, those the node keeps whole; `all`, also those it reads from other holders as a guest asks, under licenses `licenses.allow` accepts) | global, catalog | `whole` |
+| `guest.show_node` (whether guests see the ID and version of the node, the space it uses and how many nodes it knows) | global | off |
+| `guest.show_map` (whether guests see how many nodes it knows in each country, on a map; needs [`ip_data`](#ip_data)) | global | off |
+| `guest.show_invite` (whether guests see the node's invite, with which their nodes join the network through it) | global | off |
 | `guest.total_rate` (bytes per second of all downloads of guests together) | global | 0: no limit |
 | `guest.download_rate` (bytes per second of each download) | global | 0: no limit |
 | `guest.downloads_at_once` (downloads that run side by side; further guests are asked to try again) | global | 8 |

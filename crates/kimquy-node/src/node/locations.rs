@@ -13,7 +13,7 @@ impl Node {
   /// The location this node declares in its holder records: that of its
   /// first direct address the IP data knows, or for a node without direct
   /// addresses, that of its home relay, which is where peers see it.
-  pub(super) async fn own_location(&self) -> Location {
+  pub(crate) async fn own_location(&self) -> Location {
     if !self.ip_data().1.is_some() {
       return Location::default();
     }

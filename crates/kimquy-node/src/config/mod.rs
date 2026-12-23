@@ -333,6 +333,11 @@ impl NodeConfig {
     })
   }
 
+  /// Whether guests see what the option `name` shows of the node itself.
+  pub(crate) fn shows_guests(&self, name: &str) -> Result<bool, NodeError> {
+    self.flag(name, Scope::Global)
+  }
+
   /// `guest.total_rate` and `guest.download_rate`: bytes per second of all
   /// downloads of guests together, and of each one; 0 for no limit.
   pub fn guest_rates(&self) -> Result<(u64, u64), NodeError> {

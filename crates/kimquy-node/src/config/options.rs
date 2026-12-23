@@ -681,6 +681,32 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::Text("whole".into()),
   },
+  // What guests see of the node itself: its ID, version, space and how many
+  // nodes it knows; the countries of those nodes; and its invite.
+  OptionSpec {
+    name: "guest.show_node",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(false),
+  },
+  OptionSpec {
+    name: "guest.show_map",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(false),
+  },
+  OptionSpec {
+    name: "guest.show_invite",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(false),
+  },
   // Bytes per second of all downloads of guests together, and of each one; 0
   // for no limit. Then how many may run side by side.
   OptionSpec {

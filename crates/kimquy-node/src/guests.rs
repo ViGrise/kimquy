@@ -4,7 +4,7 @@
 //! answers. They come from a list kept in memory that is built once per
 //! version of a catalog, so many guests cost little.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -18,11 +18,16 @@ use tokio::task::JoinHandle;
 
 use crate::listing::page;
 use crate::mount::{FileReader, open_file};
-use crate::{GuestDownloads, Node, NodeConfig, NodeError, SEARCH_FOLDER, Spread, Subfolder, lock};
+use crate::{
+  GuestDownloads, Node, NodeConfig, NodeError, Overview, SEARCH_FOLDER, Spread, Subfolder, lock,
+};
 
 /// How long the health of a catalog is told before its holders are asked
 /// again.
 const HEALTH_AGE: Duration = Duration::from_secs(15 * 60);
+
+/// How long what is told of the node itself is kept.
+const OVERVIEW_AGE: Duration = Duration::from_secs(60);
 
 /// Most files a search returns.
 const HITS: usize = 50;
@@ -113,6 +118,38 @@ pub struct GuestHealth {
   pub checked: u64,
   /// How many of them have enough live shards.
   pub spread: Spread,
+}
+
+/// What guests see of the node itself. What the operator does not show is
+/// `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuestNode {
+  /// The node at a glance (`guest.show_node`).
+  pub about: Option<AboutNode>,
+  /// Where the nodes it knows are (`guest.show_map`).
+  pub map: Option<GuestMap>,
+  /// Its invite, once peers can reach it (`guest.show_invite`).
+  pub invite: Option<String>,
+}
+
+/// A node at a glance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AboutNode {
+  /// Its public key.
+  pub public_key: [u8; 32],
+  /// Bytes its store takes for catalogs.
+  pub used: u64,
+  /// Nodes it knows.
+  pub contacts: u64,
+}
+
+/// The nodes a node knows, by country alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestMap {
+  /// The country of the node itself.
+  pub country: Option<String>,
+  /// How many nodes it knows in each country, by ISO 3166-1 alpha-2 code.
+  pub countries: BTreeMap<String, u64>,
 }
 
 /// What a folder of a catalog holds, by name.
@@ -217,6 +254,8 @@ pub struct Guests {
   node: Mutex<Weak<Node>>,
   shown: Mutex<HashMap<CatalogId, Arc<Shown>>>,
   health: Mutex<HashMap<CatalogId, Health>>,
+  /// The overview of the node, and when it was read.
+  overview: Mutex<Option<(Instant, Arc<Overview>)>>,
   total: Throttle,
   running: Arc<AtomicU64>,
 }
@@ -230,6 +269,7 @@ impl Guests {
   /// Stops answering, and lets go of the node.
   pub(crate) fn close(&self) {
     *lock(&self.node) = Weak::new();
+    *lock(&self.overview) = None;
     for (_, health) in lock(&self.health).drain() {
       if let Some(asking) = health.asking {
         asking.abort();
@@ -244,6 +284,56 @@ impl Guests {
   /// What the node calls itself (`network.name`).
   pub fn name(&self) -> Option<String> {
     self.node().ok()?.config().node_name().ok().flatten()
+  }
+
+  /// What the operator shows of the node itself.
+  pub fn about_node(&self, runtime: &Handle) -> Result<GuestNode, GuestError> {
+    let node = self.node()?;
+    let config = node.config();
+    let (about, map, invite) = (
+      config.shows_guests("guest.show_node")?,
+      config.shows_guests("guest.show_map")?,
+      config.shows_guests("guest.show_invite")?,
+    );
+    if !(about || map || invite) {
+      return Ok(GuestNode::default());
+    }
+    let overview = self.overview(&node)?;
+    Ok(GuestNode {
+      about: about.then(|| AboutNode {
+        public_key: overview.public_key,
+        used: overview.catalogs.iter().map(|c| c.used).sum(),
+        contacts: overview.contacts,
+      }),
+      map: map.then(|| GuestMap {
+        country: runtime.block_on(node.own_location()).country,
+        countries: overview.contact_countries.clone(),
+      }),
+      invite: overview.invite.clone().filter(|_| invite),
+    })
+  }
+
+  /// Whether the operator shows anything of the node itself.
+  pub fn shows_node(&self) -> bool {
+    let Ok(node) = self.node() else { return false };
+    let config = node.config();
+    ["guest.show_node", "guest.show_map", "guest.show_invite"]
+      .iter()
+      .any(|name| config.shows_guests(name).unwrap_or(false))
+  }
+
+  /// The overview, read at most once per [`OVERVIEW_AGE`], since it goes
+  /// through the store.
+  fn overview(&self, node: &Node) -> Result<Arc<Overview>, GuestError> {
+    let mut known = lock(&self.overview);
+    if let Some((at, overview)) = &*known
+      && at.elapsed() < OVERVIEW_AGE
+    {
+      return Ok(Arc::clone(overview));
+    }
+    let overview = Arc::new(node.overview()?);
+    *known = Some((Instant::now(), Arc::clone(&overview)));
+    Ok(overview)
   }
 
   /// `catalog` as guests see it now.

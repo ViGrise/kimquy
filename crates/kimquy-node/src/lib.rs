@@ -42,7 +42,8 @@ pub use folder::{
   SIDECAR_SUFFIX,
 };
 pub use guests::{
-  GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth, Guests,
+  AboutNode, GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth,
+  GuestMap, GuestNode, Guests,
 };
 pub use import::{Imported, Importer};
 pub use kimquy_net::Route;

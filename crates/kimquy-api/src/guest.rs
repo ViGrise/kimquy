@@ -3,7 +3,8 @@
 //!
 //! [`GuestCall`] lists those calls, apart from [`crate::Call`], so a call
 //! added there never reaches guests. None changes anything, and the answers
-//! carry no address, path or key of a node. Files are sent as they are read,
+//! carry no address, path or key, except those of this node that its operator
+//! shows. Files are sent as they are read,
 //! so a download leaves nothing on the disk of the node.
 
 use std::ops::Range;
@@ -28,7 +29,7 @@ use tokio::runtime::Handle;
 use tokio_util::io::ReaderStream;
 
 use crate::http::{attachment, failure, with_interface};
-use crate::view::files as counted;
+use crate::view::{files as counted, hex};
 
 /// Bytes read and sent at a time.
 const PIECE: usize = 256 << 10;
@@ -48,6 +49,8 @@ const PATIENCE: Duration = Duration::from_secs(60);
 pub enum GuestCall {
   /// The catalogs shown to guests.
   Catalogs,
+  /// What the operator shows of the node itself.
+  Node,
   /// How safe the files of a catalog are; null until it is known.
   Health {
     /// The catalog.
@@ -96,7 +99,12 @@ fn refusal(error: &GuestError) -> Response {
 }
 
 async fn site(State(guests): State<Arc<Guests>>) -> Response {
-  Json(json!({ "guest": true, "name": guests.name() })).into_response()
+  Json(json!({
+    "guest": true,
+    "name": guests.name(),
+    "showsNode": guests.shows_node(),
+  }))
+  .into_response()
 }
 
 fn catalog_id(text: &str) -> Result<CatalogId, GuestError> {
@@ -116,6 +124,22 @@ async fn call(State(guests): State<Arc<Guests>>, Json(call): Json<GuestCall>) ->
 fn answer(guests: &Arc<Guests>, call: GuestCall, runtime: &Handle) -> Result<Value, GuestError> {
   Ok(match call {
     GuestCall::Catalogs => guests.catalogs()?.iter().map(catalog).collect(),
+    GuestCall::Node => {
+      let shown = guests.about_node(runtime)?;
+      json!({
+        "about": shown.about.map(|about| json!({
+          "publicKey": hex(&about.public_key),
+          "version": kimquy_node::VERSION,
+          "used": about.used,
+          "contacts": about.contacts,
+        })),
+        "map": shown.map.map(|map| json!({
+          "country": map.country,
+          "countries": map.countries,
+        })),
+        "invite": shown.invite,
+      })
+    }
     GuestCall::Health { catalog } => {
       let catalog = catalog_id(&catalog)?;
       let known = guests.health(catalog)?;

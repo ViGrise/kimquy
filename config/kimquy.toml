@@ -97,6 +97,15 @@ bind = "0.0.0.0:4433"
 # node keeps whole, or "all" for the others too, which this node reads from
 # other holders as a guest asks.
 #downloads = "whole"
+# Whether guests see the ID and version of this node, the space it uses and how
+# many other nodes it knows.
+#show_node = false
+# Whether guests see a map of the countries of the nodes this node knows, by
+# number and without their addresses. It needs IP data.
+#show_map = false
+# Whether guests see the invite of this node, with which their own nodes join
+# the network through it.
+#show_invite = false
 # Bytes per second of all downloads of guests together; 0 for no limit.
 #total_rate = 0
 # Bytes per second of each download; 0 for no limit.

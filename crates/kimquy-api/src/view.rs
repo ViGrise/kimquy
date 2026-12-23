@@ -9,7 +9,7 @@ use kimquy_node::{
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
   bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

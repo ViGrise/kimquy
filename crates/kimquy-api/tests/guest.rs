@@ -227,6 +227,23 @@ fn look(store: &Path, work: &Path, config: &Path, base_config: &str, base: &str)
     start.elapsed()
   );
 
+  // Of the node itself, guests see each part the operator shows.
+  let (_, hidden) = ask(base, "node", Value::Null)?;
+  assert_eq!(
+    hidden,
+    json!({ "about": null, "map": null, "invite": null })
+  );
+  set("[guest]\nshow_node = true\n")?;
+  let (_, node) = ask(base, "node", Value::Null)?;
+  assert_eq!(node["about"]["publicKey"].as_str().map(str::len), Some(64));
+  assert!(node["about"]["used"].as_u64() > Some(0), "{node}");
+  assert!(node["map"].is_null() && node["invite"].is_null(), "{node}");
+  set("[guest]\nshow_invite = true\nshow_map = true\n")?;
+  let (_, node) = ask(base, "node", Value::Null)?;
+  assert!(node["about"].is_null(), "{node}");
+  assert!(node["invite"].is_string(), "{node}");
+  assert_eq!(node["map"]["countries"], json!({}));
+
   // A blocked file disappears, and a removed one too.
   set(&format!(
     "[blocklist]\nlocal = [\"{drum}\"]\n\n{}",
