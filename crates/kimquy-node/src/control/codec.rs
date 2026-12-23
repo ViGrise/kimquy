@@ -12,7 +12,8 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};
 
 use super::transfers::{
-  decode_details, decode_flow, decode_transfers, encode_details, encode_transfers,
+  decode_details, decode_flow, decode_map, decode_transfers, encode_details, encode_map,
+  encode_transfers,
 };
 use crate::locate::Location;
 use crate::{
@@ -211,7 +212,10 @@ pub(super) fn encode_request(
     Request::Needs => map.text("op", "needs"),
     Request::Restart => map.text("op", "restart"),
     Request::Overview => map.text("op", "overview"),
-    Request::FileTransfers => map.text("op", "file-transfers"),
+    Request::NetworkMap => map.text("op", "network-map"),
+    Request::FileTransfers { with } => map
+      .text("op", "file-transfers")
+      .opt("with", with.map(|peer| Value::Text(peer.to_string()))),
     Request::FileTransfer { content, flow } => map
       .text("op", "file-transfer")
       .bytes("content", &content.0)
@@ -403,7 +407,14 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     "needs" => Request::Needs,
     "restart" => Request::Restart,
     "overview" => Request::Overview,
-    "file-transfers" => Request::FileTransfers,
+    "network-map" => Request::NetworkMap,
+    "file-transfers" => Request::FileTransfers {
+      with: fields
+        .text_opt("with")
+        .map_err(cbor)?
+        .map(|peer| peer.parse())
+        .transpose()?,
+    },
     "file-transfer" => Request::FileTransfer {
       content: ContentId(fields.hash("content").map_err(cbor)?),
       flow: decode_flow(&fields.text("flow").map_err(cbor)?)?,
@@ -471,6 +482,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::FileTransfers(transfers)) => {
       MapBuilder::new().value("transfers", encode_transfers(transfers))
     }
+    Ok(Reply::NetworkMap(map)) => MapBuilder::new().value("map", encode_map(map)),
     Ok(Reply::FileTransfer(details)) => MapBuilder::new()
       .bool("moving", details.is_some())
       .opt("transfer", details.as_ref().map(encode_details)),
@@ -672,6 +684,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(transfers) = fields.array_opt("transfers").map_err(cbor)? {
     return Ok(Reply::FileTransfers(decode_transfers(transfers)?));
+  }
+  if let Some(map) = fields.take_opt("map") {
+    return Ok(Reply::NetworkMap(decode_map(map)?));
   }
   if fields.bool_opt("moving").map_err(cbor)?.is_some() {
     let details = fields.take_opt("transfer").map(decode_details);

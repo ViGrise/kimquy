@@ -199,9 +199,12 @@ impl Commands {
       Request::Reload { .. } | Request::Restart => Err(NodeError::Unavailable(
         "no node runs on this store; it reads the configuration file as it starts".into(),
       )),
-      Request::FileTransfers | Request::FileTransfer { .. } | Request::Overview => Err(
-        NodeError::Unavailable("no node runs on this store; start it with kimquy run".into()),
-      ),
+      Request::FileTransfers { .. }
+      | Request::FileTransfer { .. }
+      | Request::NetworkMap
+      | Request::Overview => Err(NodeError::Unavailable(
+        "no node runs on this store; start it with kimquy run".into(),
+      )),
       Request::Status { .. } => Err(NodeError::Unavailable(
         "a catalog's status needs the network, which only a running node has".into(),
       )),

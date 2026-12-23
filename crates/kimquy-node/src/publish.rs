@@ -242,8 +242,13 @@ pub enum Request {
   /// Reports what the node does at a glance; see [`crate::Node::overview`].
   /// Only a running node answers it.
   Overview,
-  /// The files on their way to and from the node.
-  FileTransfers,
+  /// The files on their way to and from the node, or only those of one peer.
+  FileTransfers {
+    /// The peer.
+    with: Option<crate::PeerId>,
+  },
+  /// The contacts of the node and the peers it transfers files with.
+  NetworkMap,
   /// One of them, with its peers.
   FileTransfer {
     /// The file.
@@ -313,6 +318,8 @@ pub enum Reply {
   FileTransfers(Vec<crate::FileTransfer>),
   /// One of them, with its peers, unless it ended.
   FileTransfer(Option<crate::TransferDetails>),
+  /// Contacts and transfer peers with their countries.
+  NetworkMap(crate::NetworkMap),
   /// A catalog's holders and durability.
   Status(crate::CatalogStatus),
   /// Catalogs that need holders.

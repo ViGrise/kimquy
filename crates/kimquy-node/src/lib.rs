@@ -46,8 +46,9 @@ pub use license::{license_from, parse_license, parse_source};
 pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
   ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
-  FileStatus, FileTransfer, Files, Flow, HolderStanding, HolderStatus, MAX_LISTED, Need, Node,
-  Overview, ReadReport, Replication, SEARCH_FOLDER, Spread, TransferDetails, TransferPeer, Upkeep,
+  FileStatus, FileTransfer, Files, Flow, HolderStanding, HolderStatus, MAX_LISTED, MapNode, Need,
+  NetworkMap, Node, Overview, PeerId, ReadReport, Replication, SEARCH_FOLDER, Spread,
+  TransferDetails, TransferPeer, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};

@@ -29,6 +29,7 @@ mod ip_download;
 mod leftovers;
 mod locations;
 mod needs;
+mod network_map;
 mod overview;
 mod pace;
 mod ratings;
@@ -41,8 +42,9 @@ mod status;
 mod survey;
 
 pub(crate) use file_transfers::TransferBook;
-pub use file_transfers::{FileTransfer, Flow, TransferDetails, TransferPeer};
+pub use file_transfers::{FileTransfer, Flow, PeerId, TransferDetails, TransferPeer};
 pub use needs::{ESTABLISHED_AFTER, Need};
+pub use network_map::{MapNode, NetworkMap};
 pub use overview::{Activity, CatalogOverview, Event, Overview};
 pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;

@@ -3,7 +3,9 @@
 //! reads what, so it stays in memory and ends soon after the last byte.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::net::SocketAddr;
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -64,6 +66,44 @@ impl Flow {
   pub fn from_name(name: &str) -> Option<Self> {
     Self::ALL.into_iter().find(|flow| flow.name() == name)
   }
+}
+
+/// Someone a node transfers files with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum PeerId {
+  /// A node, by its public key.
+  Node([u8; 32]),
+  /// A BitTorrent peer, by its address.
+  Address(IpAddr),
+}
+
+impl fmt::Display for PeerId {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Node(key) => key.iter().try_for_each(|byte| write!(f, "{byte:02x}")),
+      Self::Address(address) => address.fmt(f),
+    }
+  }
+}
+
+impl FromStr for PeerId {
+  type Err = NodeError;
+
+  fn from_str(text: &str) -> Result<Self, NodeError> {
+    kimquy_content::read_hex(text)
+      .map(Self::Node)
+      .or_else(|| text.parse().ok().map(Self::Address))
+      .ok_or_else(|| NodeError::Refused(format!("{text} is no public key or IP address")))
+  }
+}
+
+/// What goes to and from one peer, over all files.
+#[derive(Debug, Default)]
+pub(super) struct PeerRates {
+  pub(super) route: Option<Route>,
+  pub(super) files: u64,
+  pub(super) down: u64,
+  pub(super) up: u64,
 }
 
 /// A file on its way.
@@ -478,9 +518,13 @@ fn cells(groups: &[bool]) -> Vec<u8> {
 }
 
 impl TransferBook {
-  /// The transfers under way, without the catalogs that list them, and what
-  /// `wanted` asks of one.
-  fn shown(&self, wanted: Option<Key>) -> (Vec<FileTransfer>, Option<TransferDetails>) {
+  /// The transfers under way, those `with` one peer when it is given,
+  /// without the catalogs that list them, and what `wanted` asks of one.
+  fn shown(
+    &self,
+    wanted: Option<Key>,
+    with: Option<PeerId>,
+  ) -> (Vec<FileTransfer>, Option<TransferDetails>) {
     let now = self.second(Instant::now());
     let mut transfers = lock(&self.transfers);
     transfers.retain(|_, transfer| transfer.is_shown(now));
@@ -520,6 +564,19 @@ impl TransferBook {
       let rate = |of: fn(&SwarmMeters) -> &Meter| -> u64 {
         swarm.iter().map(|meters| of(meters).rate(now)).sum()
       };
+      let takes_part = match with {
+        Some(PeerId::Node(key)) => transfer
+          .peers
+          .get(&key)
+          .is_some_and(|peer| peer.is_shown(now)),
+        Some(PeerId::Address(ip)) => swarm
+          .iter()
+          .any(|meters| meters.peers.keys().any(|address| address.ip() == ip)),
+        None => true,
+      };
+      if !takes_part {
+        continue;
+      }
       let nodes = || transfer.peers.iter().filter(|(_, peer)| peer.is_shown(now));
       let file = FileTransfer {
         content: key.0,
@@ -578,16 +635,49 @@ impl TransferBook {
   }
 }
 
+impl TransferBook {
+  /// Every peer that took part in a transfer a moment ago.
+  fn peers(&self) -> HashMap<PeerId, PeerRates> {
+    let now = self.second(Instant::now());
+    let mut peers: HashMap<PeerId, PeerRates> = HashMap::new();
+    for transfer in lock(&self.transfers).values() {
+      for (key, peer) in transfer.peers.iter().filter(|(_, peer)| peer.is_shown(now)) {
+        let rates = peers.entry(PeerId::Node(*key)).or_default();
+        rates.route = peer.route.clone().or(rates.route.take());
+        rates.files += 1;
+        rates.down += peer.down.rate(now);
+        rates.up += peer.up.rate(now);
+      }
+    }
+    for (_, meters) in lock(&self.swarms).seen.values() {
+      for (address, peer) in &meters.peers {
+        let rates = peers.entry(PeerId::Address(address.ip())).or_default();
+        rates.route = Some(Route::Direct(address.ip()));
+        rates.files += 1;
+        rates.down += peer.down.rate(now);
+        rates.up += peer.up.rate(now);
+      }
+    }
+    peers
+  }
+}
+
 impl Node {
   /// The files on their way to and from this node, the fastest first, at
-  /// most 500.
-  pub fn file_transfers(&self) -> Result<Vec<FileTransfer>, NodeError> {
+  /// most 500; only those a peer takes part in when `with` names one.
+  pub fn file_transfers(&self, with: Option<PeerId>) -> Result<Vec<FileTransfer>, NodeError> {
     self.transfers.look(self.bittorrent().swarms());
-    let mut transfers = self.transfers.shown(None).0;
+    let mut transfers = self.transfers.shown(None, with).0;
     for transfer in &mut transfers {
       transfer.listed = self.listed(transfer.content)?;
     }
     Ok(transfers)
+  }
+
+  /// The peers this node transfers files with, with their rates.
+  pub(super) fn transfer_peers(&self) -> HashMap<PeerId, PeerRates> {
+    self.transfers.look(self.bittorrent().swarms());
+    self.transfers.peers()
   }
 
   /// The transfer of `content` for `flow` with its peers; `None` once it
@@ -598,7 +688,7 @@ impl Node {
     flow: Flow,
   ) -> Result<Option<TransferDetails>, NodeError> {
     self.transfers.look(self.bittorrent().swarms());
-    let Some(mut details) = self.transfers.shown(Some((content, flow))).1 else {
+    let Some(mut details) = self.transfers.shown(Some((content, flow)), None).1 else {
       return Ok(None);
     };
     details.transfer.listed = self.listed(content)?;
@@ -663,11 +753,11 @@ mod tests {
     assert!(lock(&book.transfers).is_empty());
 
     let running = book.begin(content, Flow::Holding, 3);
-    assert!(book.shown(None).0.is_empty());
+    assert!(book.shown(None, None).0.is_empty());
     book.received(content, Flow::Holding, [2; 32], None, 10, Instant::now());
     running.done(1);
     drop(running);
-    let groups = book.shown(None).0.first().map(|file| file.groups);
+    let groups = book.shown(None, None).0.first().map(|file| file.groups);
     assert_eq!(groups, Some(Some((1, 3))));
   }
 
@@ -684,9 +774,17 @@ mod tests {
       book.sent(one, peer, None, 10, Instant::now());
     }
     assert_eq!(lock(&book.transfers).len(), MOST_FILES);
-    let (shown, details) = book.shown(Some((one, Flow::Serving)));
+    let (shown, details) = book.shown(Some((one, Flow::Serving)), None);
     assert_eq!(shown.len(), LISTED);
     let details = details.map(|details| (details.peers.len(), details.transfer.sent));
+    // Each peer is asked about on its own, and one that sent for the first
+    // file alone takes part in no other.
+    let first = PeerId::Node(*blake3::hash(&0_u32.to_be_bytes()).as_bytes());
+    assert_eq!(book.shown(None, Some(first)).0.len(), 1);
+    assert_eq!(
+      book.peers()[&PeerId::Node([1; 32])].files,
+      MOST_FILES as u64
+    );
     // Every byte counts, also those of peers that are not listed.
     assert_eq!(details, Some((MOST_PEERS, 30_010)));
   }

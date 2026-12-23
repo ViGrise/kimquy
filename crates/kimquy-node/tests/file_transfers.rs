@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use kimquy_catalog::{License, PublisherParams};
 use kimquy_erasure::CodingParams;
-use kimquy_node::{ControlClient, FileInfo, Flow, Node, NodeConfig, Reply, Request, Route};
+use kimquy_node::{ControlClient, FileInfo, Flow, Node, NodeConfig, PeerId, Reply, Request, Route};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -63,7 +63,7 @@ async fn both_ends_of_a_read_show_it_while_it_runs() -> TestResult {
   )
   .await?;
   reader.upkeep().await?;
-  assert!(reader.file_transfers()?.is_empty());
+  assert!(reader.file_transfers(None)?.is_empty());
 
   let reader = Arc::new(reader);
   let out = work.path().join("read.bin");
@@ -98,6 +98,19 @@ async fn both_ends_of_a_read_show_it_while_it_runs() -> TestResult {
   assert_eq!(holder.public_key, Some(publisher.network().public_key()));
   let loopback = Some(Route::Direct(Ipv4Addr::LOCALHOST.into()));
   assert_eq!(holder.route, loopback);
+  let publisher_id = PeerId::Node(publisher.network().public_key());
+  assert_eq!(reader.file_transfers(Some(publisher_id))?.len(), 1);
+  assert!(
+    reader
+      .file_transfers(Some(PeerId::Node([9; 32])))?
+      .is_empty()
+  );
+  let map = reader.network_map();
+  let [node] = &map.nodes[..] else {
+    return Err(format!("{map:?}").into());
+  };
+  assert_eq!((node.id, node.contact, node.files), (publisher_id, true, 1));
+  assert!(node.down > 0, "{node:?}");
   reading.await??;
   assert_eq!(fs::read(&out)?, bytes);
 
@@ -123,7 +136,7 @@ async fn both_ends_of_a_read_show_it_while_it_runs() -> TestResult {
       Err(kimquy_node::NodeError::Unavailable("no node".into()))
     })
   };
-  let Reply::FileTransfers(serving) = ask(Request::FileTransfers).await?? else {
+  let Reply::FileTransfers(serving) = ask(Request::FileTransfers { with: None }).await?? else {
     return Err("no list of transfers".into());
   };
   let [file] = &serving[..] else {
@@ -143,6 +156,12 @@ async fn both_ends_of_a_read_show_it_while_it_runs() -> TestResult {
     Some(reader.network().public_key())
   );
   assert_eq!(details.peers[0].route, loopback);
+  let Reply::NetworkMap(map) = ask(Request::NetworkMap).await?? else {
+    return Err("no map".into());
+  };
+  let reader_id = PeerId::Node(reader.network().public_key());
+  let served = map.nodes.iter().find(|node| node.id == reader_id);
+  assert_eq!(served.map(|node| node.files), Some(1), "{map:?}");
   let _ = stop.send(());
   running.await??;
   Arc::into_inner(reader)

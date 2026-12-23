@@ -24,7 +24,14 @@ pub enum Call {
   /// The node's catalogs, space and recent activity.
   Overview,
   /// The files on their way to and from the node.
-  FileTransfers,
+  FileTransfers {
+    /// Only those of this peer: the public key of a node, or an IP address.
+    #[serde(default)]
+    with: Option<String>,
+  },
+  /// The contacts of the node and the peers it transfers files with, with
+  /// their countries and rates.
+  NetworkMap,
   /// One of them, with its peers and progress; `null` once it ended.
   FileTransfer {
     /// The file.

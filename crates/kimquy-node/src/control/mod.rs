@@ -161,11 +161,17 @@ async fn answer(
       .map_err(|e| e.to_string())
       .and_then(|overview| overview.map_err(|e| e.to_string()))
       .map(Reply::Overview),
-    Ok(Request::FileTransfers) => tokio::task::spawn_blocking(move || node.file_transfers())
+    Ok(Request::NetworkMap) => tokio::task::spawn_blocking(move || node.network_map())
       .await
-      .map_err(|e| e.to_string())
-      .and_then(|transfers| transfers.map_err(|e| e.to_string()))
-      .map(Reply::FileTransfers),
+      .map(Reply::NetworkMap)
+      .map_err(|e| e.to_string()),
+    Ok(Request::FileTransfers { with }) => {
+      tokio::task::spawn_blocking(move || node.file_transfers(with))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|transfers| transfers.map_err(|e| e.to_string()))
+        .map(Reply::FileTransfers)
+    }
     Ok(Request::FileTransfer { content, flow }) => {
       tokio::task::spawn_blocking(move || node.file_transfer(content, flow))
         .await

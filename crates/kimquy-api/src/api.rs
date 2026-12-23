@@ -162,8 +162,15 @@ impl Api {
         Reply::Overview(overview) => Ok(view::overview(&overview)),
         _ => Err(unexpected()),
       },
-      Call::FileTransfers => match self.ask(&Request::FileTransfers)? {
-        Reply::FileTransfers(transfers) => Ok(transfers.iter().map(view::transfer).collect()),
+      Call::FileTransfers { with } => {
+        let with = with.map(|peer| peer.parse()).transpose()?;
+        match self.ask(&Request::FileTransfers { with })? {
+          Reply::FileTransfers(transfers) => Ok(transfers.iter().map(view::transfer).collect()),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::NetworkMap => match self.ask(&Request::NetworkMap)? {
+        Reply::NetworkMap(map) => Ok(view::network_map(&map)),
         _ => Err(unexpected()),
       },
       Call::FileTransfer { content, flow } => {

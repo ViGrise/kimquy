@@ -2,8 +2,8 @@
 
 use kimquy_node::{
   Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
-  HolderStanding, Names, Need, Origin, Overview, Route, StoredFile, TransferDetails, Value,
-  Waiting, option_info,
+  HolderStanding, Names, Need, NetworkMap, Origin, Overview, Route, StoredFile, TransferDetails,
+  Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -84,6 +84,21 @@ fn route(route: &Route) -> Json {
     Route::Direct(address) => json!({ "address": address.to_string(), "relay": null }),
     Route::Relay(url) => json!({ "address": null, "relay": url }),
   }
+}
+
+pub(crate) fn network_map(map: &NetworkMap) -> Json {
+  let nodes = map.nodes.iter().map(|node| {
+    json!({
+      "id": node.id.to_string(),
+      "route": node.route.as_ref().map(route),
+      "country": node.country,
+      "contact": node.contact,
+      "files": node.files,
+      "down": node.down,
+      "up": node.up,
+    })
+  });
+  json!({ "country": map.country, "nodes": nodes.collect::<Vec<_>>() })
 }
 
 pub(crate) fn transfer(transfer: &FileTransfer) -> Json {

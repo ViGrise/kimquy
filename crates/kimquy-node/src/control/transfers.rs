@@ -1,4 +1,4 @@
-//! Transfers on the control channel.
+//! Transfers and the network map on the control channel.
 
 use ciborium::Value;
 use kimquy_catalog::CatalogId;
@@ -6,7 +6,7 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
 
 use super::codec::{decode_route, direct_of, invalid, relay_of};
-use crate::{FileTransfer, Flow, NodeError, TransferDetails, TransferPeer};
+use crate::{FileTransfer, Flow, MapNode, NetworkMap, NodeError, TransferDetails, TransferPeer};
 
 fn cbor(e: CborError) -> NodeError {
   invalid(e.0)
@@ -125,5 +125,46 @@ pub(super) fn decode_details(value: Value) -> Result<TransferDetails, NodeError>
     transfer: decode_transfer(fields.take("transfer").map_err(cbor)?)?,
     peers,
     cells: as_bytes(fields.take("cells").map_err(cbor)?, "cells").map_err(cbor)?,
+  })
+}
+
+pub(super) fn encode_map(map: &NetworkMap) -> Value {
+  let text = |text: &Option<String>| text.clone().map(Value::Text);
+  let nodes = map.nodes.iter().map(|node| {
+    MapBuilder::new()
+      .text("id", &node.id.to_string())
+      .opt("address", direct_of(node.route.as_ref()))
+      .opt("relay", relay_of(node.route.as_ref()))
+      .opt("country", text(&node.country))
+      .bool("contact", node.contact)
+      .uint("files", node.files)
+      .uint("down", node.down)
+      .uint("up", node.up)
+      .build()
+  });
+  MapBuilder::new()
+    .opt("country", text(&map.country))
+    .value("nodes", Value::Array(nodes.collect()))
+    .build()
+}
+
+pub(super) fn decode_map(value: Value) -> Result<NetworkMap, NodeError> {
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let mut nodes = Vec::new();
+  for node in fields.array("nodes").map_err(cbor)? {
+    let mut n = Fields::new(node).map_err(cbor)?;
+    nodes.push(MapNode {
+      id: n.text("id").map_err(cbor)?.parse()?,
+      route: decode_route(&mut n)?,
+      country: n.text_opt("country").map_err(cbor)?,
+      contact: n.bool_opt("contact").map_err(cbor)? == Some(true),
+      files: n.uint("files").map_err(cbor)?,
+      down: n.uint("down").map_err(cbor)?,
+      up: n.uint("up").map_err(cbor)?,
+    });
+  }
+  Ok(NetworkMap {
+    country: fields.text_opt("country").map_err(cbor)?,
+    nodes,
   })
 }
