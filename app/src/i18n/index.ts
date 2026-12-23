@@ -36,6 +36,18 @@ if (!i18next.isInitialized) {
   )
 }
 
+/**
+ * `texts` with the general form of each counted text under its bare key too,
+ * which i18next takes before it turns to English. The system's plural rules
+ * change between versions and may ask for a form that a language file lacks.
+ */
+function withGeneralForms(texts: Record<string, string> = {}): Record<string, string> {
+  const general = Object.entries(texts)
+    .filter(([key]) => key.endsWith("_other"))
+    .map(([key, text]) => [key.slice(0, -"_other".length), text])
+  return { ...Object.fromEntries(general), ...texts }
+}
+
 let wanted: LOCALE = defaultLanguage
 
 /** Loads the texts of `language` and shows them, unless another was asked for since. */
@@ -44,7 +56,7 @@ export async function speak(language: LOCALE): Promise<void> {
   if (!i18next.hasResourceBundle(language, "translation")) {
     try {
       const texts = await TEXTS[`./locales/${language}.json`]?.()
-      i18next.addResourceBundle(language, "translation", texts)
+      i18next.addResourceBundle(language, "translation", withGeneralForms(texts))
     } catch {
       // The texts could not be fetched; the page stays readable as it is.
       return

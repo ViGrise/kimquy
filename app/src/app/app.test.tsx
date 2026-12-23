@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { geoEqualEarth } from "d3-geo"
-import { afterEach, expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
 import i18n, { AS_IS, speak } from "@/i18n"
@@ -30,6 +30,20 @@ const TEXTS = import.meta.glob<Record<string, string>>("../i18n/locales/*.json",
   eager: true,
   import: "default",
 })
+
+/**
+ * Languages whose words stay the same for every number. The system's rules may
+ * still tell numbers apart for them, which differs from one version to another.
+ */
+const ONE_FORM: string[] = [
+  LOCALE.ID_ID,
+  LOCALE.VI_VN,
+  LOCALE.TH_TH,
+  LOCALE.KO_KR,
+  LOCALE.JA_JP,
+  LOCALE.ZH_CN,
+  LOCALE.ZH_TW,
+]
 
 /** The sample node, with what the pages asked of it. */
 function recording(changes: Partial<Client> = {}): [Client, Asked[]] {
@@ -401,7 +415,8 @@ test("every language has every text, with its plural forms and the same values",
   const english = enUS as Record<string, string>
   for (const locale of Object.values(LOCALE)) {
     const texts = TEXTS[`../i18n/locales/${locale}.json`] ?? {}
-    const forms = new Intl.PluralRules(locale).resolvedOptions().pluralCategories
+    const rules = new Intl.PluralRules(locale)
+    const forms = ONE_FORM.includes(locale) ? ["other"] : rules.resolvedOptions().pluralCategories
     const wanted = Object.keys(english).flatMap((key) => {
       if (key.endsWith("_one")) return []
       const base = key.replace(/_other$/, "")
@@ -409,7 +424,6 @@ test("every language has every text, with its plural forms and the same values",
     })
     expect(Object.keys(texts).sort(), locale).toEqual(wanted.map(([key]) => key).sort())
     // A form for one number alone, such as the Arabic dual, may leave the number out.
-    const rules = new Intl.PluralRules(locale)
     const taken = Array.from({ length: 200 }, (_, n) => rules.select(n))
     const alone = forms.filter((form) => taken.filter((one) => one === form).length === 1)
     for (const [key = "", source = ""] of wanted) {
@@ -445,6 +459,14 @@ test("a choice is made with the keys, and Escape leaves it as it was", async () 
   fireEvent.keyDown(box, { key: "Enter" })
   expect(picked()).toBe("vi-VN")
   act(() => useAppearanceStore.setState(useAppearanceStore.getInitialState()))
+})
+
+test("a number whose form a language lacks is told in that language", async () => {
+  const select = vi.spyOn(Intl.PluralRules.prototype, "select").mockReturnValue("one")
+  await speak(LOCALE.VI_VN)
+  expect(i18n.t("common.ago.days", { count: 1 })).toBe("1 ngày trước")
+  select.mockRestore()
+  await speak(LOCALE.EN_US)
 })
 
 test("the first language of the system that the app speaks is used", () => {
