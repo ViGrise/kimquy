@@ -7,7 +7,7 @@ import type {
   SignedChanges,
   WaitingFiles,
 } from "@/services/catalogs/catalogs.type"
-import type { AppState, NetworkMap, Overview, Status } from "@/services/node/node.type"
+import type { AppState, NetworkMap, Overview, Seed, Status } from "@/services/node/node.type"
 import type {
   Changed,
   ConfigCheck,
@@ -30,6 +30,7 @@ export interface Calls extends SignedCalls {
   overview: [undefined, Overview]
   status: [{ catalog: string }, Status]
   networkMap: [undefined, NetworkMap]
+  seeds: [undefined, Seed[]]
   fileTransfers: [{ with?: string }, FileTransfer[]]
   fileTransfer: [{ content: string; flow: Flow }, TransferDetails | null]
   files: [{ catalog: string; after?: string }, FilesPage]

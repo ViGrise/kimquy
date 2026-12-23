@@ -284,7 +284,7 @@ const startingOptions = (): Option[] => [
   option(
     "network.seeds",
     "list",
-    [],
+    ["kimquy1:bGlicmFyeQ", "kimquy1:c2Nob29s-away"],
     "Seeds to join through, in addition to the seeds of the public network.",
   ),
   option("network.bind", "address", "0.0.0.0:4433", "The UDP port peers reach this node on.", {
@@ -364,6 +364,42 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
             (other) => (other.publicKey ?? other.route?.address) === peer,
           ),
       ),
+    seeds: () => {
+      const added = options.find((one) => one.name === "network.seeds")?.value
+      return [
+        ...(Array.isArray(added) ? added : []).map((seed, i) => ({
+          seed,
+          builtIn: false,
+          nodes: [
+            {
+              publicKey: id(120 + i),
+              route: { address: `198.51.100.${80 + i}`, relay: null },
+              country: "DE",
+              // A sample invite that ends in "away" leads to a node that is gone.
+              answered: !seed.endsWith("away"),
+            },
+          ],
+        })),
+        {
+          seed: "seeds.kimquy.org",
+          builtIn: true,
+          nodes: [
+            {
+              publicKey: id(130),
+              route: { address: "203.0.113.9", relay: null },
+              country: "SG",
+              answered: true,
+            },
+            {
+              publicKey: id(131),
+              route: { address: null, relay: "https://relay.example.org/" },
+              country: null,
+              answered: true,
+            },
+          ],
+        },
+      ]
+    },
     networkMap: () =>
       networkMap(options.some((one) => one.name === "ip_data.city" && one.value === true)),
     fileTransfer: ({ content }) => transferDetails(content),

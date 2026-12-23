@@ -774,12 +774,13 @@
     },
     "join": {
       "title": "Join through another node",
-      "inUse_one": "{{count, number}} invite in use at each start",
-      "inUse_other": "{{count, number}} invites in use at each start",
       "invite": "Invite of another node",
       "invitePlaceholder": "kimquy1:…",
       "submit": "Join",
-      "done": "Joining through that node."
+      "done": "Invite added.",
+      "yes": "Joined. That node answered.",
+      "no": "That node did not answer",
+      "noText": "The invite is kept and tried again at each start. Check that the node runs, or ask for a fresh invite."
     },
     "relays": {
       "title": "Relays",
@@ -796,6 +797,34 @@
       "note": "Everything goes through the relays, which is slower. Needs at least one relay.",
       "on": "Other nodes see only your relay.",
       "off": "Direct connections are back."
+    },
+    "tabs": {
+      "overview": "Overview",
+      "invites": "Invites",
+      "contacts": "Contacts",
+      "relays": "Relays"
+    },
+    "seeds": {
+      "title": "Joined through",
+      "note": "This node looks for the network through these when it starts. Once it knows other nodes, it does not depend on them.",
+      "again": "Check again",
+      "asking": "Asking each node",
+      "none": "No invite is in use.",
+      "builtIn": "Built in",
+      "remove": "Remove",
+      "removed": "Invite removed. Nodes it led to stay known until they go away.",
+      "answers": "Answers",
+      "away": "No answer",
+      "unresolved": "The name was not looked up, or lists no node."
+    },
+    "known": {
+      "title": "Contacts",
+      "note": "The nodes this node knows in the network, whether it joined through them or heard of them later.",
+      "loading": "Loading the contacts",
+      "city": "City",
+      "connection": "Connection",
+      "direct": "Direct",
+      "files": "Files moving"
     }
   },
   "settings": {

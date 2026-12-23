@@ -13,7 +13,7 @@ import {
   td,
   th,
 } from "@/components/ui"
-import { ROUTER, catalogPath } from "@/config/router"
+import { ROUTER, catalogPath, networkPath } from "@/config/router"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Activity, Catalog, Status } from "@/services/node/node.type"
 import { catalogName } from "@/utils/catalog"
@@ -266,7 +266,10 @@ function FirstSteps() {
                 count={overview.contacts}
                 components={{
                   link: (
-                    <Link to={ROUTER.NETWORK} className='font-semibold text-forest-600 underline' />
+                    <Link
+                      to={networkPath("invites")}
+                      className='font-semibold text-forest-600 underline'
+                    />
                   ),
                 }}
               />

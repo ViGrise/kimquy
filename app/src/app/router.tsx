@@ -23,6 +23,7 @@ export default function Router() {
         <Route path={ROUTER.TRANSFERS} element={<TransfersPage />} />
         <Route path={ROUTER.PUBLISHING} element={<PublishingPage />} />
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />
+        <Route path={ROUTER.NETWORK_TAB} element={<NetworkPage />} />
         <Route path={ROUTER.SETTINGS} element={<SettingsPage />} />
         <Route path={ROUTER.NOT_FOUND} element={<NotFoundPage />} />
       </Route>

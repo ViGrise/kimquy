@@ -8,10 +8,11 @@ import {
 import { useCallback, useEffect, useRef } from "react"
 import { useClient } from "@/providers/ClientProvider"
 import { useGlobalStore } from "@/stores/useGlobalStore"
-import { MAP_POLL, STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
+import { MAP_POLL, SEEDS_AGE, STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
 import {
   getNetworkMap,
   getOverview,
+  getSeeds,
   getState,
   getStatus,
   restartNode,
@@ -23,6 +24,7 @@ export const NODE_QUERY_KEY = {
   STATE: ["node", "state"] as const,
   OVERVIEW: ["node", "overview"] as const,
   MAP: ["node", "map"] as const,
+  SEEDS: ["node", "seeds"] as const,
   STATUS: (catalog: string) => ["node", "status", catalog] as const,
 }
 
@@ -46,6 +48,35 @@ export function useNetworkMap(live: boolean) {
     refetchInterval: live ? MAP_POLL.live : MAP_POLL.still,
     meta: { live: false },
   })
+}
+
+/** The seeds of the node, each asked whether it is there. */
+export function useSeeds() {
+  const client = useClient()
+  return useQuery({
+    queryKey: NODE_QUERY_KEY.SEEDS,
+    queryFn: () => getSeeds(client),
+    staleTime: SEEDS_AGE,
+    meta: { live: false },
+  })
+}
+
+/** Asks the seeds now, and tells whether the node of `invite` answered. */
+export function useCheckSeed() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useCallback(
+    async (invite: string) => {
+      const seeds = await queryClient.fetchQuery({
+        queryKey: NODE_QUERY_KEY.SEEDS,
+        queryFn: () => getSeeds(client),
+        staleTime: 0,
+      })
+      const found = seeds.find((one) => one.seed === invite)
+      return found?.nodes.some((node) => node.answered) ?? false
+    },
+    [client, queryClient],
+  )
 }
 
 /** The node at a glance, kept on screen while the node restarts. */

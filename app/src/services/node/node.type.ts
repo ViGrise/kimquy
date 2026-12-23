@@ -70,6 +70,20 @@ export interface MapNode {
   up: number
 }
 
+/** An invite or a DNS name the node joins the network through. */
+export interface Seed {
+  seed: string
+  /** Built into the program, so it cannot be removed. */
+  builtIn: boolean
+  /** One for an invite; those that a name lists. */
+  nodes: {
+    publicKey: string
+    route: Route | null
+    country: string | null
+    answered: boolean
+  }[]
+}
+
 export interface NetworkMap {
   /** Where this node is; null without IP data or a direct address. */
   country: string | null

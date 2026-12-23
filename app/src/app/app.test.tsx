@@ -260,6 +260,42 @@ test("peers behind a relay are counted at the relay, without places of their own
   expect(await screen.findByText(/A relay with 3 peers behind it/)).toBeTruthy()
 })
 
+test("joining tells whether the node of the invite answered, and lists it", async () => {
+  const [client, asked] = recording()
+  show(client, "/network/invites")
+  const field = await screen.findByLabelText("Invite of another node")
+  const join = async (invite: string) => {
+    fireEvent.change(field, { target: { value: invite } })
+    const button = screen.getByRole("button", { name: "Join" }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+  }
+  await join("kimquy1:bmV3")
+  expect(await screen.findByText("Joined. That node answered.")).toBeTruthy()
+  await join("kimquy1:b2xk-away")
+  expect(await screen.findByText("That node did not answer")).toBeTruthy()
+
+  // Removing one keeps the others.
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(4))
+  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1] as HTMLElement)
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({
+      options: { "network.seeds": ["kimquy1:bGlicmFyeQ", "kimquy1:bmV3", "kimquy1:b2xk-away"] },
+    }),
+  )
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(3))
+})
+
+test("contacts behind a relay are listed, though no map shows them", async () => {
+  const [client] = recording()
+  show(client, "/network")
+  fireEvent.click(await screen.findByRole("link", { name: /^Contacts/ }))
+  const table = await screen.findByRole("table", { name: "Contacts" })
+  expect(window.location.pathname).toBe("/network/contacts")
+  expect(within(table).getAllByText("relay.example.org").length).toBeGreaterThan(0)
+  expect(screen.getByRole("link", { name: "Network" }).getAttribute("aria-current")).toBe("page")
+})
+
 test("the map draws a longitude and a latitude where the drawn countries are", () => {
   const projection = geoEqualEarth()
     .scale(map.scale)

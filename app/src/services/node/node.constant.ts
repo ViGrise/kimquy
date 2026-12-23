@@ -9,3 +9,6 @@ export const STARTING_POLL = 1000
 
 /** How often the map is asked while it shows what moves, and otherwise, in milliseconds. */
 export const MAP_POLL = { live: 1000, still: 30_000 }
+
+/** How old the answers of the seeds may be before each is asked again. */
+export const SEEDS_AGE = 60_000
