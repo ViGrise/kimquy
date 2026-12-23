@@ -1,6 +1,7 @@
-import { type FormEvent, useState } from "react"
+import type { FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Button, Field, Problem } from "@/components/ui"
+import { useDrafts } from "@/hooks/useDrafts"
 import {
   optionValue,
   useOptionProblem,
@@ -8,21 +9,25 @@ import {
   useSetOptions,
 } from "@/services/options/options.hook"
 
+const NAME = "network.name"
+
 /** The name this node gives itself, which others see. */
 export function OwnName() {
   const { t } = useTranslation()
   const options = useOptions()
   const set = useSetOptions()
-  const kept = optionValue(options.data, "network.name")
+  const kept = optionValue(options.data, NAME)
   const current = typeof kept === "string" ? kept : ""
-  const [typed, setTyped] = useState<string>()
+  const { drafts, setOption } = useDrafts()
+  const typed = drafts.options[NAME]
+  const setTyped = (text?: string) => setOption(NAME, text === current ? undefined : text)
   const name = (typed ?? current).trim()
-  const problem = useOptionProblem("network.name", name === current ? undefined : name || null)
+  const problem = useOptionProblem(NAME, name === current ? undefined : name || null)
   const submit = (event: FormEvent) => {
     event.preventDefault()
     set.mutate(
       {
-        options: { "network.name": name || null },
+        options: { [NAME]: name || null },
         done: name ? t("settings.name.done", { name }) : t("settings.name.removed"),
       },
       { onSuccess: () => setTyped(undefined) },

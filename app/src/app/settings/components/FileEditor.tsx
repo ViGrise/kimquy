@@ -1,7 +1,8 @@
-import { useId, useState } from "react"
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 import { Button, Loading, Note, Panel, Problem } from "@/components/ui"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { useDrafts } from "@/hooks/useDrafts"
 import { CHECK_DELAY } from "@/services/options/options.constant"
 import { useConfigCheck, useConfigText, useWriteConfig } from "@/services/options/options.hook"
 
@@ -10,11 +11,12 @@ export function FileEditor() {
   const { t } = useTranslation()
   const file = useConfigText()
   const write = useWriteConfig()
-  const [text, setText] = useState<string>()
+  const { drafts, setFile } = useDrafts()
+  const draft = drafts.file
   const id = useId()
   const loaded = file.data?.text
-  const current = text ?? loaded ?? ""
-  const edited = text !== undefined && text !== loaded
+  const current = draft?.text ?? loaded ?? ""
+  const edited = draft !== undefined && draft.text !== loaded
   const settled = useDebouncedValue(edited ? current : undefined, CHECK_DELAY)
   const check = useConfigCheck(settled)
   const checked = settled === current && check.data ? check.data : undefined
@@ -51,7 +53,11 @@ export function FileEditor() {
         autoCorrect='off'
         aria-invalid={checked?.ok === false}
         aria-describedby={`${id}-check`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          const text = e.target.value
+          const base = draft?.base ?? file.data.text
+          setFile(text === file.data.text ? undefined : { text, base })
+        }}
         className='w-full resize-y border border-line-strong bg-surface px-3 py-2 font-mono text-sm leading-relaxed'
       />
       <div id={`${id}-check`} className='mt-2' aria-live='polite'>
@@ -67,6 +73,11 @@ export function FileEditor() {
           </Note>
         )}
       </div>
+      {edited && draft.base !== loaded && (
+        <div className='mt-2'>
+          <Note tone='warn' title={t("settings.file.changed")} />
+        </div>
+      )}
       <div className='mt-3 flex flex-wrap gap-1.5'>
         <Button
           look='main'
@@ -75,13 +86,13 @@ export function FileEditor() {
           onClick={() =>
             write.mutate(
               { text: current, done: t("settings.file.saved") },
-              { onSuccess: () => setText(undefined) },
+              { onSuccess: () => setFile(undefined) },
             )
           }
         >
           {t("common.save")}
         </Button>
-        <Button disabled={!edited || write.isPending} onClick={() => setText(undefined)}>
+        <Button disabled={!edited || write.isPending} onClick={() => setFile(undefined)}>
           {t("settings.file.discard")}
         </Button>
       </div>

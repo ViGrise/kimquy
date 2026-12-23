@@ -6,16 +6,21 @@ import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { Field, Loading, Page, Panel, Problem, Segmented } from "@/components/ui"
 import { ROUTER, settingsPath } from "@/config/router"
 import { useOptions } from "@/services/options/options.hook"
+import { useLayoutStore } from "@/stores/useLayoutStore"
 import { groupOf } from "@/utils/options"
 import { FileEditor } from "./components/FileEditor"
 import { General } from "./components/General"
 import { Keys } from "./components/Keys"
 import { OptionGroups, OptionTab } from "./components/OptionList"
+import { sectionId } from "./components/Section"
+import { UnsavedGuard } from "./components/UnsavedGuard"
 import { TABS, type OptionTab as TabName } from "./settings.constant"
 
 /** The tabs before those of the options. */
 const GENERAL = "general"
 const KEYS = "keys"
+/** The address of the configuration file as text. */
+const FILE = "file"
 
 const OPTION_TABS = Object.keys(TABS) as TabName[]
 const NAMED: readonly string[] = Object.values(TABS).flat()
@@ -37,11 +42,18 @@ export default function SettingsPage() {
   const { t } = useTranslation()
   const options = useOptions()
   const [words, setWords] = useState("")
-  const [mode, setMode] = useState<"options" | "file">("options")
   const { tab: place = GENERAL } = useParams()
+  const mode = place === FILE ? "file" : "options"
+  // The tab to come back to from the file.
+  const [last, setLast] = useState(GENERAL)
   const navigate = useNavigate()
   const setTab = (tab: string) =>
     navigate(tab === GENERAL ? ROUTER.SETTINGS : settingsPath(tab), { replace: true })
+  const setMode = (next: "options" | "file") => {
+    if (next === "options") return setTab(last)
+    setLast(active)
+    setTab(FILE)
+  }
   const tabs = [GENERAL, KEYS, ...OPTION_TABS]
   const active = tabOf(place)
   const optionTab = OPTION_TABS.find((tab) => tab === active)
@@ -55,9 +67,10 @@ export default function SettingsPage() {
 
   const loaded = !!options.data
   useEffect(() => {
-    if (loaded && place !== active) {
-      document.getElementById(`settings-${place}`)?.scrollIntoView?.({ block: "start" })
-    }
+    if (!loaded || place === active || place === FILE) return
+    const { settingsOpen, change } = useLayoutStore.getState()
+    if (settingsOpen[place] === false) change({ settingsOpen: { ...settingsOpen, [place]: true } })
+    document.getElementById(sectionId(place))?.scrollIntoView?.({ block: "start" })
   }, [loaded, place, active])
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -89,6 +102,7 @@ export default function SettingsPage() {
         </>
       }
     >
+      <UnsavedGuard />
       {mode === "file" ? (
         <FileEditor />
       ) : (
@@ -145,15 +159,16 @@ export default function SettingsPage() {
             {!query && optionTab && options.data && (
               <OptionTab
                 key={optionTab}
+                name={optionTab}
                 groups={groupsOf(optionTab, known)}
-                options={all.filter((o) => groupsOf(optionTab, known).includes(groupOf(o.name)))}
+                options={all}
               />
             )}
             {query && (
               <OptionGroups
                 groups={OPTION_TABS.flatMap((tab) => groupsOf(tab, known))}
                 options={found}
-                titled
+                fixed
               />
             )}
           </div>

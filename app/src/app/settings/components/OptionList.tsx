@@ -1,66 +1,67 @@
-import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { Option } from "@/services/options/options.type"
 import { groupOf, isChanged } from "@/utils/options"
 import { ADVANCED } from "../settings.constant"
 import { OptionRow } from "./OptionRow"
+import { Section } from "./Section"
 
-/** The name of a group of options, or its name in the configuration file. */
-export function useGroupTitle() {
-  const { t, i18n } = useTranslation()
-  return (group: string) => {
-    const key = `settings.groups.${group}`
-    return i18n.exists(key) ? t(key) : group
-  }
-}
+const rows = (options: Option[]) =>
+  options.map((option) => <OptionRow key={option.name} option={option} />)
 
-/** The options of a tab by group, with those that few people change folded away below. */
-export function OptionTab({ groups, options }: { groups: string[]; options: Option[] }) {
-  const { t } = useTranslation()
-  const advanced = options.filter((option) => ADVANCED.includes(option.name))
-  const usual = options.filter((option) => !ADVANCED.includes(option.name))
-  // What the operator set stays in sight.
-  const [open, setOpen] = useState(() => advanced.some(isChanged))
-  return (
-    <>
-      <OptionGroups groups={groups} options={usual} titled={groups.length > 1} />
-      {advanced.length > 0 && (
-        <details
-          open={open}
-          onToggle={(event) => setOpen(event.currentTarget.open)}
-          className='mt-2 border-t border-line pt-3'
-        >
-          <summary className='min-h-control cursor-pointer font-display font-bold'>
-            {t("settings.advanced", { number: advanced.length })}
-          </summary>
-          <OptionGroups groups={groups} options={advanced} />
-        </details>
-      )}
-    </>
-  )
-}
-
-/** Options under the names of their groups. */
+/** Options in a section for each of `groups`. */
 export function OptionGroups({
   groups,
   options,
-  titled = false,
+  fixed,
 }: {
   groups: string[]
   options: Option[]
-  titled?: boolean
+  /** Whether the sections stay open. */
+  fixed?: boolean
 }) {
-  const title = useGroupTitle()
+  const { t, i18n } = useTranslation()
   return groups.map((group) => {
     const own = options.filter((option) => groupOf(option.name) === group)
     if (own.length === 0) return null
+    const key = `settings.groups.${group}`
+    // A node may have groups that this page has no name for.
+    const title = i18n.exists(key) ? t(key) : group
     return (
-      <section key={group} id={titled ? `settings-${group}` : undefined} className='mb-5 last:mb-0'>
-        {titled && <h2 className='font-display text-lg font-bold'>{title(group)}</h2>}
-        {own.map((option) => (
-          <OptionRow key={option.name} option={option} />
-        ))}
-      </section>
+      <Section key={group} name={group} title={title} options={own} fixed={fixed}>
+        {rows(own)}
+      </Section>
     )
   })
+}
+
+/** The options of a tab by group, with those that few people change in a section of their own. */
+export function OptionTab({
+  name,
+  groups,
+  options,
+}: {
+  name: string
+  groups: string[]
+  options: Option[]
+}) {
+  const { t } = useTranslation()
+  const own = options.filter((option) => groups.includes(groupOf(option.name)))
+  const advanced = own.filter((option) => ADVANCED.includes(option.name))
+  const usual = own.filter((option) => !ADVANCED.includes(option.name))
+  return (
+    <>
+      <OptionGroups groups={groups} options={usual} />
+      {advanced.length > 0 && (
+        <Section
+          name={`${name}-advanced`}
+          title={t("settings.advanced")}
+          options={advanced}
+          // What the operator set stays in sight.
+          opened={advanced.some(isChanged)}
+        >
+          {rows(advanced)}
+        </Section>
+      )}
+    </>
+  )
 }

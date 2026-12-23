@@ -1,6 +1,5 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter } from "react-router"
 import i18n, { speak } from "@/i18n"
 import { connect } from "@/services/common/client"
 import { connectAsGuest } from "@/services/guest/guest.service"
@@ -16,11 +15,7 @@ if (root) {
   const pages = async () => {
     const guest = await connectAsGuest()
     if (guest) return <GuestApp client={guest} />
-    return (
-      <BrowserRouter>
-        <App client={await connect()} />
-      </BrowserRouter>
-    )
+    return <App client={await connect()} />
   }
   Promise.all([pages(), speak(chosenLanguage())]).then(
     ([shown]) => createRoot(root).render(<StrictMode>{shown}</StrictMode>),

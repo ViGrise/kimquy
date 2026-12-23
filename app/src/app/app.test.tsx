@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { geoEqualEarth } from "d3-geo"
 import { readFileSync } from "node:fs"
 import { afterEach, expect, test, vi } from "vitest"
-import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
 import i18n, { AS_IS, speak } from "@/i18n"
 import { LANGUAGE_NAMES, LOCALE, systemLanguage } from "@/i18n/constant"
@@ -13,6 +12,7 @@ import { sampleClient } from "@/services/common/sample"
 import { sampleGuestClient } from "@/services/guest/guest.sample"
 import type { MapNode, Overview, Status } from "@/services/node/node.type"
 import { useAppearanceStore } from "@/stores/useAppearanceStore"
+import { useDraftStore } from "@/stores/useDraftStore"
 import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { followAppearance } from "@/utils/appearance"
@@ -64,11 +64,7 @@ function recording(changes: Partial<Client> = {}): [Client, Asked[]] {
 
 const show = (client: Client, path = "/") => {
   window.history.replaceState(null, "", path)
-  render(
-    <BrowserRouter>
-      <App client={client} />
-    </BrowserRouter>,
-  )
+  render(<App client={client} />)
 }
 
 const sent = (asked: Asked[], method: string) => asked.filter(([m]) => m === method).at(-1)?.[1]
@@ -81,6 +77,7 @@ function choose(box: HTMLElement, option: string) {
 
 afterEach(() => {
   cleanup()
+  useDraftStore.setState(useDraftStore.getInitialState())
   useTableStore.setState({ views: {} })
   useLayoutStore.setState(useLayoutStore.getInitialState())
 })
@@ -999,4 +996,50 @@ test("a value is checked while it is typed, before it can be saved", async () =>
   fireEvent.change(field, { target: { value: "4" } })
   await waitFor(() => expect(save.disabled).toBe(false))
   expect(sent(asked, "setOptions")).toBeUndefined()
+})
+
+test("what is typed in the settings outlives a reload, and is asked about before it is left", async () => {
+  const [client, asked] = recording()
+  const path = () => window.location.pathname
+  show(client, "/settings/file")
+  const file = () => screen.findByRole("textbox") as Promise<HTMLTextAreaElement>
+  fireEvent.change(await file(), { target: { value: "[log]\nkeep = 30\n" } })
+  const leaving = new Event("beforeunload", { cancelable: true })
+  window.dispatchEvent(leaving)
+  expect(leaving.defaultPrevented).toBe(true)
+
+  // The page loads again at the same address, with what was typed.
+  cleanup()
+  await act(() => useDraftStore.persist.rehydrate())
+  show(client, path())
+  expect((await file()).value).toBe("[log]\nkeep = 30\n")
+
+  fireEvent.click(screen.getByRole("button", { name: "Options" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Keep editing", hidden: true }))
+  expect(path()).toBe("/settings/file")
+  expect((await file()).value).toBe("[log]\nkeep = 30\n")
+  fireEvent.click(screen.getByRole("link", { name: "Network" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Discard and leave", hidden: true }))
+  await waitFor(() => expect(path()).toBe("/network"))
+  expect(sent(asked, "writeConfig")).toBeUndefined()
+
+  // With nothing typed nothing is asked.
+  fireEvent.click(screen.getByRole("link", { name: "Settings" }))
+  await waitFor(() => expect(path()).toBe("/settings"))
+})
+
+test("a section of options folds, stays so, and opens for an address that names it", async () => {
+  const [client] = recording()
+  show(client, "/settings/web")
+  const section = () => screen.findByRole("button", { name: /^Guests/ })
+  fireEvent.click(await section())
+  expect((await section()).getAttribute("aria-expanded")).toBe("false")
+  expect(screen.queryByLabelText("guest.show")).toBeNull()
+
+  cleanup()
+  show(client, "/settings/web")
+  expect((await section()).getAttribute("aria-expanded")).toBe("false")
+  cleanup()
+  show(client, "/settings/guest")
+  await waitFor(async () => expect((await section()).getAttribute("aria-expanded")).toBe("true"))
 })

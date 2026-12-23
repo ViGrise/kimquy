@@ -1,8 +1,9 @@
 import { twMerge } from "tailwind-merge"
-import { useId, useState } from "react"
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 import { PathPicker } from "@/components/PathPicker"
 import { Button, INPUT_CLASS, Pill, Problem, SelectBox, Spinner, Switch } from "@/components/ui"
+import { useDrafts } from "@/hooks/useDrafts"
 import { useOptionProblem, useSetOptions } from "@/services/options/options.hook"
 import type { Option, OptionValue } from "@/services/options/options.type"
 import { isChanged, readValue, written } from "@/utils/options"
@@ -76,8 +77,9 @@ function OptionControl({
   const shown = written(option.value, option.kind)
   // What the person typed stays until the node took it, also when the node
   // refuses it.
-  const [draft, setText] = useState<string>()
-  const text = draft ?? shown
+  const { drafts, setOption } = useDrafts()
+  const setText = (typed?: string) => setOption(option.name, typed === shown ? undefined : typed)
+  const text = drafts.options[option.name] ?? shown
   const edited = text !== shown
   const problem = useOptionProblem(option.name, edited ? readValue(text, option.kind) : undefined)
   const reset = option.origin !== "default" && (
