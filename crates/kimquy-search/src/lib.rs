@@ -21,4 +21,4 @@ pub use query::{Hit, HitKind, Search};
 
 /// Version of the index layout. A new version builds a new index beside the
 /// old one, which is a cache and may be deleted.
-pub const INDEX_VERSION: u32 = 2;
+pub const INDEX_VERSION: u32 = 3;

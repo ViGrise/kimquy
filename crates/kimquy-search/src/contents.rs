@@ -76,11 +76,16 @@ fn decode(bytes: &[u8]) -> String {
   }
 }
 
+/// Quotes that may stay open in a document before `>` ends a tag wherever it
+/// stands. Looking for the end of each takes a pass over the rest of the text.
+const OPEN_QUOTES: usize = 16;
+
 /// The text between the tags of an HTML or XML document, without scripts,
 /// styles and comments.
 fn strip_markup(document: &str) -> String {
   let mut out = String::with_capacity(document.len() / 2);
   let mut rest = document;
+  let mut quotes = OPEN_QUOTES;
   while let Some(at) = rest.find(['<', '&']) {
     out.push_str(&rest[..at]);
     rest = &rest[at..];
@@ -107,7 +112,7 @@ fn strip_markup(document: &str) -> String {
       rest = inside;
       continue;
     }
-    rest = &rest[tag_length(rest)..];
+    rest = &rest[tag_length(rest, &mut quotes)..];
     if !closing && (name == "script" || name == "style") {
       rest = after_raw_text(rest, &name);
     }
@@ -120,16 +125,20 @@ fn strip_markup(document: &str) -> String {
 }
 
 /// The length of the tag that starts `text`: up to the first `>` outside
-/// quotes, or the first one when a quote never ends.
-fn tag_length(text: &str) -> usize {
-  let mut quote = None;
-  for (at, c) in text.char_indices() {
-    match (quote, c) {
-      (None, '>') => return at + 1,
-      (None, '"' | '\'') => quote = Some(c),
-      (Some(open), _) if open == c => quote = None,
-      _ => {}
+/// quotes, or the first one when a quote never ends, of which `quotes` counts
+/// down how many the document may still have.
+fn tag_length(text: &str, quotes: &mut usize) -> usize {
+  if *quotes > 0 {
+    let mut quote = None;
+    for (at, c) in text.char_indices() {
+      match (quote, c) {
+        (None, '>') => return at + 1,
+        (None, '"' | '\'') => quote = Some(c),
+        (Some(open), _) if open == c => quote = None,
+        _ => {}
+      }
     }
+    *quotes -= 1;
   }
   text.find('>').map_or(text.len(), |at| at + 1)
 }
@@ -204,6 +213,11 @@ mod tests {
       .map(String::from)
       .collect();
     assert_eq!(words.join(" "), "Kie\u{300}u Trăm năm trong 1 < 2 & AT&T");
+    // Many quotes that never end cost one pass each at most a few times.
+    let hostile = "<a \">\" ".repeat(200_000);
+    let began = std::time::Instant::now();
+    strip_markup(&hostile);
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
     // Text cut inside a tag, a comment or a reference ends there.
     assert_eq!(strip_markup("a <b title=\"x"), "a ");
     assert_eq!(strip_markup("a <!-- b"), "a ");

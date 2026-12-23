@@ -20,7 +20,6 @@ const WRITER_MEMORY: usize = 50_000_000;
 
 /// The local full-text index of subscribed catalogs.
 pub struct SearchIndex {
-  pub(crate) index: Index,
   pub(crate) reader: IndexReader,
   /// `None` for a read-only index, which another process writes.
   writer: Option<IndexWriter>,
@@ -56,7 +55,6 @@ impl SearchIndex {
       .reload_policy(ReloadPolicy::OnCommitWithDelay)
       .try_into()?;
     Ok(Self {
-      index,
       reader,
       writer: None,
       fields,
@@ -83,7 +81,6 @@ impl SearchIndex {
       .try_into()?;
     let writer = Some(index.writer_with_num_threads(1, WRITER_MEMORY)?);
     Ok(Self {
-      index,
       reader,
       writer,
       fields,

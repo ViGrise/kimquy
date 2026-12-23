@@ -4,13 +4,13 @@ use std::ops::{Bound, RangeInclusive};
 
 use kimquy_catalog::CatalogId;
 use tantivy::collector::TopDocs;
-use tantivy::query::{BooleanQuery, Occur, Query, QueryParser, RangeQuery, TermQuery};
+use tantivy::query::{BooleanQuery, BoostQuery, Occur, PhraseQuery, Query, RangeQuery, TermQuery};
 use tantivy::schema::{IndexRecordOption, Value};
 use tantivy::{TantivyDocument, Term};
 
 use crate::SearchError;
 use crate::index::SearchIndex;
-use crate::schema::{CATALOG, FILE, Hex};
+use crate::schema::{CATALOG, FILE, Hex, analyzer};
 
 /// What a hit is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +53,8 @@ pub struct Hit {
 pub struct Search {
   /// Words to find in titles, authors, descriptions, paths, identifiers
   /// and indexed contents.
-  /// Every word must match; accents and case are ignored.
+  /// Every word must match, and words in double quotes must follow each
+  /// other; accents and case are ignored. Without words the filters decide.
   pub text: String,
   /// Only entries of this catalog.
   pub catalog: Option<CatalogId>,
@@ -73,42 +74,75 @@ pub struct Search {
   pub limit: usize,
 }
 
+/// Words of one search that count; the rest are left out.
+const MAX_WORDS: usize = 64;
+
 impl SearchIndex {
+  /// A query for each word of `text`, and for each run of words in double
+  /// quotes, which must follow each other. Text from strangers comes here, so
+  /// it has no other syntax: a grammar that nests can be made to nest without
+  /// end.
+  fn words(&self, text: &str) -> Vec<Box<dyn Query>> {
+    let f = self.fields;
+    let fields = [
+      (f.title, 3.0),
+      (f.authors, 1.0),
+      (f.description, 1.0),
+      (f.path, 1.0),
+      (f.identifiers, 1.0),
+      (f.contents, 0.5),
+    ];
+    let mut analyzer = analyzer();
+    let mut left = MAX_WORDS;
+    let mut queries: Vec<Box<dyn Query>> = Vec::new();
+    for (part, text) in text.split('"').enumerate() {
+      let mut words = Vec::new();
+      analyzer
+        .token_stream(text)
+        .process(&mut |token| words.push(token.text.clone()));
+      words.truncate(left);
+      left -= words.len();
+      let quoted = part % 2 == 1;
+      let runs: Vec<&[String]> = if quoted && words.len() > 1 {
+        vec![&words]
+      } else {
+        words.chunks(1).collect()
+      };
+      for run in runs {
+        let in_fields = fields.map(|(field, boost)| -> (Occur, Box<dyn Query>) {
+          let mut terms = run.iter().map(|word| Term::from_field_text(field, word));
+          let query: Box<dyn Query> = match (run.len(), terms.next()) {
+            (1, Some(term)) => Box::new(TermQuery::new(term, IndexRecordOption::WithFreqs)),
+            (_, first) => Box::new(PhraseQuery::new(first.into_iter().chain(terms).collect())),
+          };
+          (Occur::Should, Box::new(BoostQuery::new(query, boost)))
+        });
+        queries.push(Box::new(BooleanQuery::new(in_fields.into())));
+      }
+    }
+    queries
+  }
+
   /// Runs `search` and returns the best hits first.
   pub fn search(&self, search: &Search) -> Result<Vec<Hit>, SearchError> {
     let f = self.fields;
-    let parser = {
-      let mut parser = QueryParser::for_index(
-        &self.index,
-        vec![
-          f.title,
-          f.authors,
-          f.description,
-          f.path,
-          f.identifiers,
-          f.contents,
-        ],
-      );
-      parser.set_conjunction_by_default();
-      parser.set_field_boost(f.title, 3.0);
-      parser.set_field_boost(f.contents, 0.5);
-      parser
-    };
-    // Lenient parsing reads stray quotes or colons in typed text as words.
-    let (text, _) = parser.parse_query_lenient(&search.text);
     let exact = |field, value: &str| -> Box<dyn Query> {
       Box::new(TermQuery::new(
         Term::from_field_text(field, value),
         IndexRecordOption::Basic,
       ))
     };
-    let mut clauses = vec![
-      (Occur::Must, text),
-      (
-        Occur::Must,
-        exact(f.kind, if search.catalogs { CATALOG } else { FILE }),
-      ),
-    ];
+    let mut clauses = vec![(
+      Occur::Must,
+      exact(f.kind, if search.catalogs { CATALOG } else { FILE }),
+    )];
+    if !search.text.trim().is_empty() {
+      let words = self.words(&search.text);
+      if words.is_empty() {
+        return Ok(Vec::new());
+      }
+      clauses.extend(words.into_iter().map(|word| (Occur::Must, word)));
+    }
     let filters = [
       (f.catalog, search.catalog.map(|c| Hex(&c.0).to_string())),
       (f.license, search.license.clone()),

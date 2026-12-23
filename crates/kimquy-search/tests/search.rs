@@ -324,3 +324,36 @@ fn contents_of_whole_files_are_found_until_the_file_is_released() -> TestResult 
   assert_eq!(titles(&index, &search("nom"))?, ["Bản nôm"]);
   Ok(())
 }
+
+#[test]
+fn a_search_takes_any_text_and_filters_alone() -> TestResult {
+  let mut branch = texts()?;
+  // As macOS writes a name: each accent is a character of its own.
+  branch.add(record(
+    6,
+    "Tru\u{65}\u{323}\u{302}n Kie\u{302}\u{300}u ba\u{309}n Nôm",
+    &[],
+    "vi",
+    License::Spdx("CC0-1.0".into()),
+  ))?;
+  let mut index = SearchIndex::in_memory()?;
+  index.update_catalog(CatalogId([9; 32]), &view(&branch), &|_| None, soon())?;
+  assert_eq!(titles(&index, &search("kiều nôm"))?.len(), 1);
+  assert_eq!(titles(&index, &search("\"ban nom\""))?.len(), 1);
+  assert!(titles(&index, &search("\"nom ban\""))?.is_empty());
+
+  // Brackets once nested the query until the stack ran out.
+  for hostile in [
+    "(".repeat(100_000),
+    "NOT ".repeat(50_000),
+    "+-[{".repeat(9_999),
+  ] {
+    titles(&index, &search(&hostile))?;
+  }
+  let filters = Search {
+    license: Some("CC0-1.0".into()),
+    ..Search::default()
+  };
+  assert!(!titles(&index, &filters)?.is_empty());
+  Ok(())
+}
