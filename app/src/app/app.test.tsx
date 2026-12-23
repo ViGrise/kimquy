@@ -3,6 +3,7 @@ import { geoEqualEarth } from "d3-geo"
 import { afterEach, expect, test } from "vitest"
 import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
+import i18n, { AS_IS, speak } from "@/i18n"
 import { LANGUAGE_NAMES, LOCALE, systemLanguage } from "@/i18n/constant"
 import enUS from "@/i18n/locales/en-US.json"
 import { SignedOut } from "@/services/common/client"
@@ -382,8 +383,19 @@ test("every language has every text, with its plural forms and the same values",
       return `${base}_one` in english ? forms.map((form) => [`${base}_${form}`, key]) : [[key, key]]
     })
     expect(Object.keys(texts).sort(), locale).toEqual(wanted.map(([key]) => key).sort())
+    // A form for one number alone, such as the Arabic dual, may leave the number out.
+    const rules = new Intl.PluralRules(locale)
+    const taken = Array.from({ length: 200 }, (_, n) => rules.select(n))
+    const alone = forms.filter((form) => taken.filter((one) => one === form).length === 1)
     for (const [key = "", source = ""] of wanted) {
-      expect([locale, key, values(texts[key])]).toEqual([locale, key, values(english[source])])
+      const found = values(texts[key])
+      const expected = values(english[source])
+      const left = alone.some((form) => key.endsWith(`_${form}`)) && !found.includes("count")
+      expect([locale, key, found]).toEqual([
+        locale,
+        key,
+        left ? expected.filter((value) => value !== "count") : expected,
+      ])
     }
   }
 })
@@ -411,9 +423,22 @@ test("a choice is made with the keys, and Escape leaves it as it was", async () 
 })
 
 test("the first language of the system that the app speaks is used", () => {
-  expect(systemLanguage(["fr-FR", "vi", "en-US"])).toBe("vi-VN")
+  expect(systemLanguage(["sw-KE", "vi", "en-US"])).toBe("vi-VN")
   expect(systemLanguage(["en-GB"])).toBe("en-US")
-  expect(systemLanguage(["fr-FR"])).toBe("en-US")
+  expect(systemLanguage(["zh-HK"])).toBe("zh-TW")
+  expect(systemLanguage(["zh-SG"])).toBe("zh-CN")
+  expect(systemLanguage(["ar-EG"])).toBe("ar")
+  expect(systemLanguage(["sw-KE"])).toBe("en-US")
+})
+
+test("a page read from right to left keeps names and sizes in their own order", async () => {
+  await speak(LOCALE.HE_IL)
+  expect(document.documentElement.dir).toBe("rtl")
+  expect(i18n.t("common.follow.titleNamed", { name: "Maps" })).toContain("\u2068Maps\u2069")
+  expect(i18n.t("catalog.recover.nextName", { name: "Maps", ...AS_IS })).toMatch(/^Maps /)
+  expect(size(1.9e9)).toBe("\u20661.9 GB\u2069")
+  await speak(LOCALE.EN_US)
+  expect(document.documentElement.dir).toBe("ltr")
 })
 
 test("the map draws a longitude and a latitude where the drawn countries are", () => {
