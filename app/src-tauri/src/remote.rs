@@ -6,7 +6,7 @@
 //! needs no network access.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -116,6 +116,12 @@ impl Remotes {
     let mut response = self
       .agent
       .get(format!("{}/api/files/{content}", saved.node.url))
+      // The node may read a large file from others before it sends the first
+      // byte, and sending it takes as long as it takes.
+      .config()
+      .timeout_global(None)
+      .timeout_connect(Some(TIMEOUT))
+      .build()
       .header("Authorization", format!("Bearer {}", saved.token))
       .call()
       .map_err(|e| unreachable_node(&saved.node, &e))?;
@@ -128,10 +134,15 @@ impl Remotes {
     let mut partial = out.to_path_buf().into_os_string();
     partial.push(".kimquy-new");
     let partial = PathBuf::from(partial);
-    let mut file = fs::File::create(&partial).map_err(|e| e.to_string())?;
-    io::copy(&mut response.body_mut().as_reader(), &mut file).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    fs::rename(&partial, out).map_err(|e| e.to_string())
+    let received = fs::File::create(&partial).and_then(|mut file| {
+      io::copy(&mut response.body_mut().as_reader(), &mut file)?;
+      file.sync_all()?;
+      fs::rename(&partial, out)
+    });
+    if received.is_err() {
+      let _ = fs::remove_file(&partial);
+    }
+    received.map_err(|e| e.to_string())
   }
 
   fn request(&self, saved: &Saved, request: &Value) -> Result<Value, String> {
@@ -210,13 +221,17 @@ fn write(file: &Path, nodes: &[Saved]) -> Result<(), String> {
   }
   let text = serde_json::to_string_pretty(nodes).map_err(|e| e.to_string())?;
   let partial = file.with_extension("json.partial");
-  fs::write(&partial, text).map_err(|e| e.to_string())?;
+  // One left by a write that did not end may have other permissions.
+  let _ = fs::remove_file(&partial);
+  let mut options = fs::OpenOptions::new();
+  options.write(true).create_new(true);
   #[cfg(unix)]
-  {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-  }
-  fs::rename(&partial, file).map_err(|e| e.to_string())
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  options
+    .open(&partial)
+    .and_then(|mut new| new.write_all(text.as_bytes()))
+    .and_then(|()| fs::rename(&partial, file))
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
