@@ -14,7 +14,7 @@ import {
 } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
 import { AS_IS } from "@/i18n"
-import { REASONS } from "@/services/catalogs/catalogs.constant"
+import { CONTACT_EXAMPLE, REASONS } from "@/services/catalogs/catalogs.constant"
 import { useRequestOwner, useSign, useSignerKey } from "@/services/catalogs/catalogs.hook"
 import type { Details, Reason, Signer, StoredFile } from "@/services/catalogs/catalogs.type"
 import { codesIn, fileName } from "@/utils/format"
@@ -105,6 +105,7 @@ export function EditDialog({
       />
       <Field
         label={t("catalog.about.contact")}
+        placeholder={CONTACT_EXAMPLE}
         value={contact}
         onChange={(e) => setContact(e.target.value)}
         note={t("publishing.catalog.contactNote")}

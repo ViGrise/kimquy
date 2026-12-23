@@ -5,7 +5,7 @@ import { PathField } from "@/components/PathField"
 import { ActionButton, Field, Modal, Note, Select } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { AS_IS } from "@/i18n"
-import { KINDS } from "@/services/catalogs/catalogs.constant"
+import { CONTACT_EXAMPLE, KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
 import type { CatalogKind } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
@@ -53,6 +53,7 @@ export function CatalogDialog({
         <Field
           label={t("publishing.catalog.contact")}
           type='email'
+          placeholder={CONTACT_EXAMPLE}
           value={contact}
           onChange={(e) => setContact(e.target.value)}
           note={t("publishing.catalog.contactNote")}
