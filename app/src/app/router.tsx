@@ -19,6 +19,7 @@ export default function Router() {
         <Route path={ROUTER.OVERVIEW_ALIAS} element={<OverviewPage />} />
         <Route path={ROUTER.EXPLORE} element={<ExplorePage />} />
         <Route path={ROUTER.CATALOG} element={<CatalogPage />} />
+        <Route path={ROUTER.CATALOG_TAB} element={<CatalogPage />} />
         <Route path={ROUTER.CATALOGS} element={<CatalogsPage />} />
         <Route path={ROUTER.TRANSFERS} element={<TransfersPage />} />
         <Route path={ROUTER.PUBLISHING} element={<PublishingPage />} />

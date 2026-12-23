@@ -1,5 +1,6 @@
 import { twMerge } from "tailwind-merge"
 import { NavLink } from "react-router"
+import { number } from "@/utils/format"
 
 export interface PageTab {
   to: string
@@ -25,7 +26,9 @@ export function PageTabs({ label, tabs }: { label: string; tabs: PageTab[] }) {
         >
           {tab.name}
           {tab.count !== undefined && (
-            <span className='bg-empty px-1.5 text-xs text-muted tabular-nums'>{tab.count}</span>
+            <span className='bg-empty px-1.5 text-xs text-muted tabular-nums'>
+              {number(tab.count)}
+            </span>
           )}
         </NavLink>
       ))}

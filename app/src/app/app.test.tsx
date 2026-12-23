@@ -134,7 +134,7 @@ test("links change the address without loading the page again, and back returns"
 
 test("only files that show something offer to open", async () => {
   const [client] = recording()
-  show(client, `/catalog/${"05".repeat(32)}`)
+  show(client, `/catalog/${"05".repeat(32)}/files`)
   const row = async (name: RegExp) =>
     within((await screen.findByRole("rowheader", { name })).closest("tr") as HTMLElement)
   expect((await row(/reel 1\.mp4/)).getByRole("button", { name: "Open" })).toBeTruthy()
@@ -219,7 +219,7 @@ test("a catalog page tells how far a large catalog was checked", async () => {
 
 test("a holder behind a relay shows the relay in place of an address", async () => {
   const [client] = recording()
-  show(client, `/catalog/${"05".repeat(32)}`)
+  show(client, `/catalog/${"05".repeat(32)}/holders`)
   const table = await screen.findByRole("table", { name: "Holders" })
   expect(within(table).getByText("198.51.100.11")).toBeTruthy()
   const relayed = within(table).getAllByText("relay.example.org")[0]?.closest("tr") as HTMLElement
@@ -538,7 +538,7 @@ const DIRECTORY = "07".repeat(32)
 
 test("an owner adds a publisher by the key of its computer", async () => {
   const [client, asked] = recording()
-  show(client, `/catalog/${OWN}`)
+  show(client, `/catalog/${OWN}/about`)
   fireEvent.click(await screen.findByRole("button", { name: "Add a publisher" }))
   const dialog = within(screen.getByRole("dialog"))
   const add = dialog.getByRole("button", { name: "Add" }) as HTMLButtonElement
@@ -560,7 +560,7 @@ test("an owner adds a publisher by the key of its computer", async () => {
 
 test("a file leaves a catalog only after its publisher says why", async () => {
   const [client, asked] = recording()
-  show(client, `/catalog/${OWN}`)
+  show(client, `/catalog/${OWN}/files`)
   const files = await screen.findByRole("table", { name: "Files" })
   fireEvent.click(within(files).getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
   expect(sent(asked, "unpublishFile")).toBeUndefined()
@@ -578,7 +578,7 @@ test("a file leaves a catalog only after its publisher says why", async () => {
 
 test("a follower cannot change a catalog, and may ask to publish in it", async () => {
   const [client, asked] = recording()
-  show(client, `/catalog/${"01".repeat(32)}`)
+  show(client, `/catalog/${"01".repeat(32)}/about`)
   const ask = await screen.findByRole("button", { name: "Ask to publish in it" })
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull()
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull()
@@ -611,7 +611,7 @@ test("new files of a locked catalog are approved as the page showed them", async
 
 test("a catalog goes to a new owner only with its request and its key", async () => {
   const [client, asked] = recording({ desktop: false })
-  show(client, `/catalog/${OWN}`)
+  show(client, `/catalog/${OWN}/about`)
   fireEvent.click(await screen.findByRole("button", { name: "Hand it over" }))
   const dialog = within(screen.getByRole("dialog"))
   const submit = dialog.getByRole("button", { name: "Hand it over" }) as HTMLButtonElement
@@ -634,7 +634,7 @@ test("a catalog goes to a new owner only with its request and its key", async ()
 
 test("asking to own a catalog shows the key its owner compares", async () => {
   const [client, asked] = recording({ desktop: false })
-  show(client, `/catalog/${"01".repeat(32)}`)
+  show(client, `/catalog/${"01".repeat(32)}/about`)
   fireEvent.click(await screen.findByRole("button", { name: "Ask to own it" }))
   const dialog = within(screen.getByRole("dialog"))
   fireEvent.change(dialog.getByLabelText("Where to write the request"), {
@@ -651,6 +651,8 @@ test("asking to own a catalog shows the key its owner compares", async () => {
 test("a directory lists a catalog by its ID", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${DIRECTORY}`)
+  const tabs = within(await screen.findByRole("navigation", { name: "Catalogs we recommend" }))
+  expect(tabs.queryByRole("link", { name: /^Holders/ })).toBeNull()
   fireEvent.click(await screen.findByRole("button", { name: "List a catalog" }))
   const dialog = within(screen.getByRole("dialog"))
   fireEvent.change(dialog.getByLabelText("Catalog ID"), { target: { value: "ef".repeat(32) } })

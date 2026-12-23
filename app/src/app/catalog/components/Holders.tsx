@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
-import { type Column, DataTable, Panel, PanelTitle, Pill } from "@/components/ui"
+import { type Column, DataTable, Loading, Panel, PanelTitle, Pill, Problem } from "@/components/ui"
 import { useNodeNames, useStatus } from "@/services/node/node.hook"
 import type { Catalog, Holder } from "@/services/node/node.type"
 import { size } from "@/utils/format"
@@ -15,7 +15,17 @@ export function Holders({ catalog }: { catalog: Catalog }) {
   const status = useStatus(catalog.id)
   const names = useNodeNames()
   const holders = status.data?.holders
-  if (!holders) return null
+  if (!holders) {
+    return (
+      <Panel>
+        {status.error ? (
+          <Problem>{status.error.message}</Problem>
+        ) : (
+          <Loading text={t("catalog.pieces.asking")} />
+        )}
+      </Panel>
+    )
+  }
   const asked = status.dataUpdatedAt / 1000
   const days = (holder: Holder) =>
     holder.provenSince === null ? null : Math.max(0, Math.floor((asked - holder.provenSince) / DAY))

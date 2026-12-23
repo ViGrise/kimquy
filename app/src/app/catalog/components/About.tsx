@@ -25,8 +25,6 @@ export function About({ catalog }: { catalog: Catalog }) {
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   if (!details.data) {
-    // Until a node that has the catalog answers, the pieces panel says so.
-    if (!catalog.kind) return null
     return (
       <Panel>
         {details.error ? (

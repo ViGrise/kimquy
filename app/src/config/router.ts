@@ -5,6 +5,7 @@ export enum ROUTER {
   OVERVIEW_ALIAS = "/overview",
   EXPLORE = "/explore",
   CATALOG = "/catalog/:id",
+  CATALOG_TAB = "/catalog/:id/:tab",
   CATALOGS = "/catalogs",
   TRANSFERS = "/transfers",
   PUBLISHING = "/publishing",
@@ -14,8 +15,14 @@ export enum ROUTER {
   NOT_FOUND = "*",
 }
 
-/** The path of a catalog's page. */
-export const catalogPath = (id: string) => ROUTER.CATALOG.replace(":id", id)
+/** The parts of a catalog's page after its overview. */
+export type CatalogTab = "files" | "holders" | "about"
+
+/** The path of a catalog's page, or of one of its parts. */
+export const catalogPath = (id: string, tab?: CatalogTab) =>
+  tab
+    ? ROUTER.CATALOG_TAB.replace(":id", id).replace(":tab", tab)
+    : ROUTER.CATALOG.replace(":id", id)
 
 /** The parts of the network page after its overview. */
 export type NetworkTab = "invites" | "contacts" | "relays"
@@ -39,7 +46,12 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { to: ROUTER.OVERVIEW, name: "layout.nav.overview", icon: "grid", also: [ROUTER.OVERVIEW_ALIAS] },
   { to: ROUTER.EXPLORE, name: "layout.nav.explore", icon: "search" },
-  { to: ROUTER.CATALOGS, name: "layout.nav.catalogs", icon: "list", also: [ROUTER.CATALOG] },
+  {
+    to: ROUTER.CATALOGS,
+    name: "layout.nav.catalogs",
+    icon: "list",
+    also: [ROUTER.CATALOG, ROUTER.CATALOG_TAB],
+  },
   { to: ROUTER.TRANSFERS, name: "layout.nav.transfers", icon: "transfer" },
   { to: ROUTER.PUBLISHING, name: "layout.nav.publishing", icon: "folder" },
   { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes", also: [ROUTER.NETWORK_TAB] },
