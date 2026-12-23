@@ -8,6 +8,9 @@ import { type Theme, useAppearanceStore } from "@/stores/useAppearanceStore"
 import { Card } from "./Card"
 import { OwnName } from "./OwnName"
 
+/** Cards that share the rows of their grid, so their titles are as high. */
+const SIDE_BY_SIDE = "lg:row-span-2 lg:grid lg:grid-rows-subgrid lg:gap-y-0"
+
 const THEMES: Theme[] = ["system", "light", "dark"]
 
 /** The name of the node and where it keeps its files, and how the app looks. */
@@ -18,7 +21,11 @@ export function General() {
   const copy = useCopy()
   return (
     <div className='grid gap-3 lg:grid-cols-2'>
-      <Card title={t("settings.node.title")} note={t("settings.node.note")}>
+      <Card
+        className={SIDE_BY_SIDE}
+        title={t("settings.node.title")}
+        note={t("settings.node.note")}
+      >
         <OwnName />
         <dl className='grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5'>
           <Fact name={t("network.nodeId")}>
@@ -41,7 +48,7 @@ export function General() {
           </Fact>
         </dl>
       </Card>
-      <Card title={t("settings.app.title")} note={t("settings.app.note")}>
+      <Card className={SIDE_BY_SIDE} title={t("settings.app.title")} note={t("settings.app.note")}>
         <div className='flex flex-col items-start gap-1'>
           <span className='text-sm font-semibold'>{t("settings.app.theme")}</span>
           <Segmented

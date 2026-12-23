@@ -8,6 +8,7 @@ import { useCheckRecoveryKey, useKeys } from "@/services/keys/keys.hook"
 import type { CatalogKey } from "@/services/keys/keys.type"
 import { useNode } from "@/services/node/node.hook"
 import { ago } from "@/utils/format"
+import { Card } from "./Card"
 
 /** The keys on this node, and whether their backups were checked. */
 export function Keys() {
@@ -22,27 +23,21 @@ export function Keys() {
     )
   }
   return (
-    <div className='flex flex-col gap-6'>
-      <section className='flex flex-col gap-1'>
-        <h2 className='font-display text-lg font-bold'>{t("keys.catalogs.title")}</h2>
-        <p className='max-w-prose text-sm text-muted'>{t("keys.catalogs.note")}</p>
-        {keys.data.catalogs.length === 0 && (
-          <p className='mt-2 text-muted'>{t("keys.catalogs.none")}</p>
-        )}
+    <div className='flex flex-col gap-3'>
+      <Card title={t("keys.catalogs.title")} note={t("keys.catalogs.note")}>
+        {keys.data.catalogs.length === 0 && <p className='text-muted'>{t("keys.catalogs.none")}</p>}
         {keys.data.catalogs.map((one) => (
           <KeyRow key={one.id} held={one} />
         ))}
-      </section>
-      <section className='flex flex-col gap-1'>
-        <h2 className='font-display text-lg font-bold'>{t("keys.node.title")}</h2>
-        <p className='max-w-prose text-sm text-muted'>{t("keys.node.note")}</p>
+      </Card>
+      <Card title={t("keys.node.title")} note={t("keys.node.note")}>
         <Facts
           facts={[
             [t("network.nodeId"), overview.publicKey],
             [t("keys.file"), keys.data.nodeKey],
           ]}
         />
-      </section>
+      </Card>
     </div>
   )
 }
@@ -54,7 +49,7 @@ function KeyRow({ held }: { held: CatalogKey }) {
   const { recovery } = held
   const name = held.name || held.id
   return (
-    <article className='flex flex-col gap-2 border-b border-line-soft py-3 last:border-0'>
+    <article className='flex flex-col gap-2 border-b border-line-soft pb-3 last:border-0 last:pb-0'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <h3 className='flex min-w-0 flex-wrap items-center gap-2 font-semibold break-all'>
           <bdi>{name}</bdi>
