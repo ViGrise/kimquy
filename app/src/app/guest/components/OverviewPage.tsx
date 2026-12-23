@@ -2,21 +2,19 @@ import { Trans, useTranslation } from "react-i18next"
 import { Country } from "@/components/Country"
 import { Button, Loading, Page, Panel, PanelTitle, Problem } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
-import { useGuestClient } from "@/providers/GuestProvider"
 import { useGuestNode } from "@/services/guest/guest.hook"
 import type { GuestNode } from "@/services/guest/guest.type"
 import { number, size } from "@/utils/format"
 import { CountryMap } from "./CountryMap"
 import { Fact } from "./Fact"
 
-/** What the operator shows of the node itself. */
-export function NodePage() {
+/** The first page: what the operator shows of the node itself. */
+export function OverviewPage() {
   const { t } = useTranslation()
-  const { name } = useGuestClient()
   const node = useGuestNode()
   const { about, map, invite } = node.data ?? {}
   return (
-    <Page title={name ?? t("settings.node.title")} note={name && t("settings.node.title")}>
+    <Page title={t("overview.title")}>
       {node.error && <Problem>{node.error.message}</Problem>}
       {node.isPending && <Loading text={t("layout.state.looking")} />}
       {(about || invite) && (

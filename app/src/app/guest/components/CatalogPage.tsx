@@ -19,7 +19,7 @@ export function CatalogPage() {
   const copy = useCopy()
   const catalogs = useGuestCatalogs()
   const catalog = catalogs.data?.find((c) => c.id === id)
-  const back = { to: ROUTER.OVERVIEW, text: t("catalogs.title") }
+  const back = { to: ROUTER.CATALOGS, text: t("catalogs.title") }
   if (!catalog) {
     return (
       <Page title={catalogs.isPending ? t("catalogs.title") : t("notFound.title")} back={back}>

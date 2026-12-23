@@ -1,7 +1,7 @@
 import { twMerge } from "tailwind-merge"
 import { useId } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, NavLink } from "react-router"
+import { Link, NavLink, useMatch } from "react-router"
 import { Icon, type IconName, Mark, SelectBox } from "@/components/ui"
 import { ROUTER } from "@/config/router"
 import { LANGUAGE_NAMES, LOCALE } from "@/i18n/constant"
@@ -19,6 +19,7 @@ const THEMES: Record<Theme, { icon: IconName; next: Theme }> = {
 export function Header() {
   const { t } = useTranslation()
   const { name, showsNode } = useGuestClient()
+  const inCatalog = useMatch(ROUTER.CATALOG) !== null
   const { theme, language, change } = useAppearanceStore()
   const id = useId()
   const look = `${t("settings.app.theme")}: ${t(`settings.app.themes.${theme}`)}`
@@ -33,8 +34,8 @@ export function Header() {
       {showsNode && (
         <nav aria-label={t("layout.nav.label")} className='flex max-md:order-last max-md:w-full'>
           {[
-            [ROUTER.OVERVIEW, t("catalogs.title")],
-            [ROUTER.GUEST_NODE, t("settings.node.title")],
+            [ROUTER.OVERVIEW, t("overview.title")],
+            [ROUTER.CATALOGS, t("catalogs.title")],
           ].map(([to = "", text]) => (
             <NavLink
               key={to}
@@ -43,7 +44,7 @@ export function Header() {
               className={({ isActive }) =>
                 twMerge(
                   "min-h-control content-center px-3 text-sm font-semibold hover:bg-forest-850",
-                  isActive && "bg-forest-750",
+                  (isActive || (inCatalog && to === ROUTER.CATALOGS)) && "bg-forest-750",
                 )
               }
             >

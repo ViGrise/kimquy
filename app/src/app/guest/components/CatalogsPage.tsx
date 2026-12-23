@@ -20,7 +20,7 @@ import { number, size } from "@/utils/format"
 import { FileRow, FileTable } from "./FileTable"
 
 /** The catalogs the node shows, and a search in them. */
-export function HomePage() {
+export function CatalogsPage() {
   const { t } = useTranslation()
   const [typed, setTyped] = useState("")
   const [words, setWords] = useState("")

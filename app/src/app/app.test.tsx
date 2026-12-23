@@ -605,7 +605,7 @@ test("a guest is told that the health of a catalog is still being asked", async 
 
 test("a guest sees the node by numbers alone, and chooses the theme", async () => {
   const stop = followAppearance()
-  window.history.replaceState(null, "", "/node")
+  window.history.replaceState(null, "", "/")
   render(<GuestApp client={sampleGuestClient()} />)
   expect(await screen.findByText("Join the network through this node")).toBeTruthy()
   expect(screen.getByRole("img", { name: "Network map" }).textContent).toContain(
@@ -620,7 +620,7 @@ test("a guest sees the node by numbers alone, and chooses the theme", async () =
   stop()
   cleanup()
 
-  window.history.replaceState(null, "", "/node")
+  window.history.replaceState(null, "", "/")
   render(<GuestApp client={{ ...sampleGuestClient(), showsNode: false }} />)
   expect(await screen.findByRole("heading", { name: "Catalogs", level: 1 })).toBeTruthy()
   expect(screen.queryByRole("navigation")).toBeNull()

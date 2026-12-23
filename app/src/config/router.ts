@@ -12,8 +12,6 @@ export enum ROUTER {
   NETWORK = "/network",
   NETWORK_TAB = "/network/:tab",
   SETTINGS = "/settings",
-  /** The page about the node, among the pages for guests. */
-  GUEST_NODE = "/node",
   NOT_FOUND = "*",
 }
 
