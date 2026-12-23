@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { SpaceSlider } from "@/components/SpaceSlider"
-import { ActionButton, Button, Field, Modal, Note } from "@/components/ui"
+import { ActionButton, Button, Field, Modal } from "@/components/ui"
 import { SUGGESTED_SPACE } from "@/services/catalogs/catalogs.constant"
 import { useFollow } from "@/services/catalogs/catalogs.hook"
 import { readId } from "@/utils/id"
@@ -58,13 +58,8 @@ function FollowDialog({
           />
         )}
         <SpaceSlider bytes={space} change={setSpace} />
-        {space === 0 ? (
-          <Note tone='warn' title={t("common.follow.readOnly")}>
-            <p className='text-sm'>{t("common.follow.readOnlyText")}</p>
-          </Note>
-        ) : (
-          <p className='text-sm text-muted'>{t("common.follow.spaceNote")}</p>
-        )}
+        {space === 0 && <p className='text-sm text-warn-ink'>{t("common.follow.readOnly")}</p>}
+        <p className='text-sm text-muted'>{t("common.follow.spaceNote")}</p>
         <div className='flex justify-end'>
           <ActionButton
             look='main'
