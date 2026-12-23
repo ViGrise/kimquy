@@ -62,6 +62,7 @@ export function Relays() {
           <div className='flex flex-wrap items-end gap-2'>
             <Field
               label={t("network.relays.address")}
+              required
               placeholder={t("network.relays.addressPlaceholder")}
               value={relay}
               onChange={(e) => setRelay(e.target.value)}

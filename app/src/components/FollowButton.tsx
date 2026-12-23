@@ -51,6 +51,7 @@ function FollowDialog({
         {!catalog && (
           <Field
             label={t("common.follow.id")}
+            required
             placeholder={t("common.follow.idPlaceholder")}
             value={id}
             onChange={(e) => setId(e.target.value)}

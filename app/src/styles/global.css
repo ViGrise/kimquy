@@ -277,6 +277,13 @@ dialog:focus-visible {
     transform: rotate(360deg);
   }
 }
+/* The star has no name of its own; the field tells that it is required. */
+.required::before {
+  margin-inline-end: 0.25em;
+  color: var(--color-bad);
+  content: "*";
+  content: "*" / "";
+}
 /* A mark that has the focus shows a halo of its own. */
 .map-mark:focus {
   outline: none;

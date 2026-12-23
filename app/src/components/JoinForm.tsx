@@ -37,6 +37,7 @@ export function JoinForm() {
     <form onSubmit={submit} className='flex flex-col gap-2'>
       <Field
         label={t("network.join.invite")}
+        required
         placeholder={t("network.join.invitePlaceholder")}
         value={invite}
         onChange={(e) => setInvite(e.target.value)}

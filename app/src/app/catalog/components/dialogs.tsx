@@ -113,11 +113,13 @@ export function EditDialog({
     >
       <Field
         label={t("publishing.catalog.name")}
+        required
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
       <Field
         label={t("catalog.about.contact")}
+        required
         placeholder={CONTACT_EXAMPLE}
         value={contact}
         onChange={(e) => setContact(e.target.value)}
@@ -166,12 +168,14 @@ export function AddSignerDialog({ catalog, close }: { catalog: string; close: ()
       <p>{t("catalog.addSigner.text")}</p>
       <Field
         label={t("catalog.addSigner.key")}
+        required
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         note={typed.trim() && !key ? t("common.follow.idInvalid") : undefined}
       />
       <Field
         label={t("catalog.addSigner.label")}
+        required
         placeholder={t("catalog.addSigner.labelPlaceholder")}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
@@ -296,6 +300,7 @@ export function RequestOwnerDialog({
             {way === "path" && (
               <PathField
                 label={t("catalog.requestOwner.out")}
+                required
                 kind='new'
                 name={outName}
                 value={out}
@@ -349,6 +354,7 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
       />
       <Field
         label={t("catalog.transfer.key")}
+        required
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         note={typed.trim() && !key ? t("common.follow.idInvalid") : t("catalog.transfer.keyNote")}

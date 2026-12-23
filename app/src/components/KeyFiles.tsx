@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Button, Modal, Note, Problem } from "@/components/ui"
+import { Button, Label, Modal, Note, Problem } from "@/components/ui"
 import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
 import type { GivenFile } from "@/services/catalogs/catalogs.type"
 import { type GivenKind, readGiven } from "@/utils/files"
@@ -10,7 +10,7 @@ import { PathField } from "./PathField"
 export const isGiven = (file: GivenFile | undefined): file is GivenFile =>
   typeof file === "string" ? file.trim() !== "" : file !== undefined
 
-/** A file the person hands to the node: from this computer, or by its path on the node's machine. */
+/** A file the person must hand to the node: from this computer, or by its path on the node's machine. */
 export function GivenFileField({
   label,
   kind = "key",
@@ -31,6 +31,7 @@ export function GivenFileField({
     return (
       <PathField
         label={label}
+        required
         kind='file'
         value={typeof value === "string" ? value : ""}
         change={change}
@@ -39,14 +40,15 @@ export function GivenFileField({
   }
   return (
     <div className='flex flex-col gap-1'>
-      <label htmlFor={id} className='text-sm font-semibold'>
+      <Label htmlFor={id} required>
         {label}
-      </label>
+      </Label>
       <div className='flex items-center gap-2'>
         <input
           ref={input}
           id={id}
           type='file'
+          aria-required
           className='sr-only'
           onChange={async (event) => {
             const file = event.target.files?.[0]
@@ -84,7 +86,7 @@ export function NewKeyField({
   if (way !== "path") return <p className='text-sm text-muted'>{t("keys.made.soon")}</p>
   return (
     <>
-      <PathField label={label} kind='new' name={name} value={value} change={change} />
+      <PathField label={label} required kind='new' name={name} value={value} change={change} />
       <p className='text-sm text-muted'>{t("keys.made.openWay")}</p>
     </>
   )

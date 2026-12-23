@@ -104,6 +104,7 @@ function AddDialog({ catalog, kind, close }: { catalog: string; kind: Kind; clos
     >
       <Field
         label={t(`catalog.entries.${kind}.id`)}
+        required
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         note={typed.trim() && !id ? t("common.follow.idInvalid") : undefined}

@@ -133,6 +133,7 @@ function AddNodeDialog({ close }: { close: () => void }) {
         <p className='text-sm text-muted'>{t("layout.nodes.addNote")}</p>
         <Field
           label={t("layout.nodes.address")}
+          required
           placeholder={t("layout.nodes.addressPlaceholder")}
           value={address}
           onChange={(e) => setAddress(e.target.value)}

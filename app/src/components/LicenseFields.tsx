@@ -53,12 +53,14 @@ export function LicenseFields({
         <>
           <Field
             label={t("publishing.file.basis")}
+            required
             placeholder={t("publishing.file.basisPlaceholder")}
             value={basis}
             onChange={(e) => change({ ...draft, basis: e.target.value })}
           />
           <Field
             label={t("publishing.file.where")}
+            required
             placeholder={t("publishing.file.wherePlaceholder")}
             value={where}
             onChange={(e) => change({ ...draft, where: e.target.value })}

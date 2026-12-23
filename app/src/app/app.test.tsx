@@ -1089,6 +1089,20 @@ test("the overview leads to a publish folder whose files wait", async () => {
   expect(window.location.pathname).toBe(`/catalog/${"06".repeat(32)}/folders`)
 })
 
+test("a field that must be filled is marked, and one that may stay empty is not", async () => {
+  const [client] = recording()
+  show(client, "/catalogs")
+  fireEvent.click(await screen.findByRole("button", { name: "Create a catalog" }))
+  expect(screen.getByLabelText("Name").getAttribute("aria-required")).toBe("true")
+  expect(screen.getByText("Name", { selector: "label" }).className).toContain("required")
+  cleanup()
+  show(client, `/catalog/${OWN}`)
+  fireEvent.click(await screen.findByRole("button", { name: "Publish a file" }))
+  expect(screen.getByLabelText("File").getAttribute("aria-required")).toBe("true")
+  expect(screen.getByLabelText("Title").getAttribute("aria-required")).toBeNull()
+  expect(screen.getByText("Title", { selector: "label" }).className).not.toContain("required")
+})
+
 test("a license is set for waiting files, and for a folder with what is in it", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${OWN}/folders`)

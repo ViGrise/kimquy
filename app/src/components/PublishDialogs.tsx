@@ -85,11 +85,13 @@ export function CatalogDialog({
         />
         <Field
           label={t("publishing.catalog.name")}
+          required
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <Field
           label={t("publishing.catalog.contact")}
+          required
           type='email'
           placeholder={CONTACT_EXAMPLE}
           value={contact}
@@ -183,7 +185,13 @@ export function FileDialog({
   return (
     <Modal title={t("publishing.file.title")} close={close}>
       <div className='flex flex-col gap-3'>
-        <PathField label={t("publishing.file.file")} kind='file' value={file} change={setFile} />
+        <PathField
+          label={t("publishing.file.file")}
+          required
+          kind='file'
+          value={file}
+          change={setFile}
+        />
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
@@ -235,6 +243,7 @@ export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: 
       <div className='flex flex-col gap-3'>
         <PathField
           label={t("publishing.folder.folder")}
+          required
           kind='folder'
           value={path}
           change={setPath}

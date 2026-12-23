@@ -11,12 +11,14 @@ export function PathField({
   value,
   change,
   name,
+  required,
 }: {
   label: string
   kind: PathKind
   value: string
   change: (path: string) => void
   name?: string
+  required?: boolean
 }) {
   const { t } = useTranslation()
   const { desktop } = useClient()
@@ -25,6 +27,7 @@ export function PathField({
       <div className='flex items-end gap-2'>
         <Field
           label={label}
+          required={required}
           placeholder={t("publishing.path.placeholder")}
           value={value}
           onChange={(e) => change(e.target.value)}
