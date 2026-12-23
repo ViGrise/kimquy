@@ -228,7 +228,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 
 ## Web interface
 
-The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing in your own, the transfers under way, the network and every option. The header of a table sorts it up, down or not at all, and chooses its columns, which each browser or app remembers. The files of a catalog are shown in their folders, each asked of the node as it is opened, or as one list. The settings page begins with the name of the node ([names](network.md#names)), and the theme and language of the pages, which each browser or app remembers: light or dark, one of 25 languages, or as the system has them. The tabs after it hold the [keys](#backing-up-the-recovery-key) and the options, by what they are for: storage, network, sharing, external sources, web and guests, and upkeep. Each option has what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and each tab shows them in sections that fold, with the ones that few people change in a section of their own. The page also edits the whole configuration file as text. Either way the node checks what is typed as the configuration loader does, while it is typed, and saves only what it accepts. What is not saved outlives a reload of the page, and the page asks before it is left. `kimquy run` serves the web interface where `web.listen` says:
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing in your own, the [files of the node's machine](#files-of-the-nodes-machine), the transfers under way, the network and every option. The header of a table sorts it up, down or not at all, and chooses its columns, which each browser or app remembers. The files of a catalog are shown in their folders, each asked of the node as it is opened, or as one list. The settings page begins with the name of the node ([names](network.md#names)), and the theme and language of the pages, which each browser or app remembers: light or dark, one of 25 languages, or as the system has them. The tabs after it hold the [keys](#backing-up-the-recovery-key) and the options, by what they are for: storage, network, sharing, external sources, web and guests, and upkeep. Each option has what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and each tab shows them in sections that fold, with the ones that few people change in a section of their own. The page also edits the whole configuration file as text. Either way the node checks what is typed as the configuration loader does, while it is typed, and saves only what it accepts. What is not saved outlives a reload of the page, and the page asks before it is left. `kimquy run` serves the web interface where `web.listen` says:
 
 ```toml
 [web]
@@ -246,7 +246,7 @@ The node menu at the top of the sidebar switches to another node by the address 
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
-A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads. An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file, and `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads and what is in the folders of the [Files page](#files-of-the-nodes-machine). An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file of a catalog, `GET /api/folder-files?root=<folder>&path=<path>` one of a folder on the node's machine, and `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
 
 ### Publishing from another computer
 
@@ -260,6 +260,24 @@ A browser names files and folders by their path on the node's machine, sends its
 - **Space:** the node refuses a file for which its drive has too little space, keeping 256 MiB free.
 
 Hidden files, whose names start with `.`, are left out. Only a browser with the access token can send files; the [page for guests](#page-for-guests) takes none.
+
+### Files of the node's machine
+
+The Files page shows the files in the publish folders, and in the folders that `files.folders` names:
+
+```toml
+[files]
+folders = ["/srv/scans"]
+```
+
+There a person makes folders, renames, moves and deletes files and folders, saves files to their own computer, and sends files from it as [above](#publishing-from-another-computer). Files sent into a folder that is no publish folder get no license and are not published until they are in one.
+
+- **What it reaches:** nothing outside these folders. Hidden names and symbolic links are left out, and so are the store folder, which stays read-only, and the configuration file. A folder that holds one of these two, or that the page shows as a folder of its own, cannot be moved, renamed or deleted. The page can do what the node's account can.
+- **Nothing is replaced:** a file or folder stays where it is when something has its name at the new place. Each file of a selection has its own result, so one that fails leaves the others alone.
+- **Licenses go along:** a file or folder keeps the license it is published under ([licenses of files and folders](#licenses-of-files-and-folders)), in another publish folder and its catalog too, and a sidecar goes with its file. Where the new place gives the same license, nothing is declared.
+- **The catalogs follow:** the node scans a publish folder soon after a change. A file that moved inside it has its new path in the catalog; one that left it or was deleted stays in the catalog or leaves it as `on_delete` says.
+- **Between drives:** the node copies first and deletes the original once the copy is whole, in the background.
+- **Deleting is for good:** there is no trash. Where the node serves a published file from the folder and no other node holds it, deleting it loses the file, and the page says how many of the files are published.
 
 ### Page for guests
 

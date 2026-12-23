@@ -88,6 +88,11 @@ bind = "0.0.0.0:4433"
 # ones installed with the program.
 #files = "/usr/share/kimquy/web"
 
+[files]
+# Folders of this machine whose files the Files page shows, moves, deletes and
+# takes from other computers, besides the publish folders. Each is a full path.
+#folders = []
+
 [guest]
 # Serves a page for guests here while `kimquy run` runs. Anyone who opens it
 # sees the catalogs with `show`, without an access token, and can change

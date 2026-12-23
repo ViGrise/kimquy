@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use axum::Json;
 pub use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, Path as UrlPath, Request, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -89,7 +89,8 @@ impl Server {
 }
 
 /// The routes: `/api/site`, `/api/session`, `/api/call`,
-/// `/api/files/{content}`, `/api/uploads/{id}/{at}`, and the interface in the folder `files`, when it is given.
+/// `/api/files/{content}`, `/api/folder-files`, `/api/uploads/{id}/{at}`, and
+/// the interface in the folder `files`, when it is given.
 pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
   let server = Server {
     api,
@@ -102,6 +103,7 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
   let guarded = Router::new()
     .route("/api/call", post(call))
     .route("/api/files/{content}", get(download))
+    .route("/api/folder-files", get(download_from_folder))
     .route(
       "/api/uploads/{id}/{at}",
       put(upload).layer(DefaultBodyLimit::max(MOST_PIECE)),
@@ -215,22 +217,53 @@ async fn download(State(server): State<Server>, UrlPath(content): UrlPath<String
     let file = fs::File::open(&out)?;
     // The open file stays readable, and no other program can find it.
     fs::remove_file(&out)?;
-    let length = file.metadata()?.len();
-    Ok::<_, ApiError>((record.path, length, file))
+    let name = record.path.rsplit('/').next().unwrap_or("file").to_string();
+    Ok((name, file))
   })
   .await;
-  let (path, length, file) = match read {
+  sent(read)
+}
+
+#[derive(Deserialize)]
+struct FolderFile {
+  root: String,
+  path: String,
+}
+
+/// Sends a file below one of the folders the interface shows.
+async fn download_from_folder(
+  State(server): State<Server>,
+  Query(FolderFile { root, path }): Query<FolderFile>,
+) -> Response {
+  let read = tokio::task::spawn_blocking(move || {
+    let at = server.api.folder_file(&root, &path)?;
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    Ok((name.into_owned(), fs::File::open(&at)?))
+  })
+  .await;
+  sent(read)
+}
+
+/// The answer that has a browser save a file under its name.
+fn sent(read: Result<Result<(String, fs::File), ApiError>, tokio::task::JoinError>) -> Response {
+  let read = read.map(|read| {
+    let (name, file) = read?;
+    let length = file.metadata()?.len();
+    Ok::<_, ApiError>((name, length, file))
+  });
+  let (name, length, file) = match read {
     Ok(Ok(read)) => read,
     Ok(Err(e)) => return failure(StatusCode::UNPROCESSABLE_ENTITY, e),
     Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
   };
-  let name = path.rsplit('/').next().unwrap_or("file");
-  let body = Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)));
+  // A file that grows meanwhile is sent as long as it was.
+  let file = tokio::io::AsyncReadExt::take(tokio::fs::File::from_std(file), length);
+  let body = Body::from_stream(ReaderStream::new(file));
   (
     [
       (header::CONTENT_TYPE, "application/octet-stream".to_string()),
       (header::CONTENT_LENGTH, length.to_string()),
-      (header::CONTENT_DISPOSITION, attachment(name)),
+      (header::CONTENT_DISPOSITION, attachment(&name)),
     ],
     body,
   )

@@ -315,6 +315,67 @@ pub enum Request {
     /// Whether files and folders below the named folders lose theirs.
     replace: bool,
   },
+  /// Lists what a folder below a root holds; see
+  /// [`crate::PublishFolders::list`].
+  ListFiles {
+    /// The root; see [`crate::FileRoots`].
+    root: PathBuf,
+    /// The path below it, with `/` between names; empty for the root.
+    path: String,
+    /// Folders and files to pass over, as many as earlier pages gave.
+    skip: u64,
+  },
+  /// Tells how much is in files and folders; see
+  /// [`crate::PublishFolders::measure`].
+  MeasureFiles {
+    /// The root.
+    root: PathBuf,
+    /// Paths below it.
+    paths: Vec<String>,
+  },
+  /// Makes a folder; see [`crate::PublishFolders::make_folder`].
+  MakeFolder {
+    /// The root.
+    root: PathBuf,
+    /// The path below it.
+    path: String,
+  },
+  /// Gives a file or folder another name; see
+  /// [`crate::PublishFolders::rename`].
+  RenameFile {
+    /// The root.
+    root: PathBuf,
+    /// The path below it.
+    path: String,
+    /// The new name.
+    name: String,
+  },
+  /// Moves files and folders; see [`crate::PublishFolders::move_files`].
+  MoveFiles {
+    /// The root.
+    root: PathBuf,
+    /// Paths below it.
+    paths: Vec<String>,
+    /// The root they go to.
+    to: PathBuf,
+    /// The folder below it.
+    folder: String,
+  },
+  /// Deletes files and folders; see [`crate::PublishFolders::delete_files`].
+  DeleteFiles {
+    /// The root.
+    root: PathBuf,
+    /// Paths below it.
+    paths: Vec<String>,
+  },
+  /// Puts files that arrived below a root; see
+  /// [`crate::PublishFolders::put_files`].
+  PutFiles {
+    /// The root.
+    root: PathBuf,
+    /// Each file with its path below the root, with `/` between names.
+    files: Vec<(PathBuf, String)>,
+  },
   /// Lists what the store keeps of the files content catalogs list, one
   /// page at a time; see [`crate::Listing`].
   StoreList {
@@ -361,13 +422,15 @@ impl Request {
       Self::Review { .. }
         | Self::FolderStatus
         | Self::FolderInside { .. }
+        | Self::ListFiles { .. }
+        | Self::MeasureFiles { .. }
         | Self::StoreList { .. }
         | Self::CatalogFolder { .. }
     )
   }
 
   /// What the logs call the request, with its catalog, when it signs a change
-  /// or makes a key, or has the next scan sign one.
+  /// or makes a key, has the next scan sign one, or changes files.
   pub(crate) fn signs(&self) -> Option<(&'static str, Option<CatalogId>)> {
     Some(match self {
       Self::CreateCatalog { .. } => ("create a catalog", None),
@@ -388,6 +451,10 @@ impl Request {
       Self::TakeIn { .. } => ("take files into a publish folder", None),
       Self::Unpublish { catalog, .. } => ("remove a file", Some(*catalog)),
       Self::Declare { .. } => ("declare a license", None),
+      Self::RenameFile { .. } => ("rename a file or folder", None),
+      Self::MoveFiles { .. } => ("move files", None),
+      Self::DeleteFiles { .. } => ("delete files", None),
+      Self::PutFiles { .. } => ("take files into a folder", None),
       _ => return None,
     })
   }
@@ -434,6 +501,12 @@ pub enum Reply {
   Folders(Vec<crate::FolderReport>),
   /// What a folder of a publish folder holds.
   FolderInside(crate::FolderInside),
+  /// A page of what a folder below a root holds.
+  FilesPage(crate::FilesPage),
+  /// How much is in files and folders.
+  Measured(crate::Measured),
+  /// Whether each file or folder was changed, or what kept it as it is.
+  Changed(Vec<Result<(), String>>),
   /// What a declaration changed.
   Declared(crate::Declared),
   /// The files of a catalog that wait for approval.

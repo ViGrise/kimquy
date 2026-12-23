@@ -106,7 +106,7 @@ fn taken(name: &str) -> NodeError {
 
 /// The folder of the file at `name` in `root`, made when it is missing. A
 /// symbolic link on the way would lead out of the publish folder.
-fn make_folders(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
+pub(super) fn make_folders(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
   let mut at = root.to_path_buf();
   let folders = name.rsplit_once('/').map_or("", |(folders, _)| folders);
   for part in folders.split('/').filter(|part| !part.is_empty()) {
@@ -123,7 +123,7 @@ fn make_folders(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
 
 /// Moves `from` to `to` in the folder `parent` whole, and fails when
 /// something is there.
-fn place(from: &Path, parent: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn place(from: &Path, parent: &Path, to: &Path) -> io::Result<()> {
   // A link, unlike a rename, never takes the place of a file.
   match fs::hard_link(from, to) {
     Ok(()) => return fs::remove_file(from),

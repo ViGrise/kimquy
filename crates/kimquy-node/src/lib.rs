@@ -42,8 +42,9 @@ pub use control::{CONTROL_FILE, ControlClient};
 pub use editing::{CatalogDetails, CatalogEdit, SignerDetails};
 pub use entries::ListingInfo;
 pub use folder::{
-  Declared, FileSettings, FolderFile, FolderInside, FolderReport, IGNORE_FILE, InnerFolder, Names,
-  PublishFolder, PublishFolders, Retire, SIDECAR_SUFFIX, SettledBy,
+  Declared, FileRoots, FileSettings, FilesPage, FolderFile, FolderInside, FolderReport, FoundFile,
+  FoundFolder, IGNORE_FILE, InnerFolder, Measured, Names, PublishFolder, PublishFolders, Retire,
+  SIDECAR_SUFFIX, SettledBy,
 };
 pub use guests::{
   AboutNode, GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth,

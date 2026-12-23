@@ -208,7 +208,7 @@ pub(super) fn has_sidecar(file: &Path) -> bool {
   sidecar_of(file).is_file()
 }
 
-fn sidecar_of(file: &Path) -> PathBuf {
+pub(super) fn sidecar_of(file: &Path) -> PathBuf {
   let mut name = file.as_os_str().to_owned();
   name.push(SIDECAR_SUFFIX);
   name.into()

@@ -217,6 +217,40 @@ impl Store {
     self.record_whole(owner, content, Kept::Linked, &original, frames.as_ref())
   }
 
+  /// Goes on serving linked files after the file or folder `from` moved to
+  /// `to`. A file that is not at its new place as it was stays linked where it
+  /// was, and stops serving.
+  pub fn move_links(&self, from: &Path, to: &Path) -> Result<(), StoreError> {
+    let _changing = self.changing();
+    let mut moved = Vec::new();
+    for link in self.linked_files()? {
+      let Ok(rest) = link.path.strip_prefix(from) else {
+        continue;
+      };
+      let path = if rest.as_os_str().is_empty() {
+        to.to_path_buf()
+      } else {
+        to.join(rest)
+      };
+      if stamp(&path).is_ok_and(|now| now == (link.size, link.mtime)) {
+        moved.push(LinkedFile { path, ..link });
+      }
+    }
+    let txn = self.db.begin_write()?;
+    {
+      let mut table = txn.open_table(LINKED)?;
+      for link in moved {
+        let path = link
+          .path
+          .to_str()
+          .ok_or_else(|| StoreError::UnsafePath(link.path.display().to_string()))?;
+        table.insert(link.content.0, (path, link.size, link.mtime))?;
+      }
+    }
+    txn.commit()?;
+    Ok(())
+  }
+
   /// Every linked whole file, with the size and modification time it had
   /// when it was linked.
   pub fn linked_files(&self) -> Result<Vec<LinkedFile>, StoreError> {

@@ -673,6 +673,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::None,
   },
+  // Folders besides the publish folders whose files the interface shows and
+  // changes.
+  OptionSpec {
+    name: "files.folders",
+    applies: Applies::Live,
+    kind: Kind::List,
+    catalog: false,
+    file: false,
+    default: |_| Value::List(vec![]),
+  },
   // Where `kimquy run` serves a page for guests, who need no access token
   // and can only look, nowhere when unset.
   OptionSpec {

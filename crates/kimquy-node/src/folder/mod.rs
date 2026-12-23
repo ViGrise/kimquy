@@ -5,8 +5,11 @@
 
 mod declare;
 mod declared;
+mod manage;
+mod roots;
 pub(crate) mod settings;
 mod settled;
+mod shift;
 mod take_in;
 mod walk;
 mod watch;
@@ -20,6 +23,8 @@ use kimquy_content::ContentId;
 use kimquy_store::{LinkedFile, Owner, Store};
 
 pub use declare::{Declared, FolderFile, FolderInside, InnerFolder};
+pub use manage::{FilesPage, FoundFile, FoundFolder, Measured};
+pub use roots::FileRoots;
 pub(crate) use settings::read_folders;
 pub use settings::{FileSettings, PublishFolder, Retire, SIDECAR_SUFFIX};
 pub use walk::IGNORE_FILE;

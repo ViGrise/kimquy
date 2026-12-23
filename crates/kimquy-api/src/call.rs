@@ -283,7 +283,7 @@ pub enum Call {
   /// Publishes files that arrived. It takes as long as the files are large,
   /// so it answers the id of a job at once.
   FinishUploads(Arrivals),
-  /// What became of the files of a job.
+  /// What became of the files of a job, in the order they were given.
   UploadJob {
     /// The job.
     job: String,
@@ -341,11 +341,79 @@ pub enum Call {
     #[serde(default)]
     replace: bool,
   },
+  /// The folders whose files the interface shows and changes, called roots:
+  /// the publish folders, and those of `files.folders`.
+  FileRoots,
+  /// What a folder below a root holds, one page at a time.
+  ListFiles {
+    /// The root.
+    root: String,
+    /// The path below it, with `/` between names; the root when left out.
+    #[serde(default)]
+    path: String,
+    /// Folders and files to pass over: `next` of the page before.
+    #[serde(default)]
+    skip: u64,
+  },
+  /// Makes a folder below a root.
+  MakeFolder {
+    /// The root.
+    root: String,
+    /// The path of the folder below it.
+    path: String,
+  },
+  /// Gives a file or folder another name.
+  RenameFile {
+    /// The root.
+    root: String,
+    /// Its path below the root.
+    path: String,
+    /// The new name.
+    name: String,
+  },
+  /// How much is in files and folders, with everything below them.
+  MeasureFiles {
+    /// The root.
+    root: String,
+    /// Their paths below it.
+    paths: Vec<String>,
+  },
+  /// Moves files and folders. It may copy them to another drive, so it
+  /// answers the id of a job at once.
+  MoveFiles {
+    /// The root.
+    root: String,
+    /// Their paths below it.
+    paths: Vec<String>,
+    /// Where they go.
+    to: FolderBelow,
+    /// What the sender calls this try; see [`Arrivals::attempt`].
+    attempt: String,
+  },
+  /// Deletes files and folders for good, as a job.
+  DeleteFiles {
+    /// The root.
+    root: String,
+    /// Their paths below it.
+    paths: Vec<String>,
+    /// What the sender calls this try; see [`Arrivals::attempt`].
+    attempt: String,
+  },
   /// Stops publishing from a folder. What it published stays.
   RemoveFolder {
     /// The folder.
     path: String,
   },
+}
+
+/// A folder below a root.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FolderBelow {
+  /// The root.
+  pub root: String,
+  /// The path below it; the root when left out.
+  #[serde(default)]
+  pub folder: String,
 }
 
 /// Words and filters of a search.
@@ -459,12 +527,13 @@ pub struct FileOnItsWay {
 pub struct Arrivals {
   /// Where they go.
   pub to: Destination,
-  /// Their license; a publish folder has one for files without.
+  /// Their license; a publish folder has one for files without, and other
+  /// folders take none.
   pub claim: Option<LicenseClaim>,
   /// The files.
   pub files: Vec<ArrivedFile>,
   /// Whether they take the place of other files at their paths in a catalog.
-  /// Files in a publish folder are never replaced.
+  /// Files in a folder are never replaced.
   #[serde(default)]
   pub replace: bool,
   /// What the sender calls this try, such as a random word. The same try sent
@@ -489,6 +558,14 @@ pub enum Destination {
     /// The publish folder.
     path: String,
     /// The folder inside it; empty for the publish folder.
+    #[serde(default)]
+    folder: String,
+  },
+  /// A folder of `files.folders`, whose files have no license.
+  Folder {
+    /// The folder.
+    path: String,
+    /// The folder below it; empty for the folder itself.
     #[serde(default)]
     folder: String,
   },

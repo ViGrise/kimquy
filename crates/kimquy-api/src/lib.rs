@@ -10,6 +10,7 @@ mod api;
 mod browse;
 mod call;
 mod error;
+mod files;
 #[cfg(feature = "http")]
 pub mod guest;
 #[cfg(feature = "http")]
@@ -19,8 +20,8 @@ mod view;
 
 pub use api::{Api, Host, NodeState, Places, Restart};
 pub use call::{
-  Arrivals, ArrivedFile, Call, Destination, FileOnItsWay, GivenFile, LicenseClaim, NewCatalog,
-  NewFile, SearchFor,
+  Arrivals, ArrivedFile, Call, Destination, FileOnItsWay, FolderBelow, GivenFile, LicenseClaim,
+  NewCatalog, NewFile, SearchFor,
 };
 pub use error::ApiError;
 pub use uploads::NotTaken;

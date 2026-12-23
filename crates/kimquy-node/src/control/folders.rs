@@ -3,12 +3,13 @@
 
 use ciborium::Value;
 use kimquy_catalog::{CatalogId, PublisherParams};
+use kimquy_content::ContentId;
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_text};
 
 use super::codec::invalid;
 use crate::{
-  Declared, FileSettings, FolderFile, FolderInside, FolderReport, InnerFolder, Names, NodeError,
-  SettledBy,
+  Declared, FileSettings, FilesPage, FolderFile, FolderInside, FolderReport, FoundFile,
+  FoundFolder, InnerFolder, Measured, Names, NodeError, SettledBy,
 };
 
 fn cbor(e: CborError) -> NodeError {
@@ -210,5 +211,84 @@ pub(super) fn decode_inside(value: Value) -> Result<FolderInside, NodeError> {
       .collect::<Result<_, NodeError>>()?,
     own: fields.uint("own").map_err(cbor)?,
     more: fields.uint("more").map_err(cbor)?,
+  })
+}
+
+pub(super) fn encode_files_page(page: &FilesPage) -> Value {
+  let folder = |folder: &FoundFolder| {
+    MapBuilder::new()
+      .text("name", &folder.name)
+      .opt("changed", folder.changed.map(Value::from))
+      .build()
+  };
+  let file = |file: &FoundFile| {
+    MapBuilder::new()
+      .text("name", &file.name)
+      .uint("size", file.size)
+      .opt("changed", file.changed.map(Value::from))
+      .opt("content", file.content.map(|c| Value::Bytes(c.0.to_vec())))
+      .build()
+  };
+  MapBuilder::new()
+    .value(
+      "folders",
+      Value::Array(page.folders.iter().map(folder).collect()),
+    )
+    .value("files", Value::Array(page.files.iter().map(file).collect()))
+    .bool("more", page.more)
+    .build()
+}
+
+pub(super) fn decode_files_page(value: Value) -> Result<FilesPage, NodeError> {
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let folder = |value| {
+    let mut fields = Fields::new(value).map_err(cbor)?;
+    Ok(FoundFolder {
+      name: fields.text("name").map_err(cbor)?,
+      changed: fields.uint_opt("changed").map_err(cbor)?,
+    })
+  };
+  let file = |value| {
+    let mut fields = Fields::new(value).map_err(cbor)?;
+    Ok(FoundFile {
+      name: fields.text("name").map_err(cbor)?,
+      size: fields.uint("size").map_err(cbor)?,
+      changed: fields.uint_opt("changed").map_err(cbor)?,
+      content: fields.hash_opt("content").map_err(cbor)?.map(ContentId),
+    })
+  };
+  Ok(FilesPage {
+    folders: fields
+      .array("folders")
+      .map_err(cbor)?
+      .into_iter()
+      .map(folder)
+      .collect::<Result<_, NodeError>>()?,
+    files: fields
+      .array("files")
+      .map_err(cbor)?
+      .into_iter()
+      .map(file)
+      .collect::<Result<_, NodeError>>()?,
+    more: fields.bool_opt("more").map_err(cbor)? == Some(true),
+  })
+}
+
+pub(super) fn encode_measured(measured: &Measured) -> Value {
+  MapBuilder::new()
+    .uint("files", measured.files)
+    .uint("folders", measured.folders)
+    .uint("bytes", measured.bytes)
+    .uint("published", measured.published)
+    .build()
+}
+
+pub(super) fn decode_measured(value: Value) -> Result<Measured, NodeError> {
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  Ok(Measured {
+    files: fields.uint("files").map_err(cbor)?,
+    folders: fields.uint("folders").map_err(cbor)?,
+    bytes: fields.uint("bytes").map_err(cbor)?,
+    published: fields.uint("published").map_err(cbor)?,
   })
 }

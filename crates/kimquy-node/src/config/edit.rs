@@ -66,7 +66,10 @@ fn refused(message: String) -> NodeError {
 impl NodeConfig {
   /// Reads the configuration file at `path`; the defaults when there is none.
   pub fn load(path: &Path) -> Result<Self, NodeError> {
-    Self::parse(&read(path)?).map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))
+    let mut config = Self::parse(&read(path)?)
+      .map_err(|e| NodeError::Config(format!("{}: {e}", path.display())))?;
+    config.file = Some(path.to_path_buf());
+    Ok(config)
   }
 
   /// Makes `edits` in the file at `path`, all or none, and returns the

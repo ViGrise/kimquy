@@ -9,8 +9,8 @@ use kimquy_store::{Store, StoreError};
 use crate::updates::Updates;
 
 use crate::{
-  Arrived, Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply,
-  Request, ownership,
+  Arrived, Blocklist, Catalogs, FileRoots, Importer, NodeConfig, NodeError, PublishFolders,
+  Publisher, Reply, Request, ownership,
 };
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
@@ -78,7 +78,13 @@ impl Commands {
     ))
   }
 
-  /// Applies `request`, and logs it when it signs a change or makes a key.
+  /// The folders whose files may be shown and changed.
+  fn roots(&self) -> Result<FileRoots, NodeError> {
+    FileRoots::of(&self.config, self.publisher.folder())
+  }
+
+  /// Applies `request`, and logs it when it signs a change, makes a key or
+  /// changes files.
   pub fn apply(&self, request: Request) -> Result<Reply, NodeError> {
     let signs = request.signs();
     let reply = self.answer(request);
@@ -229,6 +235,41 @@ impl Commands {
         .folders
         .declare(&folder, &names, settings.as_ref(), replace)
         .map(Reply::Declared),
+      Request::ListFiles { root, path, skip } => self
+        .folders
+        .list(&self.roots()?, &root, &path, skip)
+        .map(Reply::FilesPage),
+      Request::MeasureFiles { root, paths } => self
+        .folders
+        .measure(&self.roots()?, &root, &paths)
+        .map(Reply::Measured),
+      Request::MakeFolder { root, path } => self
+        .folders
+        .make_folder(&self.roots()?, &root, &path)
+        .map(|()| Reply::Changed(vec![Ok(())])),
+      Request::RenameFile { root, path, name } => self
+        .folders
+        .rename(&self.roots()?, &root, &path, &name)
+        .map(|()| Reply::Changed(vec![Ok(())])),
+      Request::MoveFiles {
+        root,
+        paths,
+        to,
+        folder,
+      } => self
+        .folders
+        .move_files(&self.roots()?, &root, &paths, (&to, &folder))
+        .map(changed),
+      Request::DeleteFiles { root, paths } => Ok(changed(self.folders.delete_files(
+        &self.roots()?,
+        &root,
+        &paths,
+      ))),
+      Request::PutFiles { root, files } => Ok(arrived(self.folders.put_files(
+        &self.roots()?,
+        &root,
+        &files,
+      ))),
       Request::StoreList { catalog, after } => {
         crate::listing::list(&self.catalogs, &self.store, catalog, after).map(Reply::Listing)
       }
@@ -269,6 +310,12 @@ impl Commands {
       )),
     }
   }
+}
+
+/// The answer about files to change, of which each has its own.
+fn changed(files: Vec<Result<(), NodeError>>) -> Reply {
+  let files = files.into_iter();
+  Reply::Changed(files.map(|one| one.map_err(|e| e.to_string())).collect())
 }
 
 /// The answer about files that arrived, of which each has its own.

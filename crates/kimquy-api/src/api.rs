@@ -99,9 +99,9 @@ pub trait Host: Send + Sync {
 /// so they run on a thread that may wait.
 #[derive(Clone)]
 pub struct Api {
-  places: Places,
+  pub(crate) places: Places,
   host: Arc<dyn Host>,
-  uploads: Arc<Uploads>,
+  pub(crate) uploads: Arc<Uploads>,
 }
 
 /// An identifier the interface wrote in hexadecimal.
@@ -121,7 +121,7 @@ fn key_id(text: &str) -> Result<KeyId, ApiError> {
 
 /// A path on the node's machine. `~/` stands for the home folder of the
 /// node's account.
-fn path(text: &str) -> Result<PathBuf, ApiError> {
+pub(crate) fn path(text: &str) -> Result<PathBuf, ApiError> {
   let path = match text.strip_prefix("~/") {
     Some(rest) => std::env::home_dir()
       .ok_or_else(|| refused("this account has no home folder"))?
@@ -545,6 +545,22 @@ impl Api {
         claim,
         replace,
       } => self.declare(path(&folder)?, paths, claim, replace),
+      Call::FileRoots => self.file_roots(),
+      Call::ListFiles { root, path, skip } => self.list_files(&root, path, skip),
+      Call::MakeFolder { root, path } => self.make_folder(&root, path),
+      Call::RenameFile { root, path, name } => self.rename_file(&root, path, name),
+      Call::MeasureFiles { root, paths } => self.measure_files(&root, paths),
+      Call::MoveFiles {
+        root,
+        paths,
+        to,
+        attempt,
+      } => self.move_files(&root, paths, &to, &attempt),
+      Call::DeleteFiles {
+        root,
+        paths,
+        attempt,
+      } => self.delete_files(&root, paths, &attempt),
       Call::RemoveFolder { path: folder } => {
         self.change(&[ConfigEdit::RemoveFolder(path(&folder)?)])
       }
@@ -578,7 +594,7 @@ impl Api {
   }
 
   /// Sends `request` to the node, waiting for one that starts.
-  fn ask(&self, request: &Request) -> Result<Reply, ApiError> {
+  pub(crate) fn ask(&self, request: &Request) -> Result<Reply, ApiError> {
     let latest = Instant::now() + START_WAIT;
     loop {
       if let Some(node) = ControlClient::connect(&self.places.store)? {
@@ -594,7 +610,7 @@ impl Api {
     }
   }
 
-  fn config(&self) -> Result<NodeConfig, NodeError> {
+  pub(crate) fn config(&self) -> Result<NodeConfig, NodeError> {
     NodeConfig::load(&self.places.config)
   }
 
@@ -906,6 +922,25 @@ impl Api {
             .collect(),
         )
       }
+      Destination::Folder { path: root, folder } => {
+        let (roots, root) = (self.roots()?, path(&root)?);
+        let there = |file: &FileOnItsWay| {
+          let at = roots.find(&root, &into(&folder, &file.name)).ok()?;
+          let there = std::fs::metadata(at).ok()?;
+          // A folder of that name is no file of any size.
+          Some(if there.is_file() {
+            there.len()
+          } else {
+            u64::MAX
+          })
+        };
+        Ok(
+          files
+            .iter()
+            .map(|f| Json::from(answer(there(f), f.size)))
+            .collect(),
+        )
+      }
     }
   }
 
@@ -917,12 +952,24 @@ impl Api {
         "at most {MOST_ARRIVALS} files are published at once"
       )));
     }
-    let job = ContentId::of_reader(format!("{arrivals:?}").as_bytes())?.to_string();
+    let (what, count) = (format!("{arrivals:?}"), arrivals.files.len());
+    self.work(&what, count, move |api| api.take_arrivals(arrivals))
+  }
+
+  /// Begins `work` on `count` files, which answers what became of each, and
+  /// answers the id of its job at once. The same `what` asked again, after an
+  /// answer was lost, is the same job.
+  pub(crate) fn work(
+    &self,
+    what: &str,
+    count: usize,
+    work: impl FnOnce(&Self) -> Result<Json, ApiError> + Send + 'static,
+  ) -> Result<Json, ApiError> {
+    let job = ContentId::of_reader(what.as_bytes())?.to_string();
     if self.uploads.begin(&job) {
       let (api, job) = (self.clone(), job.clone());
       std::thread::spawn(move || {
-        let count = arrivals.files.len();
-        let answer = api.take_arrivals(arrivals).unwrap_or_else(|e| {
+        let answer = work(&api).unwrap_or_else(|e| {
           let error = json!({ "error": e.to_string() });
           vec![error; count].into()
         });
@@ -982,6 +1029,20 @@ impl Api {
           .collect(),
         settings,
       },
+      Destination::Folder { path: to, folder } => {
+        if settings.is_some() {
+          return Err(refused(
+            "only files that are published get a license, and this is no publish folder",
+          ));
+        }
+        Request::PutFiles {
+          root: path(&to)?,
+          files: whole
+            .into_iter()
+            .map(|(path, file)| (path, into(&folder, &file.name)))
+            .collect(),
+        }
+      }
     };
     let Reply::Arrived(arrived) = self.ask(&request)? else {
       return Err(unexpected());
@@ -1066,6 +1127,6 @@ fn kind_of(catalogs: &Catalogs, catalog: &CatalogId) -> Result<Option<CatalogKin
   Ok(Some(head.verify()?.0.header.kind))
 }
 
-fn unexpected() -> ApiError {
+pub(crate) fn unexpected() -> ApiError {
   refused("the node sent an answer this program does not know")
 }

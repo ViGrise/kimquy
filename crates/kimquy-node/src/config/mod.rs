@@ -168,6 +168,8 @@ const LOG_FOLDER: &str = "logs";
 /// A loaded configuration file.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
+  /// The file it was read from.
+  file: Option<std::path::PathBuf>,
   global: BTreeMap<String, Value>,
   /// The program and arguments that read PDF files for the search index.
   pdf_reader: Option<(std::path::PathBuf, Vec<String>)>,
@@ -233,6 +235,7 @@ impl NodeConfig {
     config.check_sources()?;
     config.check_source_order()?;
     config.check_guests()?;
+    config.file_folders()?;
     config.transport()?;
     config.bittorrent(std::path::Path::new(""))?;
     Ok(config)
@@ -608,6 +611,21 @@ impl NodeConfig {
   /// The publish folders, from the `[[folder]]` tables.
   pub fn folders(&self) -> &[PublishFolder] {
     &self.folders
+  }
+
+  /// The file this configuration was read from.
+  pub fn file(&self) -> Option<&std::path::Path> {
+    self.file.as_deref()
+  }
+
+  /// `files.folders`: the folders besides the publish folders whose files the
+  /// interface shows and changes.
+  pub fn file_folders(&self) -> Result<Vec<std::path::PathBuf>, NodeError> {
+    let folders = self.list("files.folders")?;
+    let full = |path: &String| {
+      expand_home(path).map_err(|_| config_error(format!("files.folders: {path} is no full path")))
+    };
+    folders.iter().map(full).collect()
   }
 
   /// `network.name`: what the node calls itself to others.

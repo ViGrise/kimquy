@@ -297,6 +297,46 @@ pub(super) fn encode_request(
       .value("names", folders::texts(names))
       .opt("settings", settings.as_ref().map(folders::encode_settings))
       .bool("replace", *replace),
+    Request::ListFiles { root, path, skip } => map
+      .text("op", "list_files")
+      .text("root", path_text(root)?)
+      .text("path", path)
+      .uint("skip", *skip),
+    Request::MeasureFiles { root, paths } => map
+      .text("op", "measure_files")
+      .text("root", path_text(root)?)
+      .value("paths", folders::texts(paths)),
+    Request::MakeFolder { root, path } => map
+      .text("op", "make_folder")
+      .text("root", path_text(root)?)
+      .text("path", path),
+    Request::RenameFile { root, path, name } => map
+      .text("op", "rename_file")
+      .text("root", path_text(root)?)
+      .text("path", path)
+      .text("name", name),
+    Request::MoveFiles {
+      root,
+      paths,
+      to,
+      folder,
+    } => map
+      .text("op", "move_files")
+      .text("root", path_text(root)?)
+      .value("paths", folders::texts(paths))
+      .text("to", path_text(to)?)
+      .text("folder", folder),
+    Request::DeleteFiles { root, paths } => map
+      .text("op", "delete_files")
+      .text("root", path_text(root)?)
+      .value("paths", folders::texts(paths)),
+    Request::PutFiles { root, files } => map
+      .text("op", "put_files")
+      .text("root", path_text(root)?)
+      .value(
+        "files",
+        arrivals::encode_files(files, |name| Ok(Value::Text(name.clone())))?,
+      ),
     Request::Reindex => map.text("op", "reindex"),
     Request::StoreList { catalog, after } => map
       .text("op", "store_list")
@@ -511,6 +551,40 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
         .transpose()?,
       replace: fields.bool_opt("replace").map_err(cbor)? == Some(true),
     },
+    "list_files" => Request::ListFiles {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      path: fields.text("path").map_err(cbor)?,
+      skip: fields.uint("skip").map_err(cbor)?,
+    },
+    "measure_files" => Request::MeasureFiles {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      paths: folders::read_texts(fields.array("paths").map_err(cbor)?)?,
+    },
+    "make_folder" => Request::MakeFolder {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      path: fields.text("path").map_err(cbor)?,
+    },
+    "rename_file" => Request::RenameFile {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      path: fields.text("path").map_err(cbor)?,
+      name: fields.text("name").map_err(cbor)?,
+    },
+    "move_files" => Request::MoveFiles {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      paths: folders::read_texts(fields.array("paths").map_err(cbor)?)?,
+      to: absolute(fields.text("to").map_err(cbor)?)?,
+      folder: fields.text("folder").map_err(cbor)?,
+    },
+    "delete_files" => Request::DeleteFiles {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      paths: folders::read_texts(fields.array("paths").map_err(cbor)?)?,
+    },
+    "put_files" => Request::PutFiles {
+      root: absolute(fields.text("root").map_err(cbor)?)?,
+      files: arrivals::decode_files(fields.array("files").map_err(cbor)?, |name| {
+        as_text(name, "a path").map_err(cbor)
+      })?,
+    },
     "reindex" => Request::Reindex,
     "store_list" => Request::StoreList {
       catalog: fields.hash_opt("catalog").map_err(cbor)?.map(CatalogId),
@@ -695,6 +769,18 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::Arrived(arrived)) => {
       MapBuilder::new().value("arrived", arrivals::encode_arrived(arrived))
     }
+    Ok(Reply::FilesPage(page)) => {
+      MapBuilder::new().value("files_page", folders::encode_files_page(page))
+    }
+    Ok(Reply::Measured(measured)) => {
+      MapBuilder::new().value("measured", folders::encode_measured(measured))
+    }
+    Ok(Reply::Changed(files)) => {
+      // An empty text stands for a file that was changed.
+      let one = |one: &Result<(), String>| one.clone().err().unwrap_or_default();
+      let files: Vec<String> = files.iter().map(one).collect();
+      MapBuilder::new().value("changed", folders::texts(&files))
+    }
     Ok(Reply::Declared(declared)) => {
       MapBuilder::new().value("declared", folders::encode_declared(declared))
     }
@@ -751,6 +837,17 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(inside) = fields.take_opt("inside") {
     return Ok(Reply::FolderInside(folders::decode_inside(inside)?));
+  }
+  if let Some(page) = fields.take_opt("files_page") {
+    return Ok(Reply::FilesPage(folders::decode_files_page(page)?));
+  }
+  if let Some(measured) = fields.take_opt("measured") {
+    return Ok(Reply::Measured(folders::decode_measured(measured)?));
+  }
+  if let Some(files) = fields.array_opt("changed").map_err(cbor)? {
+    let one = |error: String| if error.is_empty() { Ok(()) } else { Err(error) };
+    let files = folders::read_texts(files)?;
+    return Ok(Reply::Changed(files.into_iter().map(one).collect()));
   }
   if let Some(arrived) = fields.array_opt("arrived").map_err(cbor)? {
     return Ok(Reply::Arrived(arrivals::decode_arrived(arrived)?));

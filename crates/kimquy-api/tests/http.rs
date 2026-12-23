@@ -203,6 +203,156 @@ fn check_uploads(
   Ok(())
 }
 
+/// Files of the folders the operator named: the page lists them, brings them
+/// to the person and takes theirs, moves and deletes them, and learns what
+/// stayed as it was.
+fn check_files(base: &str, session: &str, run: Run<'_>, shared: &str, work: &Path) -> TestResult {
+  let plain = work.join("plain");
+  fs::create_dir_all(plain.join("đồ cũ"))?;
+  for name in ["b.txt", "M.txt", "đồ cũ/c.txt"] {
+    fs::write(plain.join(name), name)?;
+  }
+  let list = |root: &Path, path: &str| run("listFiles", json!({ "root": root, "path": path }));
+  assert!(list(&plain, "").is_err(), "nobody named the folder");
+  run(
+    "setOptions",
+    json!({ "options": { "files.folders": [plain] } }),
+  )?;
+  let roots = run("fileRoots", Value::Null)?;
+  assert_eq!(roots[0]["path"], shared);
+  assert_eq!(roots[0]["publishes"]["name"], "Sóng");
+  assert_eq!(roots[0]["publishes"]["onDelete"], "keep");
+  assert_eq!(
+    roots[1],
+    json!({ "path": plain, "publishes": null, "error": null })
+  );
+  let names = |page: &Value, kind: &str| -> Vec<String> {
+    let list = page[kind].as_array().map(Vec::as_slice).unwrap_or_default();
+    let names = list.iter().filter_map(|one| one["name"].as_str());
+    names.map(String::from).collect()
+  };
+  let top = list(&plain, "")?;
+  assert_eq!(names(&top, "folders"), ["đồ cũ"]);
+  assert_eq!(names(&top, "files"), ["b.txt", "M.txt"]);
+  assert_eq!(
+    (&top["files"][0]["size"], &top["next"]),
+    (&json!(5), &json!(null))
+  );
+
+  // A download needs the session, and leads nowhere else.
+  let agent: ureq::Agent = ureq::Agent::config_builder()
+    .http_status_as_error(false)
+    .build()
+    .into();
+  let get = |path: &str, cookie: &str| -> Result<(u16, String), Box<dyn Error>> {
+    let mut answer = agent
+      .get(format!("{base}/api/folder-files"))
+      .query("root", plain.to_string_lossy())
+      .query("path", path)
+      .header("Cookie", cookie)
+      .call()?;
+    let text = answer.body_mut().read_to_string()?;
+    Ok((answer.status().as_u16(), text))
+  };
+  assert_eq!(
+    get("đồ cũ/c.txt", session)?,
+    (200, "đồ cũ/c.txt".to_string())
+  );
+  assert_eq!(get("đồ cũ/c.txt", "none")?.0, 401);
+  for path in ["../recovery.key", "đồ cũ", "gone.txt"] {
+    assert_eq!(get(path, session)?.0, 422, "{path}");
+  }
+
+  let ended = |job: Value| -> Result<Value, Box<dyn Error>> {
+    for _ in 0..600 {
+      let answer = run("uploadJob", job.clone())?;
+      if !answer["files"].is_null() {
+        return Ok(answer["files"].clone());
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    Err("the job did not end".into())
+  };
+  // A file from another computer goes into a folder that publishes nothing.
+  let opened = run("openUpload", json!({ "key": "to a folder", "size": 4 }))?;
+  let id = opened["id"].as_str().ok_or("no id")?;
+  let put = agent
+    .put(format!("{base}/api/uploads/{id}/0"))
+    .header("Cookie", session)
+    .send(&b"sent"[..])?;
+  assert_eq!(put.status().as_u16(), 200);
+  let to = json!({ "folder": { "path": plain, "folder": "new" } });
+  let files = json!([{ "id": id, "name": "deep/sent.txt", "size": 4 }]);
+  let claim = json!({ "license": "CC0-1.0" });
+  let sent = json!({ "to": to, "claim": claim, "files": files, "attempt": "1" });
+  let refused = ended(run("finishUploads", sent)?)?;
+  assert!(refused[0]["error"].is_string(), "{refused}");
+  let sent = json!({ "to": to, "files": files, "attempt": "2" });
+  assert_eq!(ended(run("finishUploads", sent)?)?, json!([{}]));
+  assert_eq!(fs::read(plain.join("new/deep/sent.txt"))?, b"sent");
+  let files = json!([
+    { "name": "deep/sent.txt", "size": 4 },
+    { "name": "deep/sent.txt", "size": 5 },
+    { "name": "deep", "size": 4 },
+    { "name": "../../recovery.key", "size": 4 },
+  ]);
+  let there = run("checkArrivals", json!({ "to": to, "files": files }))?;
+  assert_eq!(there, json!(["same", "other", "other", "free"]));
+
+  run(
+    "makeFolder",
+    json!({ "root": plain, "path": "new/thư mục" }),
+  )?;
+  let name = json!({ "root": plain, "path": "b.txt", "name": "bê.txt" });
+  run("renameFile", name)?;
+  let measured = run(
+    "measureFiles",
+    json!({ "root": plain, "paths": ["new", "bê.txt"] }),
+  )?;
+  assert_eq!(
+    measured,
+    json!({ "files": 2, "folders": 3, "bytes": 9, "published": 0 })
+  );
+
+  // Into the publish folder, whose files the node serves from there.
+  fs::write(plain.join("bê.txt.kimquy.toml"), "license = \"MIT\"\n")?;
+  let paths = json!(["bê.txt", "gone.txt", "bê.txt.kimquy.toml", "M.txt"]);
+  let to = json!({ "root": shared, "folder": "songs" });
+  let moving = json!({ "root": plain, "paths": paths, "to": to, "attempt": "1" });
+  let moved = ended(run("moveFiles", moving.clone())?)?;
+  assert!(moved[1]["error"].is_string(), "{moved}");
+  assert_eq!(
+    (&moved[0], &moved[2], &moved[3]),
+    (&json!({}), &json!({}), &json!({}))
+  );
+  // Asked again after an answer was lost, it is not done again.
+  assert_eq!(ended(run("moveFiles", moving)?)?, moved);
+  let mut songs = Value::Null;
+  for _ in 0..600 {
+    songs = list(Path::new(shared), "songs")?;
+    if songs["files"].as_array().is_some_and(|files| {
+      files
+        .iter()
+        .any(|f| f["name"] == "bê.txt" && f["content"].is_string())
+    }) {
+      break;
+    }
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  let shown = names(&songs, "files");
+  assert!(shown.contains(&"bê.txt.kimquy.toml".to_string()), "{songs}");
+  let served = json!({ "root": shared, "paths": ["songs/bê.txt"] });
+  assert_eq!(run("measureFiles", served)?["published"], 1, "{songs}");
+
+  let gone = json!({ "root": plain, "paths": ["new", "đồ cũ"], "attempt": "1" });
+  assert_eq!(ended(run("deleteFiles", gone)?)?, json!([{}, {}]));
+  assert_eq!(fs::read_dir(&plain)?.count(), 0);
+  let own = json!({ "root": shared, "paths": [""], "attempt": "1" });
+  assert!(ended(run("deleteFiles", own)?)?[0]["error"].is_string());
+  assert!(Path::new(shared).is_dir());
+  Ok(())
+}
+
 fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str) -> TestResult {
   // A page's address is a path of the interface, so loading it again works.
   let page = format!("{base}/catalog/{}", "0".repeat(64));
@@ -440,6 +590,7 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
 
   let shared_folder = shared.to_str().ok_or("a path")?;
   check_uploads(base, session, &run, catalog, shared_folder)?;
+  check_files(base, session, &run, shared_folder, work)?;
 
   // A setting the node would refuse changes nothing.
   let options = |value: Value| json!({ "method": "setOptions", "params": { "options": value } });
