@@ -98,7 +98,7 @@ The records and tombstones trees of each branch are Merkle search trees keyed by
 
 Every record states its license. Publishing a file needs one.
 
-- **Folder default:** `default_license` in a publish folder's `[[folder]]` table applies to every file in it; a per-file `.kimquy.toml` sidecar overrides it ([publish folders](production.md#publish-folders)).
+- **Folder default:** `default_license` in a publish folder's `[[folder]]` table applies to every file in it; declarations for single files and for folders inside it, and per-file sidecars, override it ([licenses of files and folders](production.md#licenses-of-files-and-folders)).
 - **From the archive:** `kimquy publish --license-from arxiv:<id>`, `gutenberg:<number>` or `commons:<file name>` asks that archive and takes the license, the title and the credit it states; `--title` and `--attribution` win over them. arXiv states the license of a paper's latest version. Project Gutenberg's statement holds for the US alone, and the record says so. A statement that names no open license, such as arXiv's own distribution license or a public-domain mark that names no country, is refused, so the publisher checks the work and gives `--license`. The archive sees the request; a relay-only node sends it through `sources.http.proxy` or not at all.
 - **Own work:** `LicenseRef-own-work` for people sharing their own writing without choosing an open license yet.
 - **Unclear license:** `unknown` can still be published, but by default only the publisher's own node keeps it. Other nodes do not auto-replicate it unless their operator opts in.

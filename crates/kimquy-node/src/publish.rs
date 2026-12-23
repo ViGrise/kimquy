@@ -272,6 +272,26 @@ pub enum Request {
   /// Reports what each publish folder holds and what its next scan does;
   /// see [`crate::PublishFolders::scan`].
   FolderStatus,
+  /// Lists what a folder of a publish folder holds, with the license of each
+  /// file; see [`crate::PublishFolders::inside`].
+  FolderInside {
+    /// The publish folder.
+    folder: PathBuf,
+    /// The path inside it, with `/` between names; empty for all of it.
+    name: String,
+  },
+  /// Declares the license of files and folders of a publish folder; see
+  /// [`crate::PublishFolders::declare`].
+  Declare {
+    /// The publish folder.
+    folder: PathBuf,
+    /// Paths inside it, with `/` between names.
+    names: Vec<String>,
+    /// The declaration; `None` drops the earlier one.
+    settings: Option<crate::FileSettings>,
+    /// Whether files and folders below the named folders lose theirs.
+    replace: bool,
+  },
   /// Lists what the store keeps of the files content catalogs list, one
   /// page at a time; see [`crate::Listing`].
   StoreList {
@@ -317,13 +337,14 @@ impl Request {
       self,
       Self::Review { .. }
         | Self::FolderStatus
+        | Self::FolderInside { .. }
         | Self::StoreList { .. }
         | Self::CatalogFolder { .. }
     )
   }
 
   /// What the logs call the request, with its catalog, when it signs a change
-  /// or makes a key.
+  /// or makes a key, or has the next scan sign one.
   pub(crate) fn signs(&self) -> Option<(&'static str, Option<CatalogId>)> {
     Some(match self {
       Self::CreateCatalog { .. } => ("create a catalog", None),
@@ -341,6 +362,7 @@ impl Request {
       Self::Approve { catalog, .. } => ("approve files", Some(*catalog)),
       Self::Publish { catalog, .. } => ("publish a file", Some(*catalog)),
       Self::Unpublish { catalog, .. } => ("remove a file", Some(*catalog)),
+      Self::Declare { .. } => ("declare a license", None),
       _ => return None,
     })
   }
@@ -383,6 +405,10 @@ pub enum Reply {
   Needs(Vec<crate::Need>),
   /// The state of each publish folder.
   Folders(Vec<crate::FolderReport>),
+  /// What a folder of a publish folder holds.
+  FolderInside(crate::FolderInside),
+  /// What a declaration changed.
+  Declared(crate::Declared),
   /// The files of a catalog that wait for approval.
   Waiting(crate::Waiting),
   /// How many files were approved.

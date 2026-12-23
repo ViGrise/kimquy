@@ -23,6 +23,7 @@ use crate::ownership::write_secret;
 use crate::{Node, NodeConfig, NodeError, Reply, Request};
 
 mod codec;
+mod folders;
 mod transfers;
 
 use codec::{

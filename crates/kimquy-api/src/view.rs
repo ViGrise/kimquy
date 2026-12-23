@@ -2,9 +2,10 @@
 
 use kimquy_node::locate::Place;
 use kimquy_node::{
-  Applies, CatalogDetails, CatalogFolder, CatalogKeys, CatalogStatus, Event, FileStatus,
-  FileTransfer, Files, FolderReport, HolderStanding, Names, Need, NetworkMap, NodeNames, Origin,
-  Overview, Route, SeedStatus, StoredFile, TransferDetails, Value, Waiting, option_info,
+  Applies, CatalogDetails, CatalogFolder, CatalogKeys, CatalogStatus, Declared, Event, FileStatus,
+  FileTransfer, Files, FolderInside, FolderReport, HolderStanding, Names, Need, NetworkMap,
+  NodeNames, Origin, Overview, Route, SeedStatus, SettledBy, StoredFile, TransferDetails, Value,
+  Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -370,6 +371,42 @@ pub(crate) fn folder(report: &FolderReport) -> Json {
     "pending": names(&report.pending),
     "left": names(&report.left),
     "skipped": names(&report.skipped),
+  })
+}
+
+pub(crate) fn declared(declared: &Declared) -> Json {
+  json!({
+    "files": declared.files,
+    "folders": declared.folders,
+    "sidecars": { "total": declared.sidecars.total, "first": declared.sidecars.first },
+  })
+}
+
+pub(crate) fn folder_inside(inside: &FolderInside) -> Json {
+  let folders = inside.folders.iter().map(|folder| {
+    json!({
+      "name": folder.name,
+      "license": folder.license,
+      "files": folder.files,
+      "pending": folder.pending,
+      "own": folder.own,
+    })
+  });
+  let files = inside.files.iter().map(|file| {
+    let (by, folder) = match &file.by {
+      SettledBy::Sidecar => ("sidecar", None),
+      SettledBy::File => ("file", None),
+      SettledBy::Folder(folder) => ("folder", Some(folder)),
+      SettledBy::PublishFolder => ("publishFolder", None),
+    };
+    json!({ "name": file.name, "license": file.license, "by": by, "folder": folder })
+  });
+  json!({
+    "license": inside.license,
+    "folders": folders.collect::<Json>(),
+    "files": files.collect::<Json>(),
+    "own": inside.own,
+    "more": inside.more,
   })
 }
 

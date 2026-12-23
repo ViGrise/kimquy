@@ -40,8 +40,8 @@ pub use control::{CONTROL_FILE, ControlClient};
 pub use editing::{CatalogDetails, CatalogEdit, SignerDetails};
 pub use entries::ListingInfo;
 pub use folder::{
-  FileSettings, FolderReport, IGNORE_FILE, Names, PublishFolder, PublishFolders, Retire,
-  SIDECAR_SUFFIX,
+  Declared, FileSettings, FolderFile, FolderInside, FolderReport, IGNORE_FILE, InnerFolder, Names,
+  PublishFolder, PublishFolders, Retire, SIDECAR_SUFFIX, SettledBy,
 };
 pub use guests::{
   AboutNode, GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth,

@@ -245,6 +245,48 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   let files = run("files", json!({ "catalog": catalog }))?;
   assert_eq!(files["files"], json!([]));
 
+  // A file goes to a folder of the catalog.
+  let new = json!({
+    "catalog": catalog, "file": file, "folder": "poems/sea", "license": "CC0-1.0"
+  });
+  run("publishFile", new)?;
+  let inside = |path: &str| run("catalogFolder", json!({ "catalog": catalog, "path": path }));
+  assert_eq!(inside("poems")?["folders"][0]["name"], "sea");
+  assert_eq!(
+    inside("poems/sea")?["files"][0]["path"],
+    "poems/sea/sóng biển.txt"
+  );
+
+  // Files of a publish folder wait until the page declares their license.
+  let shared = work.join("shared");
+  fs::create_dir_all(shared.join("songs"))?;
+  for name in ["songs/a.txt", "songs/b.txt", "c.txt"] {
+    fs::write(shared.join(name), name)?;
+  }
+  run("addFolder", json!({ "path": shared, "catalog": catalog }))?;
+  let claim = |id: &str| json!({ "license": id, "attribution": "Nguyễn Du" });
+  let declare = |paths: Value, claim: Value| {
+    let params = json!({ "folder": shared, "paths": paths, "claim": claim });
+    run("declareLicense", params)
+  };
+  assert!(declare(json!(["c.txt"]), json!({ "license": "public-domain" })).is_err());
+  let changed = declare(json!(["songs", "c.txt"]), claim("CC-BY-4.0"))?;
+  assert_eq!(
+    (&changed["files"], &changed["folders"]),
+    (&json!(1), &json!(1))
+  );
+  let held = run("folderInside", json!({ "folder": shared, "path": "songs" }))?;
+  assert_eq!(
+    held["files"][0],
+    json!({ "name": "a.txt", "license": "CC-BY-4.0", "by": "folder", "folder": "songs" })
+  );
+  // The license of all of it is in the configuration file.
+  declare(json!([""]), claim("CC-BY-SA-4.0"))?;
+  let held = run("folderInside", json!({ "folder": shared }))?;
+  assert_eq!(held["license"], "CC-BY-SA-4.0");
+  assert_eq!(held["files"][0]["license"], "CC-BY-4.0");
+  assert_eq!(held["folders"][0]["license"], "CC-BY-4.0");
+
   // A setting the node would refuse changes nothing.
   let options = |value: Value| json!({ "method": "setOptions", "params": { "options": value } });
   let (status, refused) = ask(options(json!({ "serve.peer_rate": "fast" })))?;

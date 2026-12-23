@@ -63,6 +63,7 @@ store/
   keys/<CatalogID>/signer.key  this node's key in a catalog another node owns (owner-readable only)
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only); a key about to replace it waits in `owner-next.key`
   keys/<CatalogID>/recovery  KeyID of the recovery key of a catalog this node publishes, where the node wrote it, and when a copy was checked; never the key
+  declared/<CatalogID>/  licenses declared for files, by ContentID, and folders of publish folders
   shared/                shards of files this node read, a store folder of its own
   standing               what this node's audits found of other holders
   ratings/<public key>   signed ratings of the nodes the operator trusts

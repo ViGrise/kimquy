@@ -257,6 +257,39 @@ pub enum FolderCommand {
   /// Shows, for each publish folder, its published files, the files pending
   /// a license, the files that left it, and those its next scan checks.
   Status,
+  /// Declares the license of files and folders of a publish folder. The node
+  /// keeps it in its store, so the folder holds your files alone, and it
+  /// follows a file that is moved or renamed.
+  License(FolderLicenseArgs),
+}
+
+/// Arguments of `kimquy folder license`.
+#[derive(Args)]
+pub struct FolderLicenseArgs {
+  /// Files, or folders with every file under them, those added later too.
+  #[arg(required = true)]
+  pub paths: Vec<PathBuf>,
+  /// License: an SPDX expression, `public-domain`, `LicenseRef-own-work` or `unknown`.
+  #[arg(long, required_unless_present = "clear")]
+  pub license: Option<String>,
+  /// Why the work is in the public domain; required with `public-domain`.
+  #[arg(long)]
+  pub basis: Option<String>,
+  /// Country codes where the public-domain claim holds; `*` for everywhere.
+  #[arg(long = "jurisdiction")]
+  pub jurisdictions: Vec<String>,
+  /// Credit text the license requires.
+  #[arg(long)]
+  pub attribution: Option<String>,
+  /// Title of the one file named; the file name when not given.
+  #[arg(long)]
+  pub title: Option<String>,
+  /// Drops what was declared, so files follow the folder they are in.
+  #[arg(long, conflicts_with_all = ["license", "basis", "jurisdictions", "attribution", "title"])]
+  pub clear: bool,
+  /// Drops what was declared for files and folders below the named folders.
+  #[arg(long)]
+  pub replace: bool,
 }
 
 #[derive(Subcommand)]

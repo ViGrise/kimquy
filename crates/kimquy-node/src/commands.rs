@@ -202,6 +202,18 @@ impl Commands {
         .map(|()| Reply::Removed),
       Request::Import { folder } => self.importer.import(&folder).map(Reply::Imported),
       Request::FolderStatus => self.folders.scan(false).map(Reply::Folders),
+      Request::FolderInside { folder, name } => {
+        self.folders.inside(&folder, &name).map(Reply::FolderInside)
+      }
+      Request::Declare {
+        folder,
+        names,
+        settings,
+        replace,
+      } => self
+        .folders
+        .declare(&folder, &names, settings.as_ref(), replace)
+        .map(Reply::Declared),
       Request::StoreList { catalog, after } => {
         crate::listing::list(&self.catalogs, &self.store, catalog, after).map(Reply::Listing)
       }

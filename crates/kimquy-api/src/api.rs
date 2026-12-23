@@ -14,9 +14,9 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, FileInfo, Flow,
-  Given, ListingInfo, NODE_KEY_FILE, NewRecovery, NodeConfig, NodeError, Reply, Request,
-  SEARCH_FOLDER, Scope, Value, parse_license,
+  CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, Declared,
+  FileInfo, FileSettings, Flow, Given, ListingInfo, NODE_KEY_FILE, NewRecovery, NodeConfig,
+  NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value, parse_license,
 };
 use kimquy_search::{Search, SearchIndex};
 use serde::Serialize;
@@ -25,7 +25,7 @@ use serde_json::{Value as Json, json};
 use crate::browse::browse;
 use crate::call::GivenFile;
 use crate::error::refused;
-use crate::{ApiError, Call, NewCatalog, NewFile, SearchFor, view};
+use crate::{ApiError, Call, LicenseClaim, NewCatalog, NewFile, SearchFor, view};
 
 /// How long a call waits for a node that starts.
 const START_WAIT: Duration = Duration::from_secs(30);
@@ -484,12 +484,34 @@ impl Api {
       Call::AddFolder {
         path: folder,
         catalog,
-        license,
-      } => self.change(&[ConfigEdit::AddFolder(
-        path(&folder)?,
-        catalog_id(&catalog)?,
-        license,
-      )]),
+        claim,
+      } => {
+        let folder = path(&folder)?;
+        let settings = claim.map(claimed).transpose()?.unwrap_or_default();
+        self.change(&[
+          ConfigEdit::AddFolder(folder.clone(), catalog_id(&catalog)?, None),
+          ConfigEdit::FolderLicense(folder, settings),
+        ])
+      }
+      Call::FolderInside {
+        folder,
+        path: inside,
+      } => {
+        let request = Request::FolderInside {
+          folder: path(&folder)?,
+          name: inside,
+        };
+        match self.ask(&request)? {
+          Reply::FolderInside(inside) => Ok(view::folder_inside(&inside)),
+          _ => Err(unexpected()),
+        }
+      }
+      Call::DeclareLicense {
+        folder,
+        paths,
+        claim,
+        replace,
+      } => self.declare(path(&folder)?, paths, claim, replace),
       Call::RemoveFolder { path: folder } => {
         self.change(&[ConfigEdit::RemoveFolder(path(&folder)?)])
       }
@@ -755,8 +777,51 @@ impl Api {
     Ok(json!({ "total": total, "entries": entries }))
   }
 
+  /// Declares the license of `names` in the publish folder `folder`. That of
+  /// the whole folder, an empty name, is in the configuration file.
+  fn declare(
+    &self,
+    folder: PathBuf,
+    names: Vec<String>,
+    claim: Option<LicenseClaim>,
+    replace: bool,
+  ) -> Result<Json, ApiError> {
+    let settings = claim.map(claimed).transpose()?;
+    let (whole, names): (Vec<_>, Vec<_>) = names.into_iter().partition(String::is_empty);
+    let whole = !whole.is_empty();
+    if whole {
+      let all = settings.clone().unwrap_or_default();
+      self.change(&[ConfigEdit::FolderLicense(folder.clone(), all)])?;
+    }
+    let mut changed = Declared::default();
+    let mut ask = |names, settings, replace| {
+      let request = Request::Declare {
+        folder: folder.clone(),
+        names,
+        settings,
+        replace,
+      };
+      let Reply::Declared(declared) = self.ask(&request)? else {
+        return Err(unexpected());
+      };
+      changed.files += declared.files;
+      changed.folders += declared.folders;
+      changed.sidecars.total += declared.sidecars.total;
+      changed.sidecars.first.extend(declared.sidecars.first);
+      Ok(())
+    };
+    if whole && replace {
+      ask(vec![String::new()], None, true)?;
+    }
+    if !names.is_empty() {
+      ask(names, settings, replace)?;
+    }
+    Ok(view::declared(&changed))
+  }
+
   fn publish_file(&self, new: NewFile) -> Result<Json, ApiError> {
     let file = path(&new.file)?;
+    let claim = new.claim;
     let name = file
       .file_name()
       .and_then(|name| name.to_str())
@@ -765,11 +830,14 @@ impl Api {
     let request = Request::Publish {
       catalog: catalog_id(&new.catalog)?,
       info: FileInfo {
-        path: name.clone(),
+        path: match new.folder.trim_matches('/') {
+          "" => name.clone(),
+          folder => format!("{folder}/{name}"),
+        },
         title: new.title.unwrap_or(name),
         media_type: None,
-        license: parse_license(&new.license, new.basis, new.jurisdictions)?,
-        attribution: new.attribution,
+        license: parse_license(&claim.license, claim.basis, claim.jurisdictions)?,
+        attribution: claim.attribution,
         sources: vec![],
       },
       file,
@@ -779,6 +847,19 @@ impl Api {
       _ => Err(unexpected()),
     }
   }
+}
+
+/// The settings a claim makes, once it is whole.
+fn claimed(claim: LicenseClaim) -> Result<FileSettings, ApiError> {
+  let settings = FileSettings {
+    license: Some(claim.license),
+    basis: claim.basis,
+    jurisdictions: Some(claim.jurisdictions).filter(|codes| !codes.is_empty()),
+    attribution: claim.attribution,
+    ..FileSettings::default()
+  };
+  settings.license()?;
+  Ok(settings)
 }
 
 fn content_id(text: &str) -> Result<ContentId, ApiError> {

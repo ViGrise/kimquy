@@ -3,7 +3,10 @@
 //! they are (runtime invariant 7). A scan runs every upkeep round, and soon after
 //! a change the system reports; a file is hashed again only when its size or modification time changed.
 
+mod declare;
+mod declared;
 pub(crate) mod settings;
+mod settled;
 mod walk;
 mod watch;
 
@@ -15,10 +18,15 @@ use kimquy_catalog::{Branch, CatalogId, PublisherParams, RemovalReason, SourceRe
 use kimquy_content::ContentId;
 use kimquy_store::{LinkedFile, Owner, Store};
 
+pub use declare::{Declared, FolderFile, FolderInside, InnerFolder};
 pub(crate) use settings::read_folders;
 pub use settings::{FileSettings, PublishFolder, Retire, SIDECAR_SUFFIX};
 pub use walk::IGNORE_FILE;
 pub(crate) use watch::FolderWatch;
+
+use declared::{Declaration, Declarations};
+pub use settled::SettledBy;
+use settled::Settling;
 
 use crate::node::MAX_LISTED;
 use crate::publish::kept_torrent;
@@ -77,6 +85,11 @@ pub struct FolderReport {
 const BATCH_FILES: usize = 256;
 const BATCH_BYTES: u64 = 16 << 30;
 
+/// The note on the tombstone of a file that left its folder. A file with this
+/// tombstone is published again when it comes back; any other removal is the
+/// publisher's own decision and lasts.
+const LEFT_NOTE: &str = "removed from the publish folder";
+
 /// A new or changed file a scan publishes.
 struct Candidate<'a> {
   file: &'a Path,
@@ -84,6 +97,10 @@ struct Candidate<'a> {
   stamp: (u64, u64),
   info: FileInfo,
   encoding: PublisherParams,
+  /// What the store is to keep as the file's declaration.
+  keep: Option<Declaration>,
+  /// Whether that declaration replaces an earlier one, as a sidecar does.
+  replace: bool,
   /// What the store serves from this path.
   linked: Option<ContentId>,
 }
@@ -99,6 +116,7 @@ pub struct PublishFolders {
   store_folder: PathBuf,
   store: Arc<Store>,
   publisher: Publisher,
+  declarations: Arc<Declarations>,
   hashes: Arc<Mutex<HashMap<PathBuf, Hashed>>>,
 }
 
@@ -116,6 +134,7 @@ impl PublishFolders {
       store_folder: store_folder.to_path_buf(),
       store,
       publisher,
+      declarations: Arc::new(Declarations::new(store_folder)),
       hashes: Arc::default(),
     }
   }
@@ -134,10 +153,7 @@ impl PublishFolders {
   /// have a license, and handles files that left; without it, only reports.
   /// A folder that cannot be scanned reports why and changes nothing.
   pub fn scan(&self, apply: bool) -> Result<Vec<FolderReport>, NodeError> {
-    let linked = self
-      .store
-      .linked_files()
-      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+    let linked = self.linked()?;
     let mut reports = Vec::new();
     for folder in &self.folders() {
       let mut report = FolderReport {
@@ -157,6 +173,14 @@ impl PublishFolders {
       reports.push(report);
     }
     Ok(reports)
+  }
+
+  /// The files that the store serves from where they are.
+  fn linked(&self) -> Result<Vec<LinkedFile>, NodeError> {
+    self
+      .store
+      .linked_files()
+      .map_err(|e| NodeError::Unavailable(e.to_string()))
   }
 
   fn scan_folder(
@@ -200,45 +224,81 @@ impl PublishFolders {
       )));
     }
     let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let settling = self.settling(folder, &root, &files, &here, apply)?;
+    let sizes = self.known_sizes(folder.catalog, &settling, &branch)?;
     // ContentIDs that a file of this folder serves, to the file.
     let mut claimed: HashMap<ContentId, String> = HashMap::new();
     // What the files that changed held before.
     let mut replaced: Vec<ContentId> = Vec::new();
     let (mut batch, mut bytes) = (Vec::new(), 0);
-    for file in &files {
+    // Files that may be known by their content are read some at a time, so a
+    // long scan publishes as it goes.
+    let looked_at = files.chunks(BATCH_FILES).flat_map(|chunk| {
+      let known = parallel::map(self.publisher.threads(), chunk, |file| {
+        let stamp = stamp(file)?;
+        let link = here.get(file.as_path()).copied();
+        let content = self.known_content(file, stamp, link, &sizes, apply)?;
+        Ok::<_, NodeError>((stamp, link, content))
+      });
+      chunk.iter().zip(known)
+    });
+    for (file, known) in looked_at {
       self.publisher.check_running()?;
       let name = relative_name(&root, file);
-      let settings = match settings::read_sidecar(file) {
-        Ok(sidecar) => sidecar.over(&folder.defaults),
-        Err(e) => {
-          report.skipped.push(format!("{name}: {e}"));
-          continue;
-        }
-      };
       // What is wrong with one file leaves the others alone.
-      let read = || Ok::<_, NodeError>((settings.license()?, stamp(file)?, settings.sources()?));
-      let (license, stamp, sources) = match read() {
-        Ok((Some(license), stamp, sources)) => (license, stamp, sources),
-        Ok((None, ..)) => {
-          report.pending.push(name);
-          continue;
-        }
+      let settled = known.and_then(|(stamp, link, content)| {
+        let known = match content {
+          Known::Is(content) => Some(content),
+          Known::New => None,
+          Known::Unread => return Ok((stamp, link, None)),
+        };
+        let settled = settling.settle(&self.declarations, file, &name, known, link)?;
+        let license = settled.settings.license()?;
+        let sources = settled.settings.sources()?;
+        Ok((stamp, link, Some((known, settled, license, sources))))
+      });
+      let (stamp, link, settled) = match settled {
+        Ok(settled) => settled,
         Err(e) => {
           report.skipped.push(format!("{name}: {e}"));
           continue;
         }
       };
-      let link = here.get(file.as_path());
-      let info = FileInfo {
-        path: name.clone(),
-        title: settings.title.clone().unwrap_or_else(|| file_name(file)),
-        media_type: None,
-        license,
-        attribution: settings.attribution.clone(),
-        sources,
+      let Some((known, settled, license, sources)) = settled else {
+        if apply {
+          report.skipped.push(format!("{name}: still being written"));
+        } else {
+          report.waiting.push(name);
+        }
+        continue;
+      };
+      let replace = settled.by == SettledBy::Sidecar;
+      let settings = settled.settings;
+      let info = match license {
+        Some(license) => FileInfo {
+          path: name.clone(),
+          title: settings.title.clone().unwrap_or_else(|| file_name(file)),
+          media_type: None,
+          license,
+          attribution: settings.attribution.clone(),
+          sources,
+        },
+        // A file the catalog lists keeps its description there.
+        None => match known.and_then(|content| self.listed(&branch, content, &name)) {
+          Some(info) => info,
+          None => {
+            report.pending.push(name);
+            continue;
+          }
+        },
       };
       if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
         claimed.insert(link.content, name.clone());
+        if let Some(keep) = settled.keep.clone().filter(|_| apply) {
+          self
+            .declarations
+            .keep(folder.catalog, link.content, stamp.0, keep, replace)?;
+        }
         let encoding = settings.encoding.over(&defaults);
         let torrent = Torrent {
           created: kept_torrent(&self.store_folder, link.content),
@@ -266,6 +326,8 @@ impl PublishFolders {
         stamp,
         info,
         encoding: settings.encoding,
+        keep: settled.keep,
+        replace,
         linked: link.map(|l| l.content),
       });
       if batch.len() >= BATCH_FILES || bytes >= BATCH_BYTES {
@@ -279,6 +341,7 @@ impl PublishFolders {
     for old in replaced {
       if !claimed.contains_key(&old) {
         self.release(folder.catalog, old)?;
+        self.declarations.forget(folder.catalog, &old)?;
       }
     }
     for (path, link) in &here {
@@ -293,12 +356,115 @@ impl PublishFolders {
             folder.catalog,
             link.content,
             RemovalReason::Other,
-            Some("removed from the publish folder".into()),
+            Some(LEFT_NOTE.into()),
           )?;
         }
       }
     }
     Ok(())
+  }
+
+  /// What the store knows of `folder` before its files are settled. With
+  /// `apply`, declarations of renamed folders move to the new names.
+  fn settling<'a>(
+    &self,
+    folder: &'a PublishFolder,
+    root: &'a Path,
+    files: &[PathBuf],
+    here: &HashMap<&'a Path, &'a LinkedFile>,
+    apply: bool,
+  ) -> Result<Settling<'a>, NodeError> {
+    let mut settling = Settling::new(
+      folder,
+      root,
+      self.declarations.folders(folder.catalog)?,
+      files,
+      here,
+    );
+    // Another publish folder of the catalog may hold a folder of that name.
+    let elsewhere = |name: &str| {
+      let mut others = self.folders().into_iter();
+      others.any(|other| other.catalog == folder.catalog && other.path.join(name).is_dir())
+    };
+    let renamed = settling.follow_renamed(files, here, elsewhere);
+    if apply && !renamed.is_empty() {
+      self
+        .declarations
+        .change_folders(folder.catalog, |folders| {
+          for (old, new) in &renamed {
+            if let Some(declared) = folders.remove(old) {
+              folders.insert(new.clone(), declared);
+            }
+          }
+        })?;
+    }
+    Ok(settling)
+  }
+
+  /// The sizes of the files that the node knows by their content.
+  fn known_sizes(
+    &self,
+    catalog: CatalogId,
+    settling: &Settling<'_>,
+    branch: &Branch,
+  ) -> Result<HashSet<u64>, NodeError> {
+    let mut sizes = self.declarations.sizes(catalog)?;
+    sizes.extend(settling.left().map(|file| file.size));
+    sizes.extend(branch.entries().values().map(|record| record.size));
+    Ok(sizes)
+  }
+
+  /// What the node knows of the content of `file`. With `read`, a file whose
+  /// size is among `sizes` is hashed for it.
+  fn known_content(
+    &self,
+    file: &Path,
+    stamp: (u64, u64),
+    link: Option<&LinkedFile>,
+    sizes: &HashSet<u64>,
+    read: bool,
+  ) -> Result<Known, NodeError> {
+    if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
+      return Ok(Known::Is(link.content));
+    }
+    if let Some(content) = self.hashed(file, stamp) {
+      return Ok(Known::Is(content));
+    }
+    if !sizes.contains(&stamp.0) {
+      return Ok(Known::New);
+    }
+    if !read {
+      return Ok(Known::Unread);
+    }
+    self.publisher.check_running()?;
+    Ok(self.hash(file, stamp)?.map_or(Known::Unread, Known::Is))
+  }
+
+  /// How the branch describes `content`, for a file that is at `name`.
+  fn listed(&self, branch: &Branch, content: ContentId, name: &str) -> Option<FileInfo> {
+    if removed(branch, content) {
+      return None;
+    }
+    let record = branch.entries().get(&content.0)?;
+    let created = kept_torrent(&self.store_folder, content);
+    let named = |path: &str| file_name(Path::new(path));
+    Some(FileInfo {
+      path: name.into(),
+      title: if record.title == named(&record.path) {
+        named(name)
+      } else {
+        record.title.clone()
+      },
+      media_type: None,
+      license: record.license.clone(),
+      attribution: record.attribution.clone(),
+      sources: record
+        .sources
+        .iter()
+        .filter(|s| s.scheme != "btih" || Some(&s.id) != created.as_ref())
+        .cloned()
+        .collect(),
+    })
   }
 
   /// Publishes `batch` in one version of the folder's catalog, whose branch
@@ -351,6 +517,15 @@ impl PublishFolders {
         continue;
       }
       claimed.insert(content, name.clone());
+      if let Some(keep) = candidate.keep {
+        self.declarations.keep(
+          folder.catalog,
+          content,
+          candidate.stamp.0,
+          keep,
+          candidate.replace,
+        )?;
+      }
       let replaces = candidate.linked.filter(|old| *old != content);
       files.push(NewFile {
         file: candidate.file.to_path_buf(),
@@ -393,10 +568,8 @@ impl PublishFolders {
   /// modification time match. `None` when the file changed while it was
   /// read.
   fn hash(&self, file: &Path, stamp: (u64, u64)) -> Result<Option<ContentId>, NodeError> {
-    if let Some((at, content)) = lock(&self.hashes).get(file)
-      && *at == stamp
-    {
-      return Ok(Some(*content));
+    if let Some(content) = self.hashed(file, stamp) {
+      return Ok(Some(content));
     }
     let content = ContentId::of_file(file).map_err(|e| NodeError::Unavailable(e.to_string()))?;
     if self::stamp(file)? != stamp {
@@ -404,6 +577,13 @@ impl PublishFolders {
     }
     lock(&self.hashes).insert(file.to_path_buf(), (stamp, content));
     Ok(Some(content))
+  }
+
+  /// The ContentID of `file` when it was hashed since it last changed.
+  fn hashed(&self, file: &Path, stamp: (u64, u64)) -> Option<ContentId> {
+    let hashes = lock(&self.hashes);
+    let (at, content) = hashes.get(file)?;
+    (*at == stamp).then_some(*content)
   }
 
   /// Stops serving `content` from the folder. The catalog's other holders
@@ -415,6 +595,18 @@ impl PublishFolders {
       .map(drop)
       .map_err(|e| NodeError::Unavailable(e.to_string()))
   }
+}
+
+/// What the node knows of the content of a file without publishing it.
+#[derive(Clone, Copy)]
+enum Known {
+  /// It has this content.
+  Is(ContentId),
+  /// No file the node knows has its size.
+  New,
+  /// A file the node knows has its size, and it was not read yet or changed
+  /// while it was.
+  Unread,
 }
 
 /// The torrent a node creates for a file it publishes.
@@ -454,13 +646,15 @@ fn described(
   })
 }
 
-/// Whether a tombstone other than a superseded version removed `content`
-/// after its last record, so the folder does not publish it again.
+/// Whether the publisher removed `content` after its last record, so the
+/// folder does not publish it again. A version that was superseded, or a file
+/// that left the folder, is published again when it comes back.
 fn removed(branch: &Branch, content: ContentId) -> bool {
   let Some(tombstone) = branch.tombstones().get(&content.0) else {
     return false;
   };
   tombstone.reason != RemovalReason::Superseded
+    && tombstone.note.as_deref() != Some(LEFT_NOTE)
     && branch
       .entries()
       .get(&content.0)

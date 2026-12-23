@@ -276,7 +276,28 @@ pub enum Call {
     /// The catalog, which this node signs.
     catalog: String,
     /// License of files that name none.
-    license: Option<String>,
+    claim: Option<LicenseClaim>,
+  },
+  /// What a folder of a publish folder holds, with the license of each file.
+  FolderInside {
+    /// The publish folder.
+    folder: String,
+    /// The path inside it; all of it when left out.
+    #[serde(default)]
+    path: String,
+  },
+  /// Declares the license of files and folders of a publish folder.
+  DeclareLicense {
+    /// The publish folder.
+    folder: String,
+    /// Paths inside it; an empty one is all of it.
+    paths: Vec<String>,
+    /// The license; when left out, what was declared is dropped.
+    claim: Option<LicenseClaim>,
+    /// Whether files and folders below the named folders lose what was
+    /// declared for them.
+    #[serde(default)]
+    replace: bool,
   },
   /// Stops publishing from a folder. What it published stays.
   RemoveFolder {
@@ -367,17 +388,11 @@ pub struct EditedCatalog {
   pub languages: Option<Vec<String>>,
 }
 
-/// A file to publish.
+/// A license and what it needs to be true.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NewFile {
-  /// The catalog, which this node signs.
-  pub catalog: String,
-  /// The file, on the node's machine.
-  pub file: String,
-  /// Its title; the file name when left out.
-  pub title: Option<String>,
-  /// Its license id.
+pub struct LicenseClaim {
+  /// The license id.
   pub license: String,
   /// Why a public-domain work is in the public domain.
   pub basis: Option<String>,
@@ -386,4 +401,23 @@ pub struct NewFile {
   pub jurisdictions: Vec<String>,
   /// Credit the license asks for.
   pub attribution: Option<String>,
+}
+
+/// A file to publish.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewFile {
+  /// The catalog, which this node signs.
+  pub catalog: String,
+  /// The file, on the node's machine.
+  pub file: String,
+  /// The folder it goes to in the catalog, with `/` between names; the top
+  /// folder when left out.
+  #[serde(default)]
+  pub folder: String,
+  /// Its title; the file name when left out.
+  pub title: Option<String>,
+  /// Its license.
+  #[serde(flatten)]
+  pub claim: LicenseClaim,
 }

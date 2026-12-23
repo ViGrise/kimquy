@@ -156,6 +156,49 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
 }
 
 #[test]
+fn a_license_is_declared_for_a_folder_and_for_the_whole_publish_folder() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let (store, config) = (home.path().join("store"), home.path().join("kimquy.toml"));
+  let data = home.path().join("data");
+  fs::create_dir_all(data.join("songs"))?;
+  fs::write(data.join("songs/a.txt"), "a")?;
+  fs::write(data.join("b.txt"), "b")?;
+  let run = |args: &[&str]| stdout(&kimquy(&store, &config, args)?);
+  let recovery = home.path().join("recovery.key");
+  let catalog = run(&[
+    "catalog",
+    "create",
+    "--name",
+    "Ca dao",
+    "--contact",
+    "takedown@example.org",
+    "--recovery-key-out",
+    &recovery.display().to_string(),
+  ])?;
+  let table = format!(
+    "[[folder]]\npath = {data:?}\ncatalog = \"{}\"\n",
+    catalog.trim()
+  );
+  fs::write(&config, table)?;
+  assert!(run(&["folder", "status"])?.contains("pending a license: 2"));
+
+  let songs = data.join("songs").display().to_string();
+  let license = ["folder", "license", &songs, "--license", "CC-BY-4.0"];
+  assert_eq!(run(&license)?, "changed: 0 files, 1 folders\n");
+  assert!(run(&["folder", "status"])?.contains("pending a license: 1"));
+
+  let whole = data.display().to_string();
+  run(&["folder", "license", &whole, "--license", "CC0-1.0"])?;
+  assert!(fs::read_to_string(&config)?.contains("default_license = \"CC0-1.0\""));
+  assert!(!run(&["folder", "status"])?.contains("pending"));
+
+  let outside = recovery.display().to_string();
+  let refused = kimquy(&store, &config, &["folder", "license", &outside, "--clear"])?;
+  assert!(!refused.status.success());
+  Ok(())
+}
+
+#[test]
 fn pinning_a_followed_catalog_sets_its_option() -> TestResult {
   let home = tempfile::tempdir()?;
   let config = home.path().join("kimquy.toml");

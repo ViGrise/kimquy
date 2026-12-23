@@ -14,7 +14,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 use super::about::EXAMPLE;
 use super::{NodeConfig, Value};
 use crate::NodeError;
-use crate::folder::settings::expand_home;
+use crate::folder::settings::{FileSettings, expand_home};
 
 /// One change to the configuration file.
 #[derive(Debug, Clone)]
@@ -28,6 +28,9 @@ pub enum ConfigEdit {
   /// Publishes the files of a folder in a catalog of this node, under a
   /// license id when one is given.
   AddFolder(PathBuf, CatalogId, Option<String>),
+  /// Sets the license, its reasons and the credit of a publish folder to what
+  /// the settings say; what they leave out is removed.
+  FolderLicense(PathBuf, FileSettings),
   /// Stops publishing from a folder.
   RemoveFolder(PathBuf),
 }
@@ -237,23 +240,46 @@ fn apply(document: &mut DocumentMut, edit: &ConfigEdit) -> Result<(), NodeError>
       folders(document)?.push(folder);
       Ok(())
     }
+    ConfigEdit::FolderLicense(path, settings) => {
+      let folder = folders(document)?
+        .iter_mut()
+        .find(|folder| is_folder(folder, path))
+        .ok_or_else(|| no_folder(path))?;
+      let text = |value: &Option<String>| value.clone().map_or(Value::None, Value::Text);
+      let codes = settings.jurisdictions.clone();
+      for (key, new) in [
+        ("default_license", text(&settings.license)),
+        ("basis", text(&settings.basis)),
+        ("jurisdictions", codes.map_or(Value::None, Value::List)),
+        ("attribution", text(&settings.attribution)),
+      ] {
+        set(folder, key, &new)?;
+      }
+      Ok(())
+    }
     ConfigEdit::RemoveFolder(path) => {
-      // The file may name the folder with ~, and reports name it whole.
-      let is_it = |folder: &Table| {
-        let written = folder.get("path").and_then(Item::as_str);
-        written.is_some_and(|written| {
-          Path::new(written) == path || expand_home(written).is_ok_and(|whole| whole == *path)
-        })
-      };
       let folders = folders(document)?;
       let before = folders.len();
-      folders.retain(|folder| !is_it(folder));
+      folders.retain(|folder| !is_folder(folder, path));
       if folders.len() == before {
-        return Err(refused(format!("no publish folder is {}", path.display())));
+        return Err(no_folder(path));
       }
       Ok(())
     }
   }
+}
+
+/// Whether the table `folder` is about the publish folder at `path`, which
+/// the file may name with `~`.
+fn is_folder(folder: &Table, path: &Path) -> bool {
+  let written = folder.get("path").and_then(Item::as_str);
+  written.is_some_and(|written| {
+    Path::new(written) == path || expand_home(written).is_ok_and(|whole| whole == path)
+  })
+}
+
+fn no_folder(path: &Path) -> NodeError {
+  refused(format!("no publish folder is {}", path.display()))
 }
 
 #[cfg(test)]
@@ -317,6 +343,15 @@ mod tests {
     let text = fs::read_to_string(&path)?;
     assert!(text.starts_with("# mine\n"), "{text}");
     assert!(text.contains("peer_rate = 20 # slow line"), "{text}");
+
+    let credited = FileSettings {
+      license: Some("CC-BY-4.0".into()),
+      attribution: Some("Nguyễn Du".into()),
+      ..FileSettings::default()
+    };
+    let licensed = ConfigEdit::FolderLicense(publish.clone(), credited.clone());
+    let config = NodeConfig::edit(&path, &[licensed])?;
+    assert_eq!(config.folders()[0].defaults, credited);
 
     let config = NodeConfig::edit(
       &path,

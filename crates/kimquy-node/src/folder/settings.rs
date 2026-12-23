@@ -8,6 +8,7 @@ use kimquy_catalog::{CatalogId, CompressionCodec, License, PublisherParams, Sour
 use kimquy_erasure::CodingParams;
 use toml::{Table, Value};
 
+use super::declared::Declaration;
 use crate::{BLOCK_SIZES, NodeError, parse_block_size, parse_license, parse_source};
 
 /// Suffix of a file's sidecar.
@@ -76,6 +77,26 @@ impl FileSettings {
       sources: self.sources.clone().or_else(|| base.sources.clone()),
       encoding: self.encoding.over(&base.encoding),
     }
+  }
+
+  /// The settings that describe a work, as the keys of a sidecar.
+  pub(super) fn description(&self) -> Table {
+    let text = |value: &Option<String>| value.clone().map(Value::String);
+    let list = |value: &Option<Vec<String>>| {
+      let items = value.clone()?.into_iter().map(Value::String);
+      Some(Value::Array(items.collect()))
+    };
+    [
+      ("license", text(&self.license)),
+      ("basis", text(&self.basis)),
+      ("jurisdictions", list(&self.jurisdictions)),
+      ("attribution", text(&self.attribution)),
+      ("title", text(&self.title)),
+      ("sources", list(&self.sources)),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some((key.to_string(), value?)))
+    .collect()
   }
 
   /// The license, or `None` while the file has none and stays pending.
@@ -158,26 +179,46 @@ fn read_retire(table: &mut Table, key: &str) -> Result<Retire, NodeError> {
   }
 }
 
-/// Reads the sidecar of a file, `<file>.kimquy.toml`, if it has one.
-pub(crate) fn read_sidecar(file: &Path) -> Result<FileSettings, NodeError> {
+/// Whether `file` has a sidecar, `<file>.kimquy.toml`.
+pub(super) fn has_sidecar(file: &Path) -> bool {
+  sidecar_of(file).is_file()
+}
+
+fn sidecar_of(file: &Path) -> PathBuf {
   let mut name = file.as_os_str().to_owned();
   name.push(SIDECAR_SUFFIX);
-  let sidecar = PathBuf::from(name);
-  let text = match std::fs::read_to_string(&sidecar) {
-    Ok(text) => text,
-    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(FileSettings::default()),
+  name.into()
+}
+
+/// Reads the sidecar of a file, if it has one. A sidecar without a license
+/// takes the one of `kept`, the file's earlier declaration.
+pub(super) fn read_sidecar(
+  file: &Path,
+  kept: Option<&Declaration>,
+) -> Result<Option<Declaration>, NodeError> {
+  let sidecar = sidecar_of(file);
+  let mut table: Table = match std::fs::read_to_string(&sidecar) {
+    Ok(text) => text
+      .parse()
+      .map_err(|e| NodeError::Config(format!("{}: {e}", sidecar.display())))?,
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
     Err(e) => return Err(e.into()),
   };
-  let at = |e: NodeError| NodeError::Config(format!("{}: {e}", sidecar.display()));
-  let table: Table = text
-    .parse()
-    .map_err(|e| NodeError::Config(format!("{}: {e}", sidecar.display())))?;
-  read_settings(table, "", &[]).map_err(at)
+  if let Some(kept) = kept.filter(|_| !table.contains_key("license")) {
+    for key in ["license", "basis", "jurisdictions"] {
+      if let (Some(value), false) = (kept.table.get(key), table.contains_key(key)) {
+        table.insert(key.into(), value.clone());
+      }
+    }
+  }
+  Declaration::read(table)
+    .map(Some)
+    .map_err(|e| NodeError::Config(format!("{}: {e}", sidecar.display())))
 }
 
 /// Reads the settings keys of `table`, refusing any other key and the keys
 /// in `refused`. `place` prefixes key names in errors.
-fn read_settings(
+pub(super) fn read_settings(
   mut table: Table,
   place: &str,
   refused: &[&str],

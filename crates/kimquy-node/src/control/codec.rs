@@ -13,6 +13,7 @@ use kimquy_content::cbor::{
   CborError, Fields, MapBuilder, as_text, canonical_bytes, decode_canonical,
 };
 
+use super::folders;
 use super::transfers::{
   decode_details, decode_flow, decode_map, decode_names_of, decode_seeds, decode_transfers,
   encode_details, encode_map, encode_names_of, encode_seeds, encode_transfers,
@@ -20,9 +21,9 @@ use super::transfers::{
 use crate::locate::Location;
 use crate::{
   Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileInfo,
-  FileStatus, Files, FolderReport, Given, HolderStanding, HolderStatus, Imported, Listing,
-  ListingInfo, Names, Need, NewRecovery, NodeError, Overview, ReadReport, Reply, Request, Spread,
-  StoredFile, Subfolder, Waiting, WaitingFile,
+  FileStatus, Files, Given, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Need,
+  NewRecovery, NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder,
+  Waiting, WaitingFile,
 };
 use kimquy_net::Route;
 use kimquy_store::ReindexReport;
@@ -277,6 +278,21 @@ pub(super) fn encode_request(
       .bytes("content", &content.0)
       .text("flow", flow.name()),
     Request::FolderStatus => map.text("op", "folder_status"),
+    Request::FolderInside { folder, name } => map
+      .text("op", "folder_inside")
+      .text("folder", path_text(folder)?)
+      .text("name", name),
+    Request::Declare {
+      folder,
+      names,
+      settings,
+      replace,
+    } => map
+      .text("op", "declare")
+      .text("folder", path_text(folder)?)
+      .value("names", folders::texts(names))
+      .opt("settings", settings.as_ref().map(folders::encode_settings))
+      .bool("replace", *replace),
     Request::Reindex => map.text("op", "reindex"),
     Request::StoreList { catalog, after } => map
       .text("op", "store_list")
@@ -490,6 +506,19 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       flow: decode_flow(&fields.text("flow").map_err(cbor)?)?,
     },
     "folder_status" => Request::FolderStatus,
+    "folder_inside" => Request::FolderInside {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+      name: fields.text("name").map_err(cbor)?,
+    },
+    "declare" => Request::Declare {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+      names: folders::read_texts(fields.array("names").map_err(cbor)?)?,
+      settings: fields
+        .take_opt("settings")
+        .map(folders::decode_settings)
+        .transpose()?,
+      replace: fields.bool_opt("replace").map_err(cbor)? == Some(true),
+    },
     "reindex" => Request::Reindex,
     "store_list" => Request::StoreList {
       catalog: fields.hash_opt("catalog").map_err(cbor)?.map(CatalogId),
@@ -666,64 +695,17 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     ),
     Ok(Reply::Folders(folders)) => MapBuilder::new().value(
       "folders",
-      Value::Array(folders.iter().map(encode_folder).collect()),
+      Value::Array(folders.iter().map(folders::encode_folder).collect()),
     ),
+    Ok(Reply::FolderInside(inside)) => {
+      MapBuilder::new().value("inside", folders::encode_inside(inside))
+    }
+    Ok(Reply::Declared(declared)) => {
+      MapBuilder::new().value("declared", folders::encode_declared(declared))
+    }
     Err(message) => MapBuilder::new().text("error", message),
   };
   canonical_bytes(map.build()).map_err(|e| invalid(e.0))
-}
-
-fn encode_names(names: &Names) -> Value {
-  MapBuilder::new()
-    .uint("total", names.total)
-    .value(
-      "first",
-      Value::Array(names.first.iter().map(|n| Value::Text(n.clone())).collect()),
-    )
-    .build()
-}
-
-fn encode_folder(report: &FolderReport) -> Value {
-  MapBuilder::new()
-    .text("path", &report.path.to_string_lossy())
-    .bytes("catalog", &report.catalog.0)
-    .opt("error", report.error.clone().map(Value::Text))
-    .uint("unchanged", report.unchanged)
-    .value("published", encode_names(&report.published))
-    .value("waiting", encode_names(&report.waiting))
-    .value("pending", encode_names(&report.pending))
-    .value("left", encode_names(&report.left))
-    .value("skipped", encode_names(&report.skipped))
-    .build()
-}
-
-fn decode_names(value: Value) -> Result<Names, NodeError> {
-  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
-  let mut fields = Fields::new(value).map_err(cbor)?;
-  let total = fields.uint("total").map_err(cbor)?;
-  let first = fields
-    .array("first")
-    .map_err(cbor)?
-    .into_iter()
-    .map(|name| kimquy_content::cbor::as_text(name, "a file name").map_err(cbor))
-    .collect::<Result<_, _>>()?;
-  Ok(Names { total, first })
-}
-
-fn decode_folder(value: Value) -> Result<FolderReport, NodeError> {
-  let cbor = |e: kimquy_content::cbor::CborError| invalid(e.0);
-  let mut fields = Fields::new(value).map_err(cbor)?;
-  Ok(FolderReport {
-    path: fields.text("path").map_err(cbor)?.into(),
-    catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
-    error: fields.text_opt("error").map_err(cbor)?,
-    unchanged: fields.uint("unchanged").map_err(cbor)?,
-    published: decode_names(fields.take("published").map_err(cbor)?)?,
-    waiting: decode_names(fields.take("waiting").map_err(cbor)?)?,
-    pending: decode_names(fields.take("pending").map_err(cbor)?)?,
-    left: decode_names(fields.take("left").map_err(cbor)?)?,
-    skipped: decode_names(fields.take("skipped").map_err(cbor)?)?,
-  })
 }
 
 pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
@@ -771,6 +753,12 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
       from_holders: counts.uint("from_holders").map_err(cbor)?,
       from_sources: counts.uint("from_sources").map_err(cbor)?,
     }));
+  }
+  if let Some(inside) = fields.take_opt("inside") {
+    return Ok(Reply::FolderInside(folders::decode_inside(inside)?));
+  }
+  if let Some(declared) = fields.take_opt("declared") {
+    return Ok(Reply::Declared(folders::decode_declared(declared)?));
   }
   if let Some(transfers) = fields.array_opt("transfers").map_err(cbor)? {
     return Ok(Reply::FileTransfers(decode_transfers(transfers)?));
@@ -882,7 +870,7 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
     return Ok(Reply::Folders(
       folders
         .into_iter()
-        .map(decode_folder)
+        .map(folders::decode_folder)
         .collect::<Result<_, _>>()?,
     ));
   }

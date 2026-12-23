@@ -17,5 +17,5 @@ pub mod http;
 mod view;
 
 pub use api::{Api, Host, NodeState, Places, Restart};
-pub use call::{Call, GivenFile, NewCatalog, NewFile, SearchFor};
+pub use call::{Call, GivenFile, LicenseClaim, NewCatalog, NewFile, SearchFor};
 pub use error::ApiError;
