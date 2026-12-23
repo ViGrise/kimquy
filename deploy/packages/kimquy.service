@@ -24,7 +24,10 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 NoNewPrivileges=true
-PrivateTmp=true
+# With a /tmp of its own, a file that a command has the node write there, such
+# as a recovery key, would vanish when the service stops. Everything outside
+# ReadWritePaths is read-only, so such a command fails and says why.
+PrivateTmp=false
 ProtectSystem=strict
 ReadWritePaths=/var/lib/kimquy
 ProtectHome=read-only
