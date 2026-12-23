@@ -332,3 +332,71 @@ async fn a_listing_tells_what_gives_each_file_its_license() -> TestResult {
   assert_eq!(listed["songs/own.txt"], "CC-BY-4.0");
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_to_the_folder_of_the_catalog_that_the_publish_folder_names() -> TestResult {
+  let mut to = Publishing::new("into = \"tales\"\n").await?;
+  to.write("songs/a.txt")?;
+  to.write("b.txt")?;
+  to.declare(&["songs"], Some("CC-BY-4.0"), false)?;
+  to.declare(&["b.txt"], Some("MIT"), false)?;
+  let (_, listed) = to.scanned().await?;
+  assert_eq!(
+    listed,
+    licenses(&[("tales/songs/a.txt", "CC-BY-4.0"), ("tales/b.txt", "MIT")])
+  );
+
+  // Another folder of the catalog takes the same files under their licenses.
+  to.folder = "into = \"/old/tales/\"\n";
+  to.write("songs/new.txt")?;
+  let (report, listed) = to.scanned().await?;
+  assert_eq!(
+    (report.published.total, report.into.as_str()),
+    (3, "old/tales")
+  );
+  assert_eq!(
+    listed,
+    licenses(&[
+      ("old/tales/songs/a.txt", "CC-BY-4.0"),
+      ("old/tales/songs/new.txt", "CC-BY-4.0"),
+      ("old/tales/b.txt", "MIT"),
+    ])
+  );
+  assert_eq!(to.scanned().await?.0.unchanged, 3);
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_declaration_follows_a_moved_publish_folder_and_no_other_shares_it() -> TestResult
+{
+  let mut to = Publishing::new("").await?;
+  to.write("songs/a.txt")?;
+  to.declare(&["songs"], Some("CC-BY-4.0"), false)?;
+  to.scanned().await?;
+
+  // The publish folder goes to another place while no node runs.
+  let moved = to.work.path().join("elsewhere");
+  fs::rename(&to.data, &moved)?;
+  to.data = moved;
+  to.write("songs/b.txt")?;
+  let (_, listed) = to.scanned().await?;
+  let songs = [("songs/a.txt", "CC-BY-4.0"), ("songs/b.txt", "CC-BY-4.0")];
+  assert_eq!(listed, licenses(&songs));
+
+  // A second publish folder with a folder of that name declares its own.
+  let second = to.work.path().join("second");
+  fs::create_dir_all(second.join("songs"))?;
+  fs::write(second.join("songs/c.txt"), "another song\n")?;
+  let both = format!(
+    "\n[[folder]]\npath = \"{}\"\ncatalog = \"{}\"\ninto = \"second\"\n",
+    second.display(),
+    to.catalog
+  );
+  to.folder = both.leak();
+  let node = to.node().await?;
+  let reports = node.upkeep().await?.folders;
+  assert_eq!(reports[1].pending.first, ["songs/c.txt"]);
+  assert_eq!(to.listed(&node)?, licenses(&songs));
+  node.shutdown().await?;
+  Ok(())
+}

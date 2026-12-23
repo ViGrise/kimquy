@@ -263,7 +263,15 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   for name in ["songs/a.txt", "songs/b.txt", "c.txt"] {
     fs::write(shared.join(name), name)?;
   }
-  run("addFolder", json!({ "path": shared, "catalog": catalog }))?;
+  run(
+    "addFolder",
+    json!({ "path": shared, "catalog": catalog, "into": "shared" }),
+  )?;
+  let into = || -> Result<Value, Box<dyn Error>> {
+    let (_, folders) = ask(json!({ "method": "folders" }))?;
+    Ok(folders[0]["into"].clone())
+  };
+  assert_eq!(into()?, "shared");
   let claim = |id: &str| json!({ "license": id, "attribution": "Nguyễn Du" });
   let declare = |paths: Value, claim: Value| {
     let params = json!({ "folder": shared, "paths": paths, "claim": claim });
@@ -280,6 +288,8 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
     held["files"][0],
     json!({ "name": "a.txt", "license": "CC-BY-4.0", "by": "folder", "folder": "songs" })
   );
+  run("placeFolder", json!({ "path": shared, "into": "" }))?;
+  assert_eq!(into()?, "");
   // The license of all of it is in the configuration file.
   declare(json!([""]), claim("CC-BY-SA-4.0"))?;
   let held = run("folderInside", json!({ "folder": shared }))?;

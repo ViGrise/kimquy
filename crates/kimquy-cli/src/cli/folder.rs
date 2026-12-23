@@ -67,8 +67,9 @@ fn license(store: &Path, config_path: &Path, args: FolderLicenseArgs) -> Result<
         reload(store, config_path)?
       );
     }
-    if whole && args.replace {
-      declare(store, config_path, &folder, vec![String::new()], None, true)?;
+    if whole {
+      let all = vec![String::new()];
+      declare(store, config_path, &folder, all, None, args.replace)?;
     }
     if !names.is_empty() {
       let settings = settings.clone();
@@ -137,7 +138,15 @@ fn place(config: &NodeConfig, path: &Path) -> Result<(PathBuf, String), String> 
 
 /// Prints one folder's state, with the files of each kind.
 fn print_report(report: &FolderReport) {
-  println!("{}  (catalog {})", report.path.display(), report.catalog);
+  let into = match report.into.as_str() {
+    "" => String::new(),
+    into => format!(", folder {into}"),
+  };
+  println!(
+    "{}  (catalog {}{into})",
+    report.path.display(),
+    report.catalog
+  );
   if let Some(error) = &report.error {
     println!("  not scanned: {error}");
     return;

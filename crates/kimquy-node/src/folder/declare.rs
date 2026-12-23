@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use kimquy_catalog::{CatalogId, PublisherParams};
 use kimquy_store::LinkedFile;
 
-use super::declared::Declaration;
+use super::declared::{Declaration, folder_key};
 use super::settings::has_sidecar;
 use super::{
   FileSettings, Known, Names, PublishFolder, PublishFolders, SettledBy, relative_name, stamp, walk,
@@ -112,7 +112,7 @@ impl PublishFolders {
               .into(),
           ));
         }
-        folders.push(name.clone());
+        folders.push((name.clone(), at));
       } else if at.is_file() {
         files.push(at);
       } else {
@@ -158,16 +158,23 @@ impl PublishFolders {
       }
     }
     self.declarations.change_folders(folder.catalog, |all| {
-      for name in &folders {
+      for (name, at) in &folders {
         if replace {
-          all.retain(|other, _| !is_below(other, name));
+          all.retain(|other, _| other == &folder_key(at) || !Path::new(other).starts_with(at));
         }
         match &declared {
           Some(declared) => {
-            all.insert(name.clone(), declared.clone());
+            all.insert(folder_key(at), declared.clone());
             changed.folders += 1;
           }
-          None => changed.folders += u64::from(all.remove(name).is_some()),
+          None => {
+            // One above the publish folder covers all of it, too.
+            let covers =
+              |other: &str| name.is_empty() && at.starts_with(other) || other == folder_key(at);
+            let before = all.len();
+            all.retain(|other, _| !covers(other));
+            changed.folders += (before - all.len()) as u64;
+          }
         }
       }
     })?;
@@ -177,20 +184,20 @@ impl PublishFolders {
     Ok(changed)
   }
 
-  /// Drops the declarations of the files under the folders `names`.
+  /// Drops the declarations of the files under `folders`.
   fn forget_below(
     &self,
     catalog: CatalogId,
     root: &Path,
-    names: &[String],
+    folders: &[(String, PathBuf)],
   ) -> Result<u64, NodeError> {
     let sizes = self.declarations.sizes(catalog)?;
     let linked = self.linked()?;
     let files: Vec<PathBuf> = walk::files(root, &self.store_folder)?
       .into_iter()
       .filter(|file| {
-        let name = relative_name(root, file);
-        names.iter().any(|folder| is_below(&name, folder)) && !has_sidecar(file)
+        let is_inside = folders.iter().any(|(_, at)| file.starts_with(at));
+        is_inside && !has_sidecar(file)
       })
       .collect();
     let by_path: HashMap<&Path, &LinkedFile> =
@@ -222,7 +229,7 @@ impl PublishFolders {
       .collect();
     let files = walk::files(&root, &self.store_folder)?;
     let branch = self.publisher.branch(folder.catalog)?;
-    let settling = self.settling(&folder, &root, &files, &here, false)?;
+    let settling = self.settling(&folder, &root, &files, &linked, false)?;
     let sizes = self.known_sizes(folder.catalog, &settling, &branch)?;
     let mut found = FolderInside {
       license: folder.defaults.license.clone(),
@@ -237,13 +244,13 @@ impl PublishFolders {
         Known::New | Known::Unread => None,
       };
       // A sidecar that cannot be read gives the file no license.
-      let settled = settling.settle(&self.declarations, file, &full, content, link);
+      let settled = settling.settle(&self.declarations, file, content, link);
       let (license, by) = match settled {
         Ok(settled) => (settled.settings.license, settled.by),
         Err(_) => (None, SettledBy::Sidecar),
       };
       let license = license.or_else(|| {
-        let listed = self.listed(&branch, content?, &full)?;
+        let listed = self.listed(&branch, content?, &folder.path_in_catalog(&full))?;
         Some(listed.license.id().to_string())
       });
       let is_own = |folder: &str| match &by {
@@ -268,10 +275,8 @@ impl PublishFolders {
       inner.own += u64::from(own);
     }
     for (first, mut inner) in folders {
-      let full = path_in(name, &first);
       inner.license = settling
-        .folders()
-        .get(&full)
+        .folder(&top.join(&first))
         .and_then(|declared| declared.settings.license.clone());
       inner.name = first;
       found.folders.push(inner);

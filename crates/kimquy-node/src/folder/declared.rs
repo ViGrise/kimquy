@@ -1,8 +1,8 @@
 //! What the publisher declares about files and folders of publish folders,
 //! kept in the store so that the publisher's folders hold only the
 //! publisher's files. A file's declaration goes with its ContentID and so
-//! follows the file wherever it moves; a folder's goes with its path in the
-//! catalog and covers every file under it that has none of its own.
+//! follows the file wherever it moves; a folder's goes with its absolute path
+//! and covers every file under it that has none of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -21,6 +21,12 @@ use crate::{NodeError, lock};
 const DECLARED_FOLDER: &str = "declared";
 /// The declarations of the folders of a catalog.
 const FOLDERS_FILE: &str = "folders.toml";
+
+/// What the declaration of the folder at `path`, an absolute path, is kept
+/// under.
+pub(super) fn folder_key(path: &Path) -> String {
+  path.to_string_lossy().into_owned()
+}
 
 /// A declaration, as written and as read.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,7 +84,7 @@ impl Declarations {
     })
   }
 
-  /// The declarations of folders, by their path in the catalog.
+  /// The declarations of folders, by [`folder_key`].
   pub fn folders(&self, catalog: CatalogId) -> Result<BTreeMap<String, Declaration>, NodeError> {
     self.with(catalog, |of| Ok(of.folders.clone()))
   }

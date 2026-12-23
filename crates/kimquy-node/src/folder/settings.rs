@@ -31,12 +31,26 @@ pub struct PublishFolder {
   pub path: PathBuf,
   /// The catalog its files enter, which this node publishes.
   pub catalog: CatalogId,
+  /// The folder of the catalog its files go to, with `/` between names;
+  /// empty for the top folder.
+  pub into: String,
   /// Settings for every file that its sidecar does not override.
   pub defaults: FileSettings,
   /// What happens to a published file that leaves the folder.
   pub on_delete: Retire,
   /// What happens to the earlier version of a file whose content changes.
   pub on_change: Retire,
+}
+
+impl PublishFolder {
+  /// The path in the catalog of the file at `name` in the folder.
+  pub(super) fn path_in_catalog(&self, name: &str) -> String {
+    if self.into.is_empty() {
+      name.into()
+    } else {
+      format!("{}/{name}", self.into)
+    }
+  }
 }
 
 /// How one file is published. Unset fields fall back to the folder's, then
@@ -141,6 +155,15 @@ pub(crate) fn read_folders(value: Value) -> Result<Vec<PublishFolder>, NodeError
       Some(Value::String(id)) => id.parse()?,
       _ => return Err(invalid("folder.catalog", "the CatalogID its files enter")),
     };
+    let into = take_text(&mut table, "into")?.unwrap_or_default();
+    let into = into.trim_matches('/').to_string();
+    let is_plain = |part: &str| !matches!(part, "" | "." | "..") && !part.contains(['\\', '\0']);
+    if !into.is_empty() && !into.split('/').all(is_plain) {
+      return Err(invalid(
+        "folder.into",
+        "a path inside the catalog, with / between names",
+      ));
+    }
     let on_delete = read_retire(&mut table, "on_delete")?;
     let on_change = read_retire(&mut table, "on_change")?;
     let license = take_text(&mut table, "default_license")?;
@@ -159,6 +182,7 @@ pub(crate) fn read_folders(value: Value) -> Result<Vec<PublishFolder>, NodeError
     folders.push(PublishFolder {
       path,
       catalog,
+      into,
       defaults,
       on_delete,
       on_change,

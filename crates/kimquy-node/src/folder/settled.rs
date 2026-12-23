@@ -10,7 +10,7 @@ use kimquy_catalog::CatalogId;
 use kimquy_content::ContentId;
 use kimquy_store::LinkedFile;
 
-use super::declared::{Declaration, Declarations};
+use super::declared::{Declaration, Declarations, folder_key};
 use super::settings::read_sidecar;
 use super::{FileSettings, PublishFolder, relative_name, stamp};
 use crate::NodeError;
@@ -22,7 +22,7 @@ pub enum SettledBy {
   Sidecar,
   /// The file's own declaration.
   File,
-  /// The declaration of the folder with this path in the catalog.
+  /// The declaration of the folder at this path in the publish folder.
   Folder(String),
   /// The publish folder's settings.
   PublishFolder,
@@ -41,27 +41,33 @@ pub(super) struct Settling<'a> {
   root: &'a Path,
   catalog: CatalogId,
   defaults: &'a FileSettings,
+  /// The declarations of folders, by [`folder_key`].
   folders: BTreeMap<String, Declaration>,
   /// Published files that are no longer where they were.
   left: HashMap<ContentId, &'a LinkedFile>,
 }
 
 impl<'a> Settling<'a> {
+  /// `linked` is every file the store serves from its place, and `elsewhere`
+  /// tells whether a path belongs to another publish folder.
   pub fn new(
     folder: &'a PublishFolder,
     root: &'a Path,
     folders: BTreeMap<String, Declaration>,
     files: &[PathBuf],
-    here: &HashMap<&'a Path, &'a LinkedFile>,
+    linked: &'a [LinkedFile],
+    elsewhere: impl Fn(&Path) -> bool,
   ) -> Self {
     let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
-    let left = here.iter().filter(|(path, _)| !seen.contains(*path));
+    let left = linked
+      .iter()
+      .filter(|link| !seen.contains(link.path.as_path()) && !elsewhere(&link.path));
     Self {
       root,
       catalog: folder.catalog,
       defaults: &folder.defaults,
       folders,
-      left: left.map(|(_, link)| (link.content, *link)).collect(),
+      left: left.map(|link| (link.content, link)).collect(),
     }
   }
 
@@ -69,25 +75,29 @@ impl<'a> Settling<'a> {
     self.left.values().copied()
   }
 
-  pub fn folders(&self) -> &BTreeMap<String, Declaration> {
-    &self.folders
+  /// The declaration of the folder at `path`.
+  pub fn folder(&self, path: &Path) -> Option<&Declaration> {
+    self.folders.get(&folder_key(path))
   }
 
-  /// Gives a renamed folder the declaration it had under its earlier name,
-  /// and returns those names. A renamed folder is gone, and one other folder
-  /// has more of its published files than any other, unchanged and at the same
-  /// places in it. `elsewhere` tells whether another publish folder of
-  /// the catalog has a folder of that name.
+  /// Gives a folder that was renamed, or moved with its publish folder, the
+  /// declaration it had at its earlier path, and returns those paths. Such a
+  /// folder is gone from the publish folders, and one other folder has more of
+  /// its published files than any other, unchanged and at the same places in
+  /// it. `elsewhere` tells whether a path belongs to another publish folder.
   pub fn follow_renamed(
     &mut self,
     files: &[PathBuf],
     here: &HashMap<&Path, &LinkedFile>,
-    elsewhere: impl Fn(&str) -> bool,
+    elsewhere: impl Fn(&Path) -> bool,
   ) -> Vec<(String, String)> {
     let gone: Vec<String> = self
       .folders
       .keys()
-      .filter(|name| !self.root.join(name).is_dir() && !elsewhere(name))
+      .filter(|key| {
+        let path = Path::new(key);
+        !elsewhere(path) && !(path.starts_with(self.root) && path.is_dir())
+      })
       .cloned()
       .collect();
     if gone.is_empty() || self.left.is_empty() {
@@ -101,11 +111,10 @@ impl<'a> Settling<'a> {
     }
     let mut renamed = Vec::new();
     for old in gone {
-      let folder = self.root.join(&old);
       // How many of the folder's files each other folder has.
-      let mut places: BTreeMap<String, usize> = BTreeMap::new();
+      let mut places: BTreeMap<&Path, usize> = BTreeMap::new();
       for link in self.left.values() {
-        let Ok(inside) = link.path.strip_prefix(&folder) else {
+        let Ok(inside) = link.path.strip_prefix(&old) else {
           continue;
         };
         let same = inside.file_name().and_then(|name| arrived.get(name));
@@ -115,16 +124,16 @@ impl<'a> Settling<'a> {
             && let Some(place) = file.ancestors().nth(inside.components().count())
             && place != self.root
           {
-            *places.entry(relative_name(self.root, place)).or_default() += 1;
+            *places.entry(place).or_default() += 1;
           }
         }
       }
       let most = places.values().copied().max();
       let mut places = places.into_iter().filter(|(_, files)| Some(*files) == most);
       if let (Some((new, _)), None) = (places.next(), places.next())
-        && !self.folders.contains_key(&new)
+        && self.folder(new).is_none()
       {
-        renamed.push((old, new));
+        renamed.push((old, folder_key(new)));
       }
     }
     for (old, new) in &renamed {
@@ -135,14 +144,12 @@ impl<'a> Settling<'a> {
     renamed
   }
 
-  /// The settings of `file`, at `name` in the folder. `content` is its
-  /// ContentID when the node knows it, and `link` what the node published
-  /// from this path.
+  /// The settings of `file`. `content` is its ContentID when the node knows
+  /// it, and `link` what the node published from this path.
   pub fn settle(
     &self,
     declarations: &Declarations,
     file: &Path,
-    name: &str,
     content: Option<ContentId>,
     link: Option<&LinkedFile>,
   ) -> Result<Settled, NodeError> {
@@ -160,10 +167,10 @@ impl<'a> Settling<'a> {
     if let Some(kept) = kept {
       return Ok(settled(&kept, SettledBy::File, None));
     }
-    let (settings, by) = self.of_folder(name);
+    let (settings, by) = self.of_folder(file);
     let moved_from = content.and_then(|content| self.left.get(&content));
     if let Some(old) = moved_from {
-      let (before, _) = self.of_folder(&relative_name(self.root, &old.path));
+      let (before, _) = self.of_folder(&old.path);
       if before.description() != settings.description() {
         let declared = Declaration::read(before.description())?;
         return Ok(settled(&declared, SettledBy::File, Some(declared.clone())));
@@ -181,18 +188,17 @@ impl<'a> Settling<'a> {
     })
   }
 
-  /// The settings of a file at `name` that has none of its own: those of the
+  /// The settings of a file at `path` that has none of its own: those of the
   /// nearest folder with a declaration, over the publish folder's.
-  fn of_folder(&self, name: &str) -> (FileSettings, SettledBy) {
-    let mut folder = name;
-    while let Some((parent, _)) = folder.rsplit_once('/') {
-      if let Some(declared) = self.folders.get(parent) {
+  fn of_folder(&self, path: &Path) -> (FileSettings, SettledBy) {
+    for folder in path.ancestors().skip(1) {
+      if let Some(declared) = self.folder(folder) {
+        let name = relative_name(self.root, folder);
         return (
           declared.settings.over(self.defaults),
-          SettledBy::Folder(parent.into()),
+          SettledBy::Folder(name),
         );
       }
-      folder = parent;
     }
     (self.defaults.clone(), SettledBy::PublishFolder)
   }

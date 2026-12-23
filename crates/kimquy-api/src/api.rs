@@ -485,13 +485,18 @@ impl Api {
         path: folder,
         catalog,
         claim,
+        into,
       } => {
         let folder = path(&folder)?;
         let settings = claim.map(claimed).transpose()?.unwrap_or_default();
         self.change(&[
-          ConfigEdit::AddFolder(folder.clone(), catalog_id(&catalog)?, None),
+          ConfigEdit::AddFolder(folder.clone(), catalog_id(&catalog)?),
+          ConfigEdit::FolderInto(folder.clone(), into),
           ConfigEdit::FolderLicense(folder, settings),
         ])
+      }
+      Call::PlaceFolder { path: folder, into } => {
+        self.change(&[ConfigEdit::FolderInto(path(&folder)?, into)])
       }
       Call::FolderInside {
         folder,
@@ -810,8 +815,8 @@ impl Api {
       changed.sidecars.first.extend(declared.sidecars.first);
       Ok(())
     };
-    if whole && replace {
-      ask(vec![String::new()], None, true)?;
+    if whole {
+      ask(vec![String::new()], None, replace)?;
     }
     if !names.is_empty() {
       ask(names, settings, replace)?;

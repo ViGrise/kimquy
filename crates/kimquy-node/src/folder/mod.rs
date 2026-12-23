@@ -58,6 +58,8 @@ pub struct FolderReport {
   pub path: PathBuf,
   /// The catalog its files enter.
   pub catalog: CatalogId,
+  /// The folder of the catalog they go to; empty for the top folder.
+  pub into: String,
   /// Why the folder was not scanned, such as a folder that is missing or a
   /// catalog this node does not publish.
   pub error: Option<String>,
@@ -159,6 +161,7 @@ impl PublishFolders {
       let mut report = FolderReport {
         path: folder.path.clone(),
         catalog: folder.catalog,
+        into: folder.into.clone(),
         error: None,
         unchanged: 0,
         published: Names::default(),
@@ -224,7 +227,7 @@ impl PublishFolders {
       )));
     }
     let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
-    let settling = self.settling(folder, &root, &files, &here, apply)?;
+    let settling = self.settling(folder, &root, &files, linked, apply)?;
     let sizes = self.known_sizes(folder.catalog, &settling, &branch)?;
     // ContentIDs that a file of this folder serves, to the file.
     let mut claimed: HashMap<ContentId, String> = HashMap::new();
@@ -252,7 +255,7 @@ impl PublishFolders {
           Known::New => None,
           Known::Unread => return Ok((stamp, link, None)),
         };
-        let settled = settling.settle(&self.declarations, file, &name, known, link)?;
+        let settled = settling.settle(&self.declarations, file, known, link)?;
         let license = settled.settings.license()?;
         let sources = settled.settings.sources()?;
         Ok((stamp, link, Some((known, settled, license, sources))))
@@ -276,7 +279,7 @@ impl PublishFolders {
       let settings = settled.settings;
       let info = match license {
         Some(license) => FileInfo {
-          path: name.clone(),
+          path: folder.path_in_catalog(&name),
           title: settings.title.clone().unwrap_or_else(|| file_name(file)),
           media_type: None,
           license,
@@ -284,7 +287,9 @@ impl PublishFolders {
           sources,
         },
         // A file the catalog lists keeps its description there.
-        None => match known.and_then(|content| self.listed(&branch, content, &name)) {
+        None => match known
+          .and_then(|content| self.listed(&branch, content, &folder.path_in_catalog(&name)))
+        {
           Some(info) => info,
           None => {
             report.pending.push(name);
@@ -365,28 +370,32 @@ impl PublishFolders {
   }
 
   /// What the store knows of `folder` before its files are settled. With
-  /// `apply`, declarations of renamed folders move to the new names.
+  /// `apply`, declarations of renamed folders move to the new paths.
   fn settling<'a>(
     &self,
     folder: &'a PublishFolder,
     root: &'a Path,
     files: &[PathBuf],
-    here: &HashMap<&'a Path, &'a LinkedFile>,
+    linked: &'a [LinkedFile],
     apply: bool,
   ) -> Result<Settling<'a>, NodeError> {
+    let others: Vec<PathBuf> = self
+      .folders()
+      .into_iter()
+      .filter(|other| other.path != folder.path)
+      .map(|other| std::fs::canonicalize(&other.path).unwrap_or(other.path))
+      .collect();
+    let elsewhere = |path: &Path| others.iter().any(|other| path.starts_with(other));
     let mut settling = Settling::new(
       folder,
       root,
       self.declarations.folders(folder.catalog)?,
       files,
-      here,
+      linked,
+      elsewhere,
     );
-    // Another publish folder of the catalog may hold a folder of that name.
-    let elsewhere = |name: &str| {
-      let mut others = self.folders().into_iter();
-      others.any(|other| other.catalog == folder.catalog && other.path.join(name).is_dir())
-    };
-    let renamed = settling.follow_renamed(files, here, elsewhere);
+    let here = linked.iter().map(|l| (l.path.as_path(), l)).collect();
+    let renamed = settling.follow_renamed(files, &here, elsewhere);
     if apply && !renamed.is_empty() {
       self
         .declarations
@@ -440,8 +449,9 @@ impl PublishFolders {
     Ok(self.hash(file, stamp)?.map_or(Known::Unread, Known::Is))
   }
 
-  /// How the branch describes `content`, for a file that is at `name`.
-  fn listed(&self, branch: &Branch, content: ContentId, name: &str) -> Option<FileInfo> {
+  /// How the branch describes `content`, for a file whose path in the
+  /// catalog is `path`.
+  fn listed(&self, branch: &Branch, content: ContentId, path: &str) -> Option<FileInfo> {
     if removed(branch, content) {
       return None;
     }
@@ -449,9 +459,9 @@ impl PublishFolders {
     let created = kept_torrent(&self.store_folder, content);
     let named = |path: &str| file_name(Path::new(path));
     Some(FileInfo {
-      path: name.into(),
+      path: path.into(),
       title: if record.title == named(&record.path) {
-        named(name)
+        named(path)
       } else {
         record.title.clone()
       },
@@ -671,8 +681,7 @@ fn stamp(path: &Path) -> Result<(u64, u64), NodeError> {
   Ok((meta.len(), mtime))
 }
 
-/// A file's path in its folder, with `/` between names, which is also its
-/// path in the catalog.
+/// A file's path in its folder, with `/` between names.
 fn relative_name(folder: &Path, file: &Path) -> String {
   file
     .strip_prefix(folder)

@@ -251,6 +251,8 @@ bind = "0.0.0.0:4433"
 #[[folder]]
 #path = "/srv/kimquy/publish"
 #catalog = "<catalog-id>"
+# The folder of the catalog its files go to; the top folder when left out.
+#into = "songs"
 #default_license = "CC-BY-4.0"
 #on_change = "keep"
 #on_delete = "keep"

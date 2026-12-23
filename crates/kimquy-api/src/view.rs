@@ -365,6 +365,7 @@ pub(crate) fn folder(report: &FolderReport) -> Json {
   json!({
     "path": report.path.to_string_lossy(),
     "catalog": report.catalog.to_string(),
+    "into": report.into,
     "error": report.error,
     "published": report.unchanged + report.published.total,
     "waiting": names(&report.waiting),

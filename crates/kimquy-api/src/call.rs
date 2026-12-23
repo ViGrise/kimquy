@@ -277,6 +277,18 @@ pub enum Call {
     catalog: String,
     /// License of files that name none.
     claim: Option<LicenseClaim>,
+    /// The folder of the catalog the files go to; the top folder when left
+    /// out.
+    #[serde(default)]
+    into: String,
+  },
+  /// Changes the folder of the catalog that the files of a publish folder go
+  /// to.
+  PlaceFolder {
+    /// The publish folder.
+    path: String,
+    /// The folder of the catalog; empty for the top folder.
+    into: String,
   },
   /// What a folder of a publish folder holds, with the license of each file.
   FolderInside {

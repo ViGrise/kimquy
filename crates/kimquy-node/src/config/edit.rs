@@ -25,9 +25,11 @@ pub enum ConfigEdit {
   Unfollow(CatalogId),
   /// Sets an option for the whole node, or for one followed catalog.
   Set(Option<CatalogId>, String, Value),
-  /// Publishes the files of a folder in a catalog of this node, under a
-  /// license id when one is given.
-  AddFolder(PathBuf, CatalogId, Option<String>),
+  /// Publishes the files of a folder in a catalog of this node.
+  AddFolder(PathBuf, CatalogId),
+  /// Sets the folder of the catalog that the files of a publish folder go to;
+  /// empty for the top folder.
+  FolderInto(PathBuf, String),
   /// Sets the license, its reasons and the credit of a publish folder to what
   /// the settings say; what they leave out is removed.
   FolderLicense(PathBuf, FileSettings),
@@ -227,24 +229,25 @@ fn apply(document: &mut DocumentMut, edit: &ConfigEdit) -> Result<(), NodeError>
       set(table(document, section, false)?, rest, new)
     }
     ConfigEdit::Set(Some(catalog), option, new) => set(followed(document, catalog)?, option, new),
-    ConfigEdit::AddFolder(path, catalog, license) => {
+    ConfigEdit::AddFolder(path, catalog) => {
       let path = path
         .to_str()
         .ok_or_else(|| refused(format!("{} is not valid UTF-8", path.display())))?;
       let mut folder = Table::new();
       folder.insert("path", value(path));
       folder.insert("catalog", value(catalog.to_string()));
-      if let Some(license) = license {
-        folder.insert("default_license", value(license));
-      }
       folders(document)?.push(folder);
       Ok(())
     }
+    ConfigEdit::FolderInto(path, into) => {
+      let into = match into.trim_matches('/') {
+        "" => Value::None,
+        into => Value::Text(into.into()),
+      };
+      set(folder_at(document, path)?, "into", &into)
+    }
     ConfigEdit::FolderLicense(path, settings) => {
-      let folder = folders(document)?
-        .iter_mut()
-        .find(|folder| is_folder(folder, path))
-        .ok_or_else(|| no_folder(path))?;
+      let folder = folder_at(document, path)?;
       let text = |value: &Option<String>| value.clone().map_or(Value::None, Value::Text);
       let codes = settings.jurisdictions.clone();
       for (key, new) in [
@@ -267,6 +270,14 @@ fn apply(document: &mut DocumentMut, edit: &ConfigEdit) -> Result<(), NodeError>
       Ok(())
     }
   }
+}
+
+/// The table of the publish folder at `path`.
+fn folder_at<'a>(document: &'a mut DocumentMut, path: &Path) -> Result<&'a mut Table, NodeError> {
+  folders(document)?
+    .iter_mut()
+    .find(|folder| is_folder(folder, path))
+    .ok_or_else(|| no_folder(path))
 }
 
 /// Whether the table `folder` is about the publish folder at `path`, which
@@ -332,7 +343,8 @@ mod tests {
           Value::Text("full".into()),
         ),
         ConfigEdit::Follow(second, 0),
-        ConfigEdit::AddFolder(publish.clone(), first, Some("CC0-1.0".into())),
+        ConfigEdit::AddFolder(publish.clone(), first),
+        ConfigEdit::FolderInto(publish.clone(), "/songs/".into()),
       ],
     )?;
     assert_eq!(config.subscriptions(), [first, second]);
@@ -340,6 +352,9 @@ mod tests {
     assert!(config.pins_whole_files(Scope::Catalog(first))?);
     assert!(!config.source_enabled("http", Scope::Global)?);
     assert_eq!(config.folders().len(), 1);
+    assert_eq!(config.folders()[0].into, "songs");
+    let outside = ConfigEdit::FolderInto(publish.clone(), "a/../..".into());
+    assert!(NodeConfig::edit(&path, &[outside]).is_err());
     let text = fs::read_to_string(&path)?;
     assert!(text.starts_with("# mine\n"), "{text}");
     assert!(text.contains("peer_rate = 20 # slow line"), "{text}");

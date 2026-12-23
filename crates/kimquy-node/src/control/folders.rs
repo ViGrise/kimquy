@@ -37,6 +37,7 @@ pub(super) fn encode_folder(report: &FolderReport) -> Value {
   MapBuilder::new()
     .text("path", &report.path.to_string_lossy())
     .bytes("catalog", &report.catalog.0)
+    .text("into", &report.into)
     .opt("error", report.error.clone().map(Value::Text))
     .uint("unchanged", report.unchanged)
     .value("published", encode_names(&report.published))
@@ -59,6 +60,7 @@ pub(super) fn decode_folder(value: Value) -> Result<FolderReport, NodeError> {
   Ok(FolderReport {
     path: fields.text("path").map_err(cbor)?.into(),
     catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+    into: fields.text("into").map_err(cbor)?,
     error: fields.text_opt("error").map_err(cbor)?,
     unchanged: fields.uint("unchanged").map_err(cbor)?,
     published: decode_names(fields.take("published").map_err(cbor)?)?,
