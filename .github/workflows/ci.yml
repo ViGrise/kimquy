@@ -272,8 +272,9 @@ jobs:
 
   image:
     name: Image - ${{ matrix.variant }} ${{ matrix.arch }}
-    needs: [test, app, dependencies, container]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [version, test, app, dependencies, container]
+    # The version job runs only for tags, so a skipped dependency does not skip this job.
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:

@@ -3,7 +3,8 @@
 #
 #   scripts/advisories.sh [--open-issues]
 #
-# Runs `cargo deny check advisories` against the committed lockfile. Each
+# Runs `cargo deny check advisories` against the committed lockfiles, that of
+# the workspace and that of the desktop app. Each
 # advisory is tracked by an open GitHub issue with the label
 # `dependency-advisory` and a title that starts with the advisory ID. A tracked
 # advisory prints a warning. An untracked one fails the check, except that an
@@ -25,11 +26,20 @@ for arg in "$@"; do
   esac
 done
 
+# Each workspace is checked by a run of its own, and all are, whatever one finds.
+if [[ -z "${MANIFEST:-}" ]]; then
+  result=0
+  for manifest in Cargo.toml app/src-tauri/Cargo.toml; do
+    MANIFEST="$manifest" "$ROOT/scripts/advisories.sh" "$@" || result=1
+  done
+  exit "$result"
+fi
+
 output="$(mktemp)"
 report="$(mktemp)"
 trap 'rm -f "$output" "$report"' EXIT
 # cargo-deny exits non-zero for any finding. The JSON summary decides the result.
-cargo deny --locked --format json --config .config/deny.toml check advisories 2>"$output" || true
+cargo deny --locked --manifest-path "$MANIFEST" --format json --config .config/deny.toml check advisories 2>"$output" || true
 # The same stream carries plain-text toolchain messages, for example from rustup.
 grep '^{' "$output" >"$report" || true
 
@@ -66,7 +76,7 @@ dependency_tree() {
   if [[ ${#specs[@]} == 0 ]]; then
     specs=(-i "$(jq -r '.fields.advisory.package' <<<"$finding")")
   fi
-  cargo tree --locked -e normal "${specs[@]}" "$@"
+  cargo tree --locked --manifest-path "$MANIFEST" -e normal "${specs[@]}" "$@"
 }
 
 github_repos() {
@@ -81,7 +91,7 @@ upstream_issues() {
   local id="$1" package="$2" finding="$3" names metadata own_repo
   names="$(dependency_tree "$finding" --prefix none 2>/dev/null \
     | awk '{print $1}' | sort -u)"
-  metadata="$(cargo metadata --locked --format-version 1 2>/dev/null)"
+  metadata="$(cargo metadata --locked --manifest-path "$MANIFEST" --format-version 1 2>/dev/null)"
   own_repo="$(jq -r --arg package "$package" \
     '.packages[] | select(.name == $package) | .repository // empty' <<<"$metadata" | github_repos)"
   jq -r --arg names "$names" '

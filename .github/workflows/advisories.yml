@@ -5,7 +5,7 @@ on:
   # Tracks the advisories of a changed dependency tree at once.
   push:
     branches: [main]
-    paths: [Cargo.lock, scripts/advisories.sh, .github/workflows/advisories.yml]
+    paths: [Cargo.lock, app/src-tauri/Cargo.lock, scripts/advisories.sh, .github/workflows/advisories.yml]
   workflow_dispatch:
 # One run at a time, so two runs never open the same issue twice.
 concurrency:
