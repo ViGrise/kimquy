@@ -8,6 +8,7 @@ import {
   declareLicense,
   listFolders,
   listInside,
+  placeFolder,
   publishFile,
   removeFolder,
 } from "./publishing.service"
@@ -62,6 +63,18 @@ export function useAddFolder() {
   const notice = useChangeNotice()
   return useMutation({
     mutationFn: ({ folder }: { folder: NewFolder; done: string }) => addFolder(client, folder),
+    onSuccess: (changed, { done }) => notice(changed, done),
+    onSettled: () => queryClient.invalidateQueries(),
+  })
+}
+
+export function usePlaceFolder() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  const notice = useChangeNotice()
+  return useMutation({
+    mutationFn: ({ path, into }: { path: string; into: string; done: string }) =>
+      placeFolder(client, path, into),
     onSuccess: (changed, { done }) => notice(changed, done),
     onSettled: () => queryClient.invalidateQueries(),
   })

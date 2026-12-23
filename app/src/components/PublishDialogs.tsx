@@ -5,7 +5,7 @@ import { CatalogFolderField } from "@/components/CatalogFolderField"
 import { GivenFileField, MadeFilesDialog, NewKeyField, isGiven } from "@/components/KeyFiles"
 import { LicenseFields, claimOf, useLicenseDraft } from "@/components/LicenseFields"
 import { PathField } from "@/components/PathField"
-import { ActionButton, Field, Modal, Note, Segmented, Select } from "@/components/ui"
+import { ActionButton, Button, Field, Modal, Note, Segmented, Select } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
 import { AS_IS } from "@/i18n"
@@ -14,7 +14,8 @@ import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
 import type { CatalogKind, GivenFile } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE } from "@/services/publishing/publishing.constant"
-import { useAddFolder, usePublishFile } from "@/services/publishing/publishing.hook"
+import { useAddFolder, usePlaceFolder, usePublishFile } from "@/services/publishing/publishing.hook"
+import type { Folder } from "@/services/publishing/publishing.type"
 import { catalogName } from "@/utils/catalog"
 
 /** Creates a catalog, then opens its page. */
@@ -177,6 +178,7 @@ export function FileDialog({
   const { t } = useTranslation()
   const publish = usePublishFile()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
+  const chosen = catalogs.find((one) => one.id === catalog)
   const [file, setFile] = useState("")
   const [folder, setFolder] = useState(first)
   const [title, setTitle] = useState("")
@@ -195,7 +197,7 @@ export function FileDialog({
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
-        <CatalogFolderField catalog={catalog} value={folder} change={setFolder} />
+        {chosen && <CatalogFolderField catalog={chosen} value={folder} change={setFolder} />}
         <Field
           label={t("publishing.file.name")}
           value={title}
@@ -235,7 +237,9 @@ export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: 
   const { t } = useTranslation()
   const add = useAddFolder()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
+  const chosen = catalogs.find((one) => one.id === catalog)
   const [path, setPath] = useState("")
+  const [into, setInto] = useState("")
   const [draft, setDraft] = useLicenseDraft("")
   const claim = claimOf(draft)
   return (
@@ -251,6 +255,7 @@ export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: 
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
+        {chosen && <CatalogFolderField catalog={chosen} value={into} change={setInto} />}
         <LicenseFields
           label={t("publishing.folder.license")}
           none={t("publishing.folder.noLicense")}
@@ -266,13 +271,50 @@ export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: 
             disabled={!path.trim() || (!!draft.license && !claim)}
             action={async () => {
               await add.mutateAsync({
-                folder: { path: path.trim(), catalog, claim },
+                folder: { path: path.trim(), catalog, claim, into: into.trim() },
                 done: t("publishing.folder.done"),
               })
               close()
             }}
           >
             {t("publishing.folder.submit")}
+          </ActionButton>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** Changes the folder of the catalog that the files of a publish folder go to. */
+export function PlaceFolderDialog({
+  catalog,
+  folder,
+  close,
+}: {
+  catalog: Catalog
+  folder: Folder
+  close: () => void
+}) {
+  const { t } = useTranslation()
+  const place = usePlaceFolder()
+  const [into, setInto] = useState(folder.into)
+  return (
+    <Modal title={t("publishing.file.folder")} close={close}>
+      <div className='flex flex-col gap-3'>
+        <p className='text-sm text-muted'>{t("publishing.folders.placeNote")}</p>
+        <CatalogFolderField catalog={catalog} value={into} change={setInto} />
+        <div className='flex justify-end gap-2'>
+          <Button onClick={close}>{t("common.cancel")}</Button>
+          <ActionButton
+            look='main'
+            disabled={into.trim() === folder.into}
+            action={async () => {
+              const done = t("publishing.folders.placed")
+              await place.mutateAsync({ path: folder.path, into: into.trim(), done })
+              close()
+            }}
+          >
+            {t("common.save")}
           </ActionButton>
         </div>
       </div>

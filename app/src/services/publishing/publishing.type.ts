@@ -6,6 +6,8 @@ export interface Names {
 export interface Folder {
   path: string
   catalog: string
+  /** The folder of the catalog its files go to; empty for the top folder. */
+  into: string
   error: string | null
   published: number
   waiting: Names
@@ -34,6 +36,7 @@ export interface NewFolder {
   path: string
   catalog: string
   claim?: LicenseClaim
+  into?: string
 }
 
 /** A folder inside a publish folder, with all that is below it. */

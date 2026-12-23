@@ -1059,11 +1059,17 @@ test("a catalog of this node publishes files, and shows the folders that do", as
 
   fireEvent.click(screen.getByRole("button", { name: "Publish a file" }))
   fireEvent.change(screen.getByLabelText("File"), { target: { value: "/tmp/a.pdf" } })
-  // The list offers the folders of the catalog, and a new one can be typed.
-  const into = screen.getByRole("combobox", { name: "Folder in the catalog", hidden: true })
-  fireEvent.click(await screen.findByRole("button", { name: "Show the list", hidden: true }))
-  fireEvent.click(screen.getByRole("option", { name: "reels", hidden: true }))
-  expect((into as HTMLInputElement).value).toBe("reels")
+  // A folder is picked by opening it, and a new one can be typed.
+  const into = screen.getByLabelText("Folder in the catalog") as HTMLInputElement
+  fireEvent.click(screen.getAllByRole("button", { name: "Browse", hidden: true })[1]!)
+  fireEvent.click(await screen.findByRole("button", { name: "sound", hidden: true }))
+  fireEvent.click(await screen.findByRole("button", { name: "1962", hidden: true }))
+  await screen.findByText("There are no folders in here.")
+  expect(screen.getAllByRole("dialog", { hidden: true }).at(-1)?.textContent).toMatch(
+    /^Choose a folder in Delta field recordings/,
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Choose", hidden: true }))
+  expect(into.value).toBe("sound/1962")
   fireEvent.change(into, { target: { value: "reels/1962" } })
   fireEvent.click(screen.getByRole("button", { name: "Publish", hidden: true }))
   await waitFor(() =>
@@ -1101,6 +1107,20 @@ test("a field that must be filled is marked, and one that may stay empty is not"
   expect(screen.getByLabelText("File").getAttribute("aria-required")).toBe("true")
   expect(screen.getByLabelText("Title").getAttribute("aria-required")).toBeNull()
   expect(screen.getByText("Title", { selector: "label" }).className).not.toContain("required")
+})
+
+test("the files of a publish folder go to another folder of the catalog", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}/folders`)
+  fireEvent.click(await screen.findByRole("button", { name: "Folder in the catalog" }))
+  const save = screen.getByRole("button", { name: "Save", hidden: true }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  const into = screen.getByRole("textbox", { name: "Folder in the catalog", hidden: true })
+  fireEvent.change(into, { target: { value: "reels" } })
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(sent(asked, "placeFolder")).toEqual({ path: "/home/library/publish", into: "reels" }),
+  )
 })
 
 test("a license is set for waiting files, and for a folder with what is in it", async () => {

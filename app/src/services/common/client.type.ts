@@ -86,6 +86,7 @@ export interface Calls extends SignedCalls {
   folderInside: [{ folder: string; path: string }, FolderInside]
   declareLicense: [LicenseDeclaration, unknown]
   addFolder: [NewFolder, Changed]
+  placeFolder: [{ path: string; into: string }, Changed]
   removeFolder: [{ path: string }, Changed]
 }
 

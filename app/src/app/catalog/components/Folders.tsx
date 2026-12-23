@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { FolderDialog } from "@/components/PublishDialogs"
+import { FolderDialog, PlaceFolderDialog } from "@/components/PublishDialogs"
 import { Button, Loading, Note, Panel, PanelTitle, Problem } from "@/components/ui"
-import { AS_IS } from "@/i18n"
 import type { Catalog } from "@/services/node/node.type"
 import { NAMES_SHOWN } from "@/services/publishing/publishing.constant"
 import { useFolders, useRemoveFolder } from "@/services/publishing/publishing.hook"
@@ -15,6 +14,7 @@ export function Folders({ catalog }: { catalog: Catalog }) {
   const folders = useFolders()
   const remove = useRemoveFolder()
   const [adding, setAdding] = useState(false)
+  const [placing, setPlacing] = useState<Folder>()
   const [declaring, setDeclaring] = useState<Folder>()
   const own = folders.data?.filter((folder) => folder.catalog === catalog.id)
   return (
@@ -37,6 +37,11 @@ export function Folders({ catalog }: { catalog: Catalog }) {
                 <p className='text-sm text-muted'>
                   {t("publishing.lists.content", { count: folder.published })}
                 </p>
+                {folder.into && (
+                  <p className='text-sm text-muted'>
+                    {t("publishing.file.folder")} <bdi className='text-ink'>{folder.into}</bdi>
+                  </p>
+                )}
               </div>
               <div className='flex flex-wrap gap-1.5'>
                 {!folder.error && (
@@ -44,6 +49,7 @@ export function Folders({ catalog }: { catalog: Catalog }) {
                     {t("publishing.folders.licenses")}
                   </Button>
                 )}
+                <Button onClick={() => setPlacing(folder)}>{t("publishing.file.folder")}</Button>
                 <Button
                   loading={remove.isPending && remove.variables?.path === folder.path}
                   onClick={() =>
@@ -60,6 +66,9 @@ export function Folders({ catalog }: { catalog: Catalog }) {
       </div>
       {remove.error && <Problem>{remove.error.message}</Problem>}
       {declaring && <LicensesDialog folder={declaring} close={() => setDeclaring(undefined)} />}
+      {placing && (
+        <PlaceFolderDialog catalog={catalog} folder={placing} close={() => setPlacing(undefined)} />
+      )}
       {adding && <FolderDialog catalogs={[catalog]} close={() => setAdding(false)} />}
     </Panel>
   )
@@ -76,7 +85,7 @@ function FolderNotes({ folder }: { folder: Folder }) {
       {folder.pending.total > 0 && (
         <Note tone='warn' title={t("publishing.folders.pending", { count: folder.pending.total })}>
           <p className='wrap-anywhere'>
-            {t("publishing.folders.pendingText", { names: names(folder.pending), ...AS_IS })}
+            {t("publishing.folders.pendingText", { names: names(folder.pending) })}
           </p>
         </Note>
       )}

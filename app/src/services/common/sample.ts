@@ -589,6 +589,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     folders: () => [
       {
         path: "/home/library/publish",
+        into: "",
         catalog: id(6),
         error: null,
         published: 318,
@@ -624,6 +625,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     folderInside: ({ path }) => insidePublish(path),
     declareLicense: () => ({ files: 1, folders: 0, sidecars: { total: 0, first: [] } }),
     addFolder: () => live,
+    placeFolder: () => live,
     removeFolder: () => live,
   }
 }

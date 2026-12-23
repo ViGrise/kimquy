@@ -13,6 +13,9 @@ export const listFolders = (client: Client): Promise<Folder[]> => client.call("f
 export const addFolder = (client: Client, folder: NewFolder): Promise<Changed> =>
   client.call("addFolder", folder)
 
+export const placeFolder = (client: Client, path: string, into: string): Promise<Changed> =>
+  client.call("placeFolder", { path, into })
+
 export const removeFolder = (client: Client, path: string): Promise<Changed> =>
   client.call("removeFolder", { path })
 
