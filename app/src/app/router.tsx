@@ -26,6 +26,7 @@ export default function Router() {
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />
         <Route path={ROUTER.NETWORK_TAB} element={<NetworkPage />} />
         <Route path={ROUTER.SETTINGS} element={<SettingsPage />} />
+        <Route path={ROUTER.SETTINGS_TAB} element={<SettingsPage />} />
         <Route path={ROUTER.NOT_FOUND} element={<NotFoundPage />} />
       </Route>
     </Routes>

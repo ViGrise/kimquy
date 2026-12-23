@@ -2,7 +2,17 @@ export type OptionValue = string | number | boolean | string[] | null
 
 /** The kind of value an option takes, which decides how it is edited. */
 export type OptionKind =
-  "word" | "text" | "address" | "list" | "count" | "size" | "seconds" | "flag" | "path" | "proxy"
+  | "word"
+  | "text"
+  | "address"
+  | "list"
+  | "count"
+  | "size"
+  | "seconds"
+  | "flag"
+  | "file"
+  | "folder"
+  | "proxy"
 
 export interface Option {
   name: string

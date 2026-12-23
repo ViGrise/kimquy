@@ -9,6 +9,7 @@ import type {
   SignedChanges,
   WaitingFiles,
 } from "@/services/catalogs/catalogs.type"
+import type { Keys } from "@/services/keys/keys.type"
 import type {
   AppState,
   NetworkMap,
@@ -24,6 +25,7 @@ import type {
   Option,
   OptionValue,
 } from "@/services/options/options.type"
+import type { Browsed, PathKind } from "@/services/paths/paths.type"
 import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
@@ -63,6 +65,9 @@ export interface Calls extends SignedCalls {
   createCatalog: [NewCatalog, { id: string }]
   publishFile: [NewFile, { content: string }]
   folders: [undefined, Folder[]]
+  keys: [undefined, Keys]
+  checkRecoveryKey: [{ catalog: string; recovery: string }, { checked: true }]
+  browse: [{ path?: string }, Browsed]
   addFolder: [NewFolder, Changed]
   removeFolder: [{ path: string }, Changed]
 }
@@ -82,9 +87,12 @@ export interface Client {
   openFile(content: string): Promise<void>
   /** Whether a file was written; the person may choose no place for it. */
   saveFile(content: string, name: string): Promise<boolean>
-  /** Asks for a file or folder; null when the person gives none. */
-  pick(what: "file" | "folder"): Promise<string | null>
-  pickNew(name: string): Promise<string | null>
+  /**
+   * Asks for a path with the dialog of the system, which begins at `from`: a
+   * path, or the name of a new file. Answers null when the person gives none.
+   * The client has it only where paths are on this computer.
+   */
+  pick: ((kind: PathKind, from: string) => Promise<string | null>) | null
   /** Calls `changed` when the node did something. Returns how to stop. */
   watch(changed: () => void): () => void
 }

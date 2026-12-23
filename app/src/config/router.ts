@@ -12,6 +12,7 @@ export enum ROUTER {
   NETWORK = "/network",
   NETWORK_TAB = "/network/:tab",
   SETTINGS = "/settings",
+  SETTINGS_TAB = "/settings/:tab",
   NOT_FOUND = "*",
 }
 
@@ -28,6 +29,9 @@ export const catalogPath = (id: string, tab?: CatalogTab) =>
 export type NetworkTab = "invites" | "contacts" | "relays"
 
 export const networkPath = (tab: NetworkTab) => ROUTER.NETWORK_TAB.replace(":tab", tab)
+
+/** The keys, or a group of options, on the settings page. */
+export const settingsPath = (tab: string) => ROUTER.SETTINGS_TAB.replace(":tab", tab)
 
 /** The transfers of one peer, by its public key or IP address. */
 export const peerTransfersPath = (peer: string) =>
@@ -55,5 +59,5 @@ export const NAV: NavItem[] = [
   { to: ROUTER.TRANSFERS, name: "layout.nav.transfers", icon: "transfer" },
   { to: ROUTER.PUBLISHING, name: "layout.nav.publishing", icon: "folder" },
   { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes", also: [ROUTER.NETWORK_TAB] },
-  { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear" },
+  { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear", also: [ROUTER.SETTINGS_TAB] },
 ]

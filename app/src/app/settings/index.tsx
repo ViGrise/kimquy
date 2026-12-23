@@ -1,16 +1,20 @@
 import { twMerge } from "tailwind-merge"
 import { type KeyboardEvent, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { useNavigate, useParams } from "react-router"
 import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { Field, Loading, Page, Panel, Problem, Segmented } from "@/components/ui"
+import { ROUTER, settingsPath } from "@/config/router"
 import { useOptions } from "@/services/options/options.hook"
 import { FileEditor } from "./components/FileEditor"
 import { General } from "./components/General"
+import { Keys } from "./components/Keys"
 import { OptionRow } from "./components/OptionRow"
 import { GROUPS } from "./settings.constant"
 
-/** The tab before the groups of options. */
+/** The tabs before the groups of options. */
 const GENERAL = "general"
+const KEYS = "keys"
 
 const groupOf = (name: string) => name.split(".")[0] ?? ""
 const order = (group: string) => {
@@ -26,9 +30,13 @@ export default function SettingsPage() {
   const all = options.data ?? []
   const groups = [
     GENERAL,
+    KEYS,
     ...[...new Set(all.map((o) => groupOf(o.name)))].sort((a, b) => order(a) - order(b)),
   ]
-  const [tab, setTab] = useState<string>(GENERAL)
+  const { tab = GENERAL } = useParams()
+  const navigate = useNavigate()
+  const setTab = (group: string) =>
+    navigate(group === GENERAL ? ROUTER.SETTINGS : settingsPath(group), { replace: true })
   const active = groups.includes(tab) ? tab : GENERAL
   const query = words.trim().toLowerCase()
   const found = query
@@ -122,6 +130,7 @@ export default function SettingsPage() {
             {...(query ? {} : { role: "tabpanel", "aria-labelledby": `${tabsId}-${active}` })}
           >
             {!query && active === GENERAL && <General />}
+            {!query && active === KEYS && <Keys />}
             {shownGroups.map((group) => (
               <section key={group} className='mb-4 last:mb-0'>
                 {query && <h3 className='mb-1 font-display font-bold'>{title(group)}</h3>}

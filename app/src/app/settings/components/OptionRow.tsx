@@ -1,6 +1,7 @@
 import { twMerge } from "tailwind-merge"
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { PathPicker } from "@/components/PathPicker"
 import { Button, INPUT_CLASS, Pill, Problem, SelectBox, Spinner, Switch } from "@/components/ui"
 import { useSetOptions } from "@/services/options/options.hook"
 import type { Option, OptionValue } from "@/services/options/options.type"
@@ -157,6 +158,9 @@ function OptionControl({
             }}
             className={INPUT_CLASS}
           />
+        )}
+        {(option.kind === "file" || option.kind === "folder") && (
+          <PathPicker kind={option.kind} value={text} change={setText} />
         )}
         {hint?.suffix && <span className='text-sm text-muted'>{t("settings.seconds")}</span>}
       </div>

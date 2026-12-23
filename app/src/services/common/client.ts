@@ -40,8 +40,7 @@ async function desktopClient(): Promise<Client> {
       startNode: async () => {},
       openFile: async (content) => void (await save(content, content)),
       saveFile: save,
-      pick: async () => null,
-      pickNew: async () => null,
+      pick: null,
       watch: lookAgain,
     }
   }
@@ -56,8 +55,14 @@ async function desktopClient(): Promise<Client> {
       if (out) await run("save_file", { content, out })
       return out !== null
     },
-    pick: (what) => dialog.open({ directory: what === "folder", multiple: false }),
-    pickNew: (name) => dialog.save({ defaultPath: name }),
+    pick: (kind, from) =>
+      kind === "new"
+        ? dialog.save({ defaultPath: from })
+        : dialog.open({
+            directory: kind === "folder",
+            multiple: false,
+            defaultPath: from || undefined,
+          }),
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())
@@ -109,8 +114,7 @@ async function webClient(): Promise<Client> {
     startNode: async () => {},
     openFile: async (content) => void (await download(content)),
     saveFile: download,
-    pick: async () => null,
-    pickNew: async () => null,
+    pick: null,
     watch: lookAgain,
   }
 }

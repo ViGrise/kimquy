@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use kimquy_api::{Host, NodeState, Places, Restart};
 use kimquy_node::{CONTROL_FILE, ControlClient, Node, NodeConfig, NodeError};
+use kimquy_telemetry::Logs;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
@@ -51,6 +52,7 @@ type RestartAsked = (Instant, Option<Vec<u8>>);
 pub struct NodeHost {
   places: Places,
   app: AppHandle,
+  logs: Arc<Logs>,
   state: Arc<Mutex<NodeState>>,
   running: Arc<Mutex<Option<Running>>>,
   restarted_elsewhere: Arc<Mutex<Option<RestartAsked>>>,
@@ -64,10 +66,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl NodeHost {
   /// A host that runs nothing yet.
-  pub fn new(places: Places, app: AppHandle) -> Self {
+  pub fn new(places: Places, app: AppHandle, logs: Logs) -> Self {
     Self {
       places,
       app,
+      logs: Arc::new(logs),
       state: Arc::new(Mutex::new(NodeState::Starting)),
       running: Arc::default(),
       restarted_elsewhere: Arc::default(),
@@ -90,13 +93,15 @@ impl NodeHost {
     }
     set(&self.state, &self.app, NodeState::Starting);
     let (stop, stopped) = oneshot::channel();
-    let (places, state, app) = (
+    let (places, state, app, logs) = (
       self.places.clone(),
       Arc::clone(&self.state),
       self.app.clone(),
+      Arc::clone(&self.logs),
     );
     let thread = std::thread::spawn(move || {
-      if let Err(e) = run_node(&places, &state, &app, stopped) {
+      if let Err(e) = run_node(&places, &logs, &state, &app, stopped) {
+        tracing::error!(error = %e, "The node failed");
         set(
           &state,
           &app,
@@ -174,6 +179,7 @@ fn set(state: &Mutex<NodeState>, app: &AppHandle, new: NodeState) {
 
 fn run_node(
   places: &Places,
+  logs: &Logs,
   state: &Mutex<NodeState>,
   app: &AppHandle,
   mut stopped: oneshot::Receiver<()>,
@@ -187,6 +193,8 @@ fn run_node(
     let mut again = false;
     loop {
       let mut config = NodeConfig::load(&places.config)?;
+      let (level, folder, keep) = config.log(&places.store)?;
+      logs.follow(&level, &folder, keep);
       if let Ok(program) = std::env::current_exe() {
         config = config.with_pdf_reader(program, vec![PDF_TEXT.into()]);
       }

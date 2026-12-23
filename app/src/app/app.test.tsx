@@ -897,3 +897,48 @@ test("a directory lists a catalog by its ID", async () => {
     }),
   )
 })
+
+test("a browser picks the place of a new file in the folders of the node's machine", async () => {
+  const [client, asked] = recording({ desktop: false, pick: null })
+  show(client, "/publishing")
+  fireEvent.click(await screen.findByRole("button", { name: "Create a catalog" }))
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Delta" } })
+  fireEvent.change(screen.getByLabelText("Contact for complaints"), {
+    target: { value: "a@example.org" },
+  })
+  const choose = () => screen.getAllByRole("button", { name: "Choose", hidden: true })
+  fireEvent.click(choose()[0] as HTMLElement)
+  fireEvent.click(await screen.findByRole("button", { name: "Folder above", hidden: true }))
+  await waitFor(() => expect(sent(asked, "browse")).toEqual({ path: "/home" }))
+  fireEvent.click(await screen.findByRole("button", { name: "library", hidden: true }))
+  await screen.findByRole("button", { name: "publish", hidden: true })
+  const pick = choose().at(-1) as HTMLButtonElement
+  const name = screen.getByLabelText("File name")
+  // The node writes no key over a file that is there.
+  fireEvent.change(name, { target: { value: "recovery.key" } })
+  expect(pick.disabled).toBe(true)
+  fireEvent.change(name, { target: { value: "delta.key" } })
+  fireEvent.click(pick)
+  fireEvent.click(screen.getByRole("button", { name: "Create", hidden: true }))
+  await waitFor(() =>
+    expect(sent(asked, "createCatalog")).toMatchObject({
+      recoveryOut: "/home/library/delta.key",
+    }),
+  )
+})
+
+test("a recovery key without a backup is reminded of until a copy is checked", async () => {
+  const [client, asked] = recording()
+  show(client)
+  fireEvent.click(await screen.findByRole("link", { name: "Check the backups" }))
+  expect(window.location.pathname).toBe("/settings/keys")
+  fireEvent.click(await screen.findByRole("button", { name: "Check a copy" }))
+  fireEvent.change(screen.getByLabelText("Recovery key"), { target: { value: "/media/usb/k" } })
+  fireEvent.click(screen.getByRole("button", { name: "Check", hidden: true }))
+  await waitFor(() =>
+    expect(sent(asked, "checkRecoveryKey")).toEqual({
+      catalog: "06".repeat(32),
+      recovery: "/media/usb/k",
+    }),
+  )
+})

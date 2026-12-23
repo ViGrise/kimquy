@@ -15,6 +15,7 @@ export const GROUPS = [
   "reputation",
   "search",
   "cache",
+  "log",
   "ip_data",
   "bittorrent",
   "sources",
@@ -29,6 +30,7 @@ export const HINTS: Partial<Record<string, { placeholder: string; suffix?: boole
   count: { placeholder: "0" },
   size: { placeholder: "10 GiB" },
   seconds: { placeholder: "600", suffix: true },
-  path: { placeholder: "/full/path" },
+  file: { placeholder: "/full/path" },
+  folder: { placeholder: "/full/path" },
   proxy: { placeholder: "socks5h://127.0.0.1:9050" },
 }

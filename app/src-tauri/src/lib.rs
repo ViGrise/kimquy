@@ -28,13 +28,17 @@ pub fn write_pdf_text(file: &Path, out: &Path) -> Result<(), String> {
 
 /// Runs the app until the person quits it.
 pub fn run() -> Result<(), String> {
+  let filter = std::env::var("RUST_LOG")
+    .ok()
+    .filter(|filter| !filter.is_empty());
+  let logs = kimquy_telemetry::setup(filter.as_deref(), kimquy_telemetry::Format::Text)?;
   let app = tauri::Builder::default()
     .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
-    .setup(|app| {
+    .setup(move |app| {
       let places = places_of_this_user()?;
-      let host = Arc::new(NodeHost::new(places.clone(), app.handle().clone()));
+      let host = Arc::new(NodeHost::new(places.clone(), app.handle().clone(), logs));
       host.start();
       app.manage(Api::new(places, host.clone()));
       app.manage(host);

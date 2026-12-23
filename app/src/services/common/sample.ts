@@ -10,6 +10,7 @@ import type {
   Status,
 } from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
+import type { Browsed } from "@/services/paths/paths.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type { Calls, Client } from "./client.type"
 
@@ -578,8 +579,55 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
         skipped: { total: 0, first: [] },
       },
     ],
+    keys: () => ({
+      nodeKey: "/home/library/kimquy/store/node.key",
+      catalogs: [
+        {
+          id: id(6),
+          name: "Delta field recordings",
+          role: "owner",
+          key: id(60),
+          folder: `/home/library/kimquy/store/keys/${id(6)}`,
+          recovery: { key: id(64), file: "/home/library/recovery.key", checked: null },
+        },
+        {
+          id: id(2),
+          name: "Open Research Papers",
+          role: "signer",
+          key: id(61),
+          folder: `/home/library/kimquy/store/keys/${id(2)}`,
+          recovery: null,
+        },
+      ],
+    }),
+    checkRecoveryKey: () => ({ checked: true }),
+    browse: ({ path }) => browsed(path),
     addFolder: () => live,
     removeFolder: () => live,
+  }
+}
+
+/** A machine with two folders, a drive and a few files. */
+function browsed(path = "/home/library"): Browsed {
+  const folders: Record<string, [folders: string[], files: string[]]> = {
+    "/": [["home", "media"], []],
+    "/home": [["library"], []],
+    "/home/library": [["kimquy", "publish"], ["recovery.key"]],
+    "/home/library/publish": [["new"], ["atlas.pdf"]],
+    "/media": [["usb"], []],
+    "/media/usb": [[], ["recovery.key"]],
+  }
+  let at = path
+  while (at !== "/" && !folders[at]) at = at.slice(0, at.lastIndexOf("/")) || "/"
+  const [inside, files] = folders[at] ?? [[], []]
+  const entry = (name: string) => ({ name, path: `${at === "/" ? "" : at}/${name}` })
+  return {
+    path: at,
+    parent: at === "/" ? null : at.slice(0, at.lastIndexOf("/")) || "/",
+    separator: "/",
+    folders: inside.map(entry),
+    files: files.map(entry),
+    more: false,
   }
 }
 
@@ -620,8 +668,9 @@ function folderPage(path: string): FolderPage {
 
 export function sampleClient(): Client {
   const answers = sampleAnswers()
+  const desktop = new URLSearchParams(window.location.search).get("as") !== "web"
   return {
-    desktop: new URLSearchParams(window.location.search).get("as") !== "web",
+    desktop,
     remote: null,
     call: async (method, params) => {
       // Asking nodes takes a while, which the pages show.
@@ -631,8 +680,9 @@ export function sampleClient(): Client {
     startNode: async () => {},
     openFile: async () => {},
     saveFile: async () => true,
-    pick: async (what) => `/home/library/${what}`,
-    pickNew: async (name) => `/media/usb/${name}`,
+    pick: desktop
+      ? async (kind, from) => (kind === "new" ? `/media/usb/${from}` : `/home/library/${kind}`)
+      : null,
     watch: () => () => {},
   }
 }

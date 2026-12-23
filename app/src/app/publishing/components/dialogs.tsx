@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { PathField } from "@/components/PathField"
-import { ActionButton, Field, Modal, Select } from "@/components/ui"
+import { ActionButton, Field, Modal, Note, Select } from "@/components/ui"
 import { AS_IS } from "@/i18n"
 import { KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
@@ -52,7 +52,9 @@ export function CatalogDialog({ close }: { close: () => void }) {
           value={key}
           change={setKey}
         />
-        <p className='text-sm text-muted'>{t("publishing.catalog.keyNote")}</p>
+        <Note tone='warn' title={t("publishing.catalog.keyWarning")}>
+          <p className='text-sm'>{t("publishing.catalog.keyNote")}</p>
+        </Note>
         <div className='flex justify-end'>
           <ActionButton
             look='main'

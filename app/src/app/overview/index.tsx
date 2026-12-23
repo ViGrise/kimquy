@@ -14,7 +14,8 @@ import {
   td,
   th,
 } from "@/components/ui"
-import { ROUTER, catalogPath, networkPath } from "@/config/router"
+import { ROUTER, catalogPath, networkPath, settingsPath } from "@/config/router"
+import { useKeys } from "@/services/keys/keys.hook"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Activity, Catalog, Status } from "@/services/node/node.type"
 import { catalogName } from "@/utils/catalog"
@@ -98,6 +99,7 @@ export default function OverviewPage() {
           }
         />
       </dl>
+      <Backups />
       <Attention catalogs={content} statuses={statuses} />
       <Panel>
         <PanelTitle>{t("overview.activity.title")}</PanelTitle>
@@ -132,6 +134,22 @@ export default function OverviewPage() {
         )}
       </Panel>
     </Page>
+  )
+}
+
+/** Asks for a backup of the recovery keys that nobody showed a copy of. */
+function Backups() {
+  const { t } = useTranslation()
+  const keys = useKeys()
+  const unchecked = (keys.data?.catalogs ?? []).filter((one) => one.recovery?.checked === null)
+  if (unchecked.length === 0) return null
+  return (
+    <Note tone='warn' title={t("keys.remind.title")}>
+      <p>{t("keys.remind.text", { names: unchecked.map((one) => one.name).join(", ") })}</p>
+      <Link to={settingsPath("keys")} className='font-semibold underline'>
+        {t("keys.remind.open")}
+      </Link>
+    </Note>
   )
 }
 
