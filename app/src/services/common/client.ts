@@ -1,12 +1,32 @@
 // Where calls go: to the app's own process in the desktop app, through it to
 // a node on another machine, or over HTTP to the node that served this page.
 import { chosenNode, inDesktopApp } from "@/services/nodes/nodes.service"
+import type { Piece, Sent } from "@/services/uploads/uploads.type"
 import { isPrivateWay, saveBase64 } from "@/utils/files"
 import { LOOK_AGAIN, NODE_CHANGED_EVENT } from "./client.constant"
 import type { Client } from "./client.type"
 
 /** The page has no session; the address with the access token opens one. */
 export class SignedOut extends Error {}
+
+/** The node, or a proxy on the way, did not answer; it may a moment later. */
+export class NodeAway extends Error {}
+
+/** What the answer to a piece of a file says. */
+function sent(status: number, body: string): Sent {
+  let answer: { here?: number; error?: string } | null = null
+  try {
+    answer = JSON.parse(body)
+  } catch {
+    // A proxy answers with a page of its own.
+  }
+  const error = answer?.error ?? `the node answered ${status}`
+  if ((status === 200 || status === 409) && answer?.here !== undefined) return answer.here
+  if (status === 413) return "tooLarge"
+  if (status === 401) throw new SignedOut(error)
+  if (status === 0 || status === 408 || status === 429 || status >= 500) throw new NodeAway(error)
+  throw new Error(error)
+}
 
 /** Calls `changed` every while the page is shown. Returns how to stop. */
 function lookAgain(changed: () => void): () => void {
@@ -23,7 +43,10 @@ async function desktopClient(): Promise<Client> {
     import("@tauri-apps/plugin-dialog"),
   ])
   const fail = (reason: unknown): never => {
-    throw new Error(String(reason))
+    const text = String(reason)
+    // The app's process makes the requests to a node on another machine.
+    const away = /cannot be reached|the node answered 5\d\d$/.test(text)
+    throw away ? new NodeAway(text) : new Error(text)
   }
   const run = <T>(name: string, args?: Record<string, unknown>) =>
     invoke<T>(name, args).catch(fail) as Promise<T>
@@ -49,6 +72,14 @@ async function desktopClient(): Promise<Client> {
             return out !== null
           }
         : null,
+      send: async ({ id, at, data }) => {
+        const piece = new Uint8Array(await data.arrayBuffer())
+        const headers = { node: remote, upload: id, at: String(at) }
+        const answer = await invoke<{ status: number; body: string }>("remote_upload", piece, {
+          headers,
+        }).catch(fail)
+        return sent(answer.status, answer.body)
+      },
       watch: lookAgain,
     }
   }
@@ -72,6 +103,7 @@ async function desktopClient(): Promise<Client> {
             defaultPath: from || undefined,
           }),
     keep: null,
+    send: null,
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())
@@ -99,12 +131,38 @@ export async function post(path: string, body: unknown): Promise<unknown> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  }).catch((e: Error) => {
+    throw new NodeAway(e.message)
   })
   const answer = (await response.json().catch(() => null)) as { error?: string } | null
   if (response.status === 401) throw new SignedOut(answer?.error)
-  if (!response.ok) throw new Error(answer?.error ?? `the node answered ${response.status}`)
+  if (!response.ok) {
+    if (answer?.error) throw new Error(answer.error)
+    const text = `the node answered ${response.status}`
+    throw response.status >= 500 ? new NodeAway(text) : new Error(text)
+  }
   return answer
 }
+
+/** Sends a piece of a file. Only this kind of request tells how far it is. */
+const put = ({ id, at, data, progress, signal }: Piece): Promise<Sent> =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    const stop = () => request.abort()
+    request.open("PUT", `/api/uploads/${id}/${at}`)
+    request.setRequestHeader("Content-Type", "application/octet-stream")
+    request.upload.onprogress = (event) => progress(event.loaded)
+    request.onloadend = () => {
+      signal.removeEventListener("abort", stop)
+      try {
+        resolve(sent(request.status, request.responseText))
+      } catch (e) {
+        reject(e)
+      }
+    }
+    signal.addEventListener("abort", stop)
+    request.send(data)
+  })
 
 async function webClient(): Promise<Client> {
   await signIn()
@@ -130,6 +188,7 @@ async function webClient(): Promise<Client> {
           return true
         }
       : null,
+    send: put,
     watch: lookAgain,
   }
 }

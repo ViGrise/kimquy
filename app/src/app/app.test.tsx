@@ -1123,6 +1123,41 @@ test("the files of a publish folder go to another folder of the catalog", async 
   )
 })
 
+test("files of this computer go to a catalog or a publish folder of the node", async () => {
+  const [web, asked] = recording({ pick: null, send: async ({ at, data }) => at + data.size })
+  show(web, `/catalog/${OWN}/folders`)
+  fireEvent.click(await screen.findByRole("button", { name: "Publish a file" }))
+  const song = new File(["la la"], "song.txt")
+  const hidden = new File(["x"], ".DS_Store")
+  const chooseFiles = () =>
+    fireEvent.change(screen.getByLabelText("Choose files", { selector: "input" }), {
+      target: { files: [song, hidden] },
+    })
+  // Leaving the system's dialog without a file keeps this one open.
+  const input = screen.getByLabelText("Choose files", { selector: "input" })
+  fireEvent(input, new Event("cancel", { bubbles: true }))
+  expect(screen.getByRole("dialog", { hidden: true })).toBeTruthy()
+  chooseFiles()
+  fireEvent.click(screen.getByRole("button", { name: "Publish", hidden: true }))
+  await screen.findByText("The files are published.")
+  const claim = { license: "CC-BY-4.0" }
+  expect(sent(asked, "finishUploads")).toMatchObject({
+    to: { catalog: { id: OWN, folder: "" } },
+    claim,
+    files: [{ name: "song.txt", size: 5 }],
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Close" }))
+  expect(screen.queryByText("The files are published.")).toBeNull()
+
+  fireEvent.click(screen.getByRole("button", { name: "Add files" }))
+  chooseFiles()
+  fireEvent.click(screen.getByRole("button", { name: "Add", hidden: true }))
+  await screen.findByText("The files are in the folder.")
+  const order = sent(asked, "finishUploads") as { to: unknown; claim: unknown }
+  expect(order.to).toEqual({ publishFolder: { path: "/home/library/publish", folder: "" } })
+  expect(order.claim).toBeUndefined()
+})
+
 test("a license is set for waiting files, and for a folder with what is in it", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${OWN}/folders`)

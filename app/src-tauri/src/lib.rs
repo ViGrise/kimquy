@@ -66,6 +66,7 @@ pub fn run() -> Result<(), String> {
       commands::remove_node,
       commands::remote_call,
       commands::remote_save_file,
+      commands::remote_upload,
     ])
     .build(tauri::generate_context!())
     .map_err(|e| e.to_string())?;

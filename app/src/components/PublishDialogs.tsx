@@ -2,13 +2,16 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 import { CatalogFolderField } from "@/components/CatalogFolderField"
+import { ChooseFiles } from "@/components/ChooseFiles"
 import { GivenFileField, MadeFilesDialog, NewKeyField, isGiven } from "@/components/KeyFiles"
 import { LicenseFields, claimOf, useLicenseDraft } from "@/components/LicenseFields"
 import { PathField } from "@/components/PathField"
 import { ActionButton, Button, Field, Modal, Note, Segmented, Select } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
+import { useUpload } from "@/hooks/useUpload"
 import { AS_IS } from "@/i18n"
+import { useClient } from "@/providers/ClientProvider"
 import { CONTACT_EXAMPLE, KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
 import type { CatalogKind, GivenFile } from "@/services/catalogs/catalogs.type"
@@ -16,7 +19,9 @@ import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePlaceFolder, usePublishFile } from "@/services/publishing/publishing.hook"
 import type { Folder } from "@/services/publishing/publishing.type"
+import type { Chosen } from "@/services/uploads/uploads.type"
 import { catalogName } from "@/utils/catalog"
+import { fileName } from "@/utils/format"
 
 /** Creates a catalog, then opens its page. */
 export function CatalogDialog({
@@ -165,7 +170,7 @@ const CatalogChoice = (props: {
   )
 }
 
-/** Publishes a file in one of `catalogs`, in `folder` of it unless another is typed. */
+/** Publishes files in one of `catalogs`, in `folder` of it unless another is typed. */
 export function FileDialog({
   catalogs,
   folder: first = "",
@@ -176,57 +181,126 @@ export function FileDialog({
   close: () => void
 }) {
   const { t } = useTranslation()
+  const { send } = useClient()
   const publish = usePublishFile()
+  const upload = useUpload()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
   const chosen = catalogs.find((one) => one.id === catalog)
+  const [from, setFrom] = useState<"here" | "node">(send ? "here" : "node")
+  const [files, setFiles] = useState<Chosen[]>([])
   const [file, setFile] = useState("")
   const [folder, setFolder] = useState(first)
   const [title, setTitle] = useState("")
   const [draft, setDraft] = useLicenseDraft(DEFAULT_LICENSE)
   const claim = claimOf(draft)
+  const given = from === "here" ? files.length > 0 : !!file.trim()
+  const submit = async () => {
+    if (!claim || !chosen) return
+    const into = folder.trim()
+    const named = title.trim() || undefined
+    if (from === "here") {
+      upload({
+        to: { catalog: { id: catalog, folder: into } },
+        label: catalogName(chosen, catalog),
+        claim,
+        title: named,
+        files,
+      })
+    } else {
+      await publish.mutateAsync({
+        file: { ...claim, catalog, file: file.trim(), folder: into || undefined, title: named },
+        done: t("publishing.file.done"),
+      })
+    }
+    close()
+  }
   return (
     <Modal title={t("publishing.file.title")} close={close}>
       <div className='flex flex-col gap-3'>
-        <PathField
-          label={t("publishing.file.file")}
-          required
-          kind='file'
-          value={file}
-          change={setFile}
-        />
+        {send && (
+          <Segmented
+            label={t("upload.from")}
+            value={from}
+            options={[
+              ["here", t("upload.here")],
+              ["node", t("upload.node")],
+            ]}
+            change={setFrom}
+          />
+        )}
+        {from === "here" ? (
+          <ChooseFiles chosen={files} change={setFiles} />
+        ) : (
+          <PathField
+            label={t("publishing.file.file")}
+            required
+            kind='file'
+            value={file}
+            change={setFile}
+          />
+        )}
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
         {chosen && <CatalogFolderField catalog={chosen} value={folder} change={setFolder} />}
-        <Field
-          label={t("publishing.file.name")}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          note={t("publishing.file.nameNote")}
-        />
+        {(from === "node" || files.length < 2) && (
+          <Field
+            label={t("publishing.file.name")}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            note={t("publishing.file.nameNote")}
+          />
+        )}
         <LicenseFields label={t("publishing.file.license")} draft={draft} change={setDraft} />
+        {from === "here" && <p className='text-sm text-muted'>{t("upload.copyNote")}</p>}
         <div className='flex items-center justify-between gap-4'>
           <p className='text-sm text-muted'>{t("publishing.file.mayShare")}</p>
-          <ActionButton
+          <ActionButton look='main' disabled={!given || !claim} action={submit}>
+            {t("publishing.file.submit")}
+          </ActionButton>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** Sends files of this computer into a publish folder on the node's machine. */
+export function AddFilesDialog({ folder, close }: { folder: Folder; close: () => void }) {
+  const { t } = useTranslation()
+  const upload = useUpload()
+  const [files, setFiles] = useState<Chosen[]>([])
+  const [draft, setDraft] = useLicenseDraft("")
+  const claim = claimOf(draft)
+  return (
+    <Modal title={t("upload.addFiles")} close={close}>
+      <div className='flex flex-col gap-3'>
+        <p className='text-sm text-muted'>
+          {t("upload.addNote")} <bdi className='break-all text-ink'>{folder.path}</bdi>
+        </p>
+        <ChooseFiles chosen={files} change={setFiles} />
+        <LicenseFields
+          label={t("publishing.file.license")}
+          none={t("upload.folderLicense")}
+          draft={draft}
+          change={setDraft}
+        />
+        <div className='flex items-center justify-between gap-4'>
+          <p className='text-sm text-muted'>{t("publishing.file.mayShare")}</p>
+          <Button
             look='main'
-            disabled={!file.trim() || !claim}
-            action={async () => {
-              if (!claim) return
-              await publish.mutateAsync({
-                file: {
-                  ...claim,
-                  catalog,
-                  file: file.trim(),
-                  folder: folder.trim() || undefined,
-                  title: title.trim() || undefined,
-                },
-                done: t("publishing.file.done"),
+            disabled={files.length === 0 || (!!draft.license && !claim)}
+            onClick={() => {
+              upload({
+                to: { publishFolder: { path: folder.path, folder: "" } },
+                label: fileName(folder.path.replaceAll("\\", "/")),
+                claim,
+                files,
               })
               close()
             }}
           >
-            {t("publishing.file.submit")}
-          </ActionButton>
+            {t("upload.add")}
+          </Button>
         </div>
       </div>
     </Modal>

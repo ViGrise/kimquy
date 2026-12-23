@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { FolderDialog, PlaceFolderDialog } from "@/components/PublishDialogs"
+import { AddFilesDialog, FolderDialog, PlaceFolderDialog } from "@/components/PublishDialogs"
 import { Button, Loading, Note, Panel, PanelTitle, Problem } from "@/components/ui"
+import { useClient } from "@/providers/ClientProvider"
 import type { Catalog } from "@/services/node/node.type"
 import { NAMES_SHOWN } from "@/services/publishing/publishing.constant"
 import { useFolders, useRemoveFolder } from "@/services/publishing/publishing.hook"
@@ -14,6 +15,8 @@ export function Folders({ catalog }: { catalog: Catalog }) {
   const folders = useFolders()
   const remove = useRemoveFolder()
   const [adding, setAdding] = useState(false)
+  const { send } = useClient()
+  const [filling, setFilling] = useState<Folder>()
   const [placing, setPlacing] = useState<Folder>()
   const [declaring, setDeclaring] = useState<Folder>()
   const own = folders.data?.filter((folder) => folder.catalog === catalog.id)
@@ -44,6 +47,9 @@ export function Folders({ catalog }: { catalog: Catalog }) {
                 )}
               </div>
               <div className='flex flex-wrap gap-1.5'>
+                {send && !folder.error && (
+                  <Button onClick={() => setFilling(folder)}>{t("upload.addFiles")}</Button>
+                )}
                 {!folder.error && (
                   <Button onClick={() => setDeclaring(folder)}>
                     {t("publishing.folders.licenses")}
@@ -66,6 +72,7 @@ export function Folders({ catalog }: { catalog: Catalog }) {
       </div>
       {remove.error && <Problem>{remove.error.message}</Problem>}
       {declaring && <LicensesDialog folder={declaring} close={() => setDeclaring(undefined)} />}
+      {filling && <AddFilesDialog folder={filling} close={() => setFilling(undefined)} />}
       {placing && (
         <PlaceFolderDialog catalog={catalog} folder={placing} close={() => setPlacing(undefined)} />
       )}

@@ -586,6 +586,12 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       recoveryKey: recovery || recoveryOut ? null : KEY,
     }),
     publishFile: () => ({ content: id(9) }),
+    openUpload: ({ key }) => ({ id: key, here: 0 }),
+    dropUpload: () => ({}),
+    finishUploads: ({ files }) => ({ job: String(files.length) }),
+    uploadJob: ({ job }) => ({
+      files: Array.from({ length: Number(job) }, () => ({ content: id(9), error: null })),
+    }),
     folders: () => [
       {
         path: "/home/library/publish",
@@ -735,6 +741,7 @@ export function sampleClient(): Client {
       ? async (kind, from) => (kind === "new" ? `/media/usb/${from}` : `/home/library/${kind}`)
       : null,
     keep: desktop ? null : async () => true,
+    send: desktop ? null : async ({ at, data }) => at + data.size,
     watch: () => () => {},
   }
 }

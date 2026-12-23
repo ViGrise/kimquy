@@ -150,6 +150,28 @@ pub async fn remote_save_file(
   remote(remotes, move |r| r.save_file(&url, &content, &out)).await
 }
 
+/// Sends a piece of a file to a remote node, and answers the status and the
+/// body of what it said. The piece is the body of the request, and its headers
+/// name the node, the file and how much of it is there.
+#[tauri::command]
+pub async fn remote_upload(
+  remotes: State<'_, Arc<Remotes>>,
+  request: tauri::ipc::Request<'_>,
+) -> Result<Value, String> {
+  let header = |name: &str| {
+    let value = request.headers().get(name).and_then(|v| v.to_str().ok());
+    value
+      .map(str::to_string)
+      .ok_or_else(|| format!("no header {name}"))
+  };
+  let (url, id, at) = (header("node")?, header("upload")?, header("at")?);
+  let tauri::ipc::InvokeBody::Raw(piece) = request.body() else {
+    return Err("a piece of a file is bytes".into());
+  };
+  let piece = piece.clone();
+  remote(remotes, move |r| r.upload(&url, &id, &at, &piece)).await
+}
+
 /// The name to open a file under, when its type is one that is only viewed.
 fn viewed_name(path: &str) -> Result<String, ApiError> {
   let name = Path::new(path)

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Outlet } from "react-router"
 import { RestartNodeButton } from "@/components/RestartNodeButton"
+import { UploadsPanel } from "@/components/UploadsPanel"
 import { WindowButtons, windowFrame } from "@/components/WindowButtons"
 import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
 import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
@@ -61,6 +62,7 @@ export default function Layout() {
         )}
         <WaitingBanner running={running} />
         <Outlet />
+        <UploadsPanel />
       </div>
     )
   }

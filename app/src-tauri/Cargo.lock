@@ -3618,6 +3618,7 @@ name = "kimquy-api"
 version = "2.1.0"
 dependencies = [
  "data-encoding",
+ "fs4",
  "kimquy-catalog",
  "kimquy-content",
  "kimquy-node",

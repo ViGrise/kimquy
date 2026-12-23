@@ -20,7 +20,7 @@ export function Modal({
     // showModal focuses the first control, the close button; start at the
     // first field instead, or at the dialog itself when it has none.
     const field = shown?.querySelector<HTMLElement>(
-      'input:not([type="hidden"], [disabled], [readonly]), [role="combobox"]:not([disabled]), textarea:not([disabled])',
+      'input:not([type="hidden"], [type="file"], [disabled], [readonly]), [role="combobox"]:not([disabled]), textarea:not([disabled])',
     )
     ;(field ?? shown)?.focus()
     return () => shown?.close?.()
@@ -31,6 +31,8 @@ export function Modal({
       tabIndex={-1}
       aria-labelledby={id}
       onCancel={(e) => {
+        // A file field in the dialog tells in the same way that no file was chosen.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         close()
       }}

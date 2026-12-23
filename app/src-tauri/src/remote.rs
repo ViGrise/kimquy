@@ -145,6 +145,26 @@ impl Remotes {
     received.map_err(|e| e.to_string())
   }
 
+  /// Sends a piece of the file `id`, of which `at` bytes are there, to the
+  /// node at `url`, and returns the status and the body of its answer.
+  pub fn upload(&self, url: &str, id: &str, at: &str, piece: &[u8]) -> Result<Value, String> {
+    let saved = self.find(url)?;
+    let mut response = self
+      .agent
+      .put(format!("{}/api/uploads/{id}/{at}", saved.node.url))
+      // A slow line takes longer for a piece than a node for a call.
+      .config()
+      .timeout_global(Some(10 * TIMEOUT))
+      .timeout_connect(Some(TIMEOUT))
+      .build()
+      .header("Authorization", format!("Bearer {}", saved.token))
+      .send(piece)
+      .map_err(|e| unreachable_node(&saved.node, &e))?;
+    let status = response.status().as_u16();
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    Ok(serde_json::json!({ "status": status, "body": body }))
+  }
+
   fn request(&self, saved: &Saved, request: &Value) -> Result<Value, String> {
     let mut response = self
       .agent
