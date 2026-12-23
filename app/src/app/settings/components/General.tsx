@@ -17,7 +17,7 @@ export function General() {
   const { theme, language, change } = useAppearanceStore()
   const copy = useCopy()
   return (
-    <div className='grid items-start gap-3 lg:grid-cols-2'>
+    <div className='grid gap-3 lg:grid-cols-2'>
       <Card title={t("settings.node.title")}>
         <OwnName />
         <dl className='grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5'>
