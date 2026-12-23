@@ -762,13 +762,13 @@ impl Node {
     )
   }
 
-  /// Runs upkeep every `interval`, and after each change that arrives over
-  /// the control channel, until `stop` completes, which breaks off a round
-  /// under way; then shuts down. A round
-  /// that takes longer than `interval` leaves the node announced. Each
-  /// round's report goes to `after_round`. Network
-  /// failures are reported per catalog by [`Node::upkeep`]; only a failure
-  /// of the node's own files stops it.
+  /// Runs upkeep every `interval`, after each change that arrives over the
+  /// control channel, and once a relay that did not answer at the start does,
+  /// until `stop` completes, which breaks off a round under way; then shuts
+  /// down. A round that takes longer than `interval` leaves the node
+  /// announced. Each round's report goes to `after_round`. Network failures
+  /// are reported per catalog by [`Node::upkeep`]; only a failure of the
+  /// node's own files stops it.
   pub async fn run_until(
     self,
     interval: Duration,
@@ -790,6 +790,15 @@ impl Node {
       Arc::clone(&mounts),
     ));
     let surveying = tokio::spawn(Arc::clone(&node).finish_surveys());
+    let connected = Arc::clone(&node);
+    let round_due = Arc::clone(&changed);
+    let relay_waited = tokio::time::timeout(Duration::ZERO, node.network.online()).await;
+    let connecting = tokio::spawn(async move {
+      if relay_waited.is_err() {
+        connected.network.online().await;
+        round_due.notify_one();
+      }
+    });
     // A change that arrives during a round waits for the next one.
     *lock(&node.watch) =
       FolderWatch::start(node.config().folders(), &node.folder, Arc::clone(&changed));
@@ -824,6 +833,8 @@ impl Node {
     }
     surveying.abort();
     let _ = surveying.await;
+    connecting.abort();
+    let _ = connecting.await;
     node.publisher.stop();
     stopping.notify_one();
     let _ = control.await;
