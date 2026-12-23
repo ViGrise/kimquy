@@ -112,10 +112,28 @@ impl Remotes {
   /// Writes the file with ContentID `content` from the node at `url` to `out`,
   /// replacing `out` only once the whole file arrived.
   pub fn save_file(&self, url: &str, content: &str, out: &Path) -> Result<(), String> {
+    self.save(url, &format!("/api/files/{content}"), &[], out)
+  }
+
+  /// Writes the file at `path` below `root`, a folder the node at `url` shows,
+  /// to `out`, as [`Remotes::save_file`] does.
+  pub fn save_folder_file(
+    &self,
+    url: &str,
+    root: &str,
+    path: &str,
+    out: &Path,
+  ) -> Result<(), String> {
+    let named = [("root", root), ("path", path)];
+    self.save(url, "/api/folder-files", &named, out)
+  }
+
+  fn save(&self, url: &str, at: &str, named: &[(&str, &str)], out: &Path) -> Result<(), String> {
     let saved = self.find(url)?;
     let mut response = self
       .agent
-      .get(format!("{}/api/files/{content}", saved.node.url))
+      .get(format!("{}{at}", saved.node.url))
+      .query_pairs(named.iter().copied())
       // The node may read a large file from others before it sends the first
       // byte, and sending it takes as long as it takes.
       .config()

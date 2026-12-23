@@ -121,6 +121,66 @@ pub async fn save_file(api: State<'_, Api>, content: String, out: PathBuf) -> Re
   .await
 }
 
+/// Writes a file of a folder the page shows where the person chose to save it.
+#[tauri::command]
+pub async fn save_folder_file(
+  api: State<'_, Api>,
+  root: String,
+  path: String,
+  out: PathBuf,
+) -> Result<(), String> {
+  let api = api.inner().clone();
+  waiting(move || {
+    let from = api.folder_file(&root, &path)?;
+    let mut partial = out.clone().into_os_string();
+    partial.push(".kimquy-new");
+    let partial = PathBuf::from(partial);
+    let copied = fs::copy(&from, &partial).and_then(|_| fs::rename(&partial, &out));
+    if copied.is_err() {
+      let _ = fs::remove_file(&partial);
+    }
+    Ok(copied?)
+  })
+  .await
+}
+
+/// Opens a file of a folder the page shows with the person's usual program
+/// for its type.
+#[tauri::command]
+pub async fn open_folder_file(
+  app: AppHandle,
+  api: State<'_, Api>,
+  root: String,
+  path: String,
+) -> Result<(), String> {
+  let api = api.inner().clone();
+  let at = waiting(move || {
+    viewed_name(&path)?;
+    api.folder_file(&root, &path)
+  })
+  .await?;
+  app
+    .opener()
+    .open_path(at.to_string_lossy(), None::<&str>)
+    .map_err(|e| e.to_string())
+}
+
+/// Shows a file of a folder the page shows in the system's file manager.
+#[tauri::command]
+pub async fn show_folder_file(
+  app: AppHandle,
+  api: State<'_, Api>,
+  root: String,
+  path: String,
+) -> Result<(), String> {
+  let api = api.inner().clone();
+  let at = waiting(move || api.folder_file(&root, &path)).await?;
+  app
+    .opener()
+    .reveal_item_in_dir(at)
+    .map_err(|e| e.to_string())
+}
+
 /// Writes a key that a remote node made for this person, in base64, where they
 /// chose to save it. Only they may read the file.
 #[tauri::command]
@@ -183,6 +243,22 @@ pub async fn remote_save_file(
   out: PathBuf,
 ) -> Result<(), String> {
   remote(remotes, move |r| r.save_file(&url, &content, &out)).await
+}
+
+/// Writes a file of a folder of a remote node where the person chose to save
+/// it.
+#[tauri::command]
+pub async fn remote_save_folder_file(
+  remotes: State<'_, Arc<Remotes>>,
+  url: String,
+  root: String,
+  path: String,
+  out: PathBuf,
+) -> Result<(), String> {
+  remote(remotes, move |r| {
+    r.save_folder_file(&url, &root, &path, &out)
+  })
+  .await
 }
 
 /// Sends a piece of a file to a remote node, and answers the status and the

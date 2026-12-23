@@ -61,12 +61,16 @@ pub fn run() -> Result<(), String> {
       commands::add_piece,
       commands::open_file,
       commands::save_file,
+      commands::save_folder_file,
+      commands::open_folder_file,
+      commands::show_folder_file,
       commands::save_key,
       commands::nodes,
       commands::add_node,
       commands::remove_node,
       commands::remote_call,
       commands::remote_save_file,
+      commands::remote_save_folder_file,
       commands::remote_upload,
     ])
     .build(tauri::generate_context!())
