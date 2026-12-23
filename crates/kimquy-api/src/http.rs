@@ -31,7 +31,9 @@ use crate::{Api, ApiError, Call};
 /// File in the store folder that keeps the access token.
 pub const TOKEN_FILE: &str = "web-token";
 
-/// Cookie of a browser that gave the token.
+/// How the cookie of a browser that gave the token is called, before a word
+/// that tells nodes apart: a browser sends the cookies of an address to all its
+/// ports, and keeps one of each name.
 const COOKIE: &str = "kimquy-session";
 
 /// Most bytes in one piece of a file that a browser sends. Senders choose
@@ -89,7 +91,7 @@ impl Server {
       .into_iter()
       .flat_map(|cookies| cookies.split(';'))
       .filter_map(|cookie| cookie.trim().split_once('='))
-      .any(|(name, value)| name == COOKIE && blake3::hash(value.as_bytes()) == session);
+      .any(|(_, value)| blake3::hash(value.as_bytes()) == session);
     bearer || cookie
   }
 }
@@ -207,8 +209,9 @@ async fn session(State(server): State<Server>, Json(login): Json<Login>) -> Resp
   if !server.is_token(&login.token) {
     return failure(StatusCode::UNAUTHORIZED, "wrong access token");
   }
+  let node = &blake3::hash(server.session.as_bytes()).to_hex()[..8];
   let cookie = format!(
-    "{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000",
+    "{COOKIE}-{node}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000",
     server.session
   );
   ([(header::SET_COOKIE, cookie)], Json(json!({}))).into_response()

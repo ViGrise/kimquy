@@ -499,3 +499,22 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   assert_eq!(last.told().await?["reason"], "failed");
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_stays_signed_in_to_two_nodes_at_one_address() -> TestResult {
+  let (one, other) = (Interface::serve("").await?, Interface::serve("").await?);
+  let name = |web: &Interface| {
+    web
+      .session
+      .split_once('=')
+      .map(|(name, _)| name.to_string())
+  };
+  assert_ne!(name(&one), name(&other));
+  // The browser sends the cookies of both to each.
+  let both = format!("{}; {}", other.session, one.session);
+  let own = format!("http://{}", one.address);
+  assert!(one.socket(Some(&own), &both).await?.is_ok());
+  let refused = one.socket(Some(&own), &other.session).await?;
+  assert_eq!(refused.err(), Some(401));
+  Ok(())
+}
