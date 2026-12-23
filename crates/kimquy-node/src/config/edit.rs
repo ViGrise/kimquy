@@ -13,6 +13,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 use super::{NodeConfig, Value};
 use crate::NodeError;
+use crate::folder::settings::expand_home;
 
 /// One change to the configuration file.
 #[derive(Debug, Clone)]
@@ -213,8 +214,19 @@ fn apply(document: &mut DocumentMut, edit: &ConfigEdit) -> Result<(), NodeError>
       Ok(())
     }
     ConfigEdit::RemoveFolder(path) => {
-      folders(document)?
-        .retain(|folder| folder.get("path").and_then(Item::as_str).map(Path::new) != Some(path));
+      // The file may name the folder with ~, and reports name it whole.
+      let is_it = |folder: &Table| {
+        let written = folder.get("path").and_then(Item::as_str);
+        written.is_some_and(|written| {
+          Path::new(written) == path || expand_home(written).is_ok_and(|whole| whole == *path)
+        })
+      };
+      let folders = folders(document)?;
+      let before = folders.len();
+      folders.retain(|folder| !is_it(folder));
+      if folders.len() == before {
+        return Err(refused(format!("no publish folder is {}", path.display())));
+      }
       Ok(())
     }
   }
@@ -277,6 +289,23 @@ mod tests {
       config.get("serve.peer_rate", Scope::Global)?.0,
       Value::Number(0)
     );
+    Ok(())
+  }
+
+  #[test]
+  fn a_folder_written_with_a_tilde_is_removed_by_its_whole_path() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("kimquy.toml");
+    let catalog = CatalogId([1; 32]);
+    fs::write(
+      &path,
+      format!("[[folder]]\npath = \"~/Books\"\ncatalog = \"{catalog}\"\n"),
+    )?;
+    let whole = NodeConfig::load(&path)?.folders()[0].path.clone();
+    let other = ConfigEdit::RemoveFolder(whole.with_file_name("Music"));
+    assert!(NodeConfig::edit(&path, &[other]).is_err());
+    let left = NodeConfig::edit(&path, &[ConfigEdit::RemoveFolder(whole)])?;
+    assert!(left.folders().is_empty());
     Ok(())
   }
 

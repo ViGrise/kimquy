@@ -41,7 +41,7 @@ The live shards of a group are the distinct shards that its holders say they hol
 
 ### Healing bandwidth
 
-An operator sets how many shards replication fetches side by side with `healing.transfers`, by default 8, and caps the traffic with `healing.bandwidth`: the bytes per second that the node's replication of a catalog fetches, shards and source bytes alike, so healing takes longer on a slow link and leaves room for readers. A node rebuilds one group at a time, since a group with its parity takes up to 320 MiB of memory at the default coding and block sizes.
+An operator sets how many shards replication fetches side by side with `healing.transfers`, by default 8, and caps the traffic with `healing.bandwidth`: the bytes per second that the node's replication of a catalog fetches, shards, source bytes and files kept whole alike, so healing takes longer on a slow link and leaves room for readers. A node rebuilds one group at a time, since a group with its parity takes up to 320 MiB of memory at the default coding and block sizes.
 
 ## Audits
 

@@ -88,6 +88,17 @@ async fn an_offline_import_takes_only_listed_files_the_node_may_hold() -> TestRe
     drive.path().join("link.bin"),
   )?;
 
+  // As `lost+found` on a drive: a folder of somebody else.
+  let private = drive.path().join("lost+found");
+  fs::create_dir(&private)?;
+  #[cfg(unix)]
+  fs::set_permissions(
+    &private,
+    std::os::unix::fs::PermissionsExt::from_mode(0o000),
+  )?;
+  // The system's administrator reads it all the same.
+  let locked = fs::read_dir(&private).is_err();
+
   let with_quota = metadata_only.replace("storage.quota = 0", "storage.quota = \"1 GiB\"");
   let commands = Commands::open(reader_folder.path(), NodeConfig::parse(&with_quota)?)?;
   let reply = commands.apply(Request::Import {
@@ -99,8 +110,14 @@ async fn an_offline_import_takes_only_listed_files_the_node_may_hold() -> TestRe
       hashed: 2,
       imported: 1,
       mismatched: 0,
+      unreadable: u64::from(locked),
     })
   );
+  #[cfg(unix)]
+  fs::set_permissions(
+    &private,
+    std::os::unix::fs::PermissionsExt::from_mode(0o700),
+  )?;
   drop(commands);
   let store = kimquy_store::Store::open(reader_folder.path())?;
   assert!(store.whole_file_path(open)?.is_some());

@@ -6,6 +6,7 @@ pub mod mmdb;
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::path::Path;
 
 use kimquy_catalog::{
   Branch, CatalogHead, CatalogId, Genesis, Header, HeaderChain, License, MergedView, PublicKey,
@@ -68,6 +69,14 @@ impl Publisher {
       id,
       branch: Branch::new(),
     })
+  }
+
+  /// Puts the owner key in the store folder `store`, whose node then
+  /// publishes the catalog.
+  pub fn own(&self, store: &Path) -> std::io::Result<()> {
+    let folder = store.join("keys").join(self.id.to_string());
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("owner.key"), key("owner").to_bytes())
   }
 
   /// Signs header and branch version `seq` into `catalogs`.

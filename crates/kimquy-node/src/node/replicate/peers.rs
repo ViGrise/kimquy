@@ -21,6 +21,39 @@ const SLOW: Duration = Duration::from_secs(2);
 /// A value that the first to need it finds, while others wait for it.
 type Found<T> = Arc<OnceCell<Option<Arc<T>>>>;
 
+/// How long a holder that could not be reached is left alone. A round may take
+/// days, and a link that was down for a moment comes back.
+const TRY_AGAIN: Duration = Duration::from_secs(60);
+
+/// A holder this round called, or tried to.
+#[derive(Clone)]
+struct Called {
+  peer: Found<Peer>,
+  at: Instant,
+  /// Whether nothing more is asked of it this round.
+  given_up: bool,
+}
+
+impl Called {
+  fn now() -> Self {
+    Self {
+      peer: Found::default(),
+      at: Instant::now(),
+      given_up: false,
+    }
+  }
+
+  /// Whether to call again: the connection closed, or the last try is a while
+  /// ago.
+  fn is_over(&self) -> bool {
+    match self.peer.get() {
+      Some(Some(peer)) => peer.connection().close_reason().is_some(),
+      Some(None) => !self.given_up && self.at.elapsed() > TRY_AGAIN,
+      None => false,
+    }
+  }
+}
+
 /// What each holder says it holds of a file.
 type Claims = HashMap<[u8; 32], Found<HeldShards>>;
 
@@ -28,8 +61,7 @@ type Claims = HashMap<[u8; 32], Found<HeldShards>>;
 /// Work that runs side by side shares them.
 pub(in crate::node) struct Peers<'a> {
   node: &'a Node,
-  /// `None` for a holder that could not be reached in time.
-  open: Mutex<HashMap<[u8; 32], Found<Peer>>>,
+  open: Mutex<HashMap<[u8; 32], Called>>,
   held: Mutex<HashMap<ContentId, Claims>>,
   /// Holders whose location this round already looked up.
   observed: Mutex<HashSet<[u8; 32]>>,
@@ -58,7 +90,14 @@ impl<'a> Peers<'a> {
   }
 
   pub(super) async fn get(&self, key: [u8; 32]) -> Option<Arc<Peer>> {
-    let found = Arc::clone(lock(&self.open).entry(key).or_default());
+    let found = {
+      let mut open = lock(&self.open);
+      let called = open.entry(key).or_insert_with(Called::now);
+      if called.is_over() {
+        *called = Called::now();
+      }
+      Arc::clone(&called.peer)
+    };
     let connect = async {
       let public_key = iroh::PublicKey::from_bytes(&key).ok()?;
       let connected = tokio::time::timeout(PEER_TIMEOUT, self.node.network.connect(public_key));
@@ -69,18 +108,22 @@ impl<'a> Peers<'a> {
 
   /// Asks the holder `key` nothing more this round.
   fn give_up(&self, key: [u8; 32]) {
-    let given_up = Arc::new(OnceCell::new_with(Some(None)));
+    let given_up = Called {
+      peer: Arc::new(OnceCell::new_with(Some(None))),
+      at: Instant::now(),
+      given_up: true,
+    };
     lock(&self.open).insert(key, given_up);
   }
 
   /// Whether the holder `key` was reached this round, once it was tried.
   pub(in crate::node) fn reached(&self, key: &[u8; 32]) -> Option<bool> {
-    lock(&self.open).get(key)?.get().map(Option::is_some)
+    lock(&self.open).get(key)?.peer.get().map(Option::is_some)
   }
 
   /// How the connection to the holder `key` reaches it, while there is one.
   pub(in crate::node) fn route(&self, key: &[u8; 32]) -> Option<Route> {
-    lock(&self.open).get(key)?.get()?.as_ref()?.route()
+    lock(&self.open).get(key)?.peer.get()?.as_ref()?.route()
   }
 
   /// Drops what holders said they hold of `content`, once the work on the

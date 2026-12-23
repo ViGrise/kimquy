@@ -66,6 +66,11 @@ impl Survey {
     self.parts.len() == PARTS
   }
 
+  /// Forgets the parts checked before `oldest`.
+  pub(super) fn forget_before(&mut self, oldest: Instant) {
+    self.parts.retain(|_, part| part.at >= oldest);
+  }
+
   /// The parts to check next, with their files in `contents`, which are in
   /// order: those never checked, then those checked longest ago, before
   /// `until`. Empty when there are none.

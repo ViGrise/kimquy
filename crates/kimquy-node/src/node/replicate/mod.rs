@@ -27,6 +27,7 @@ use n0_future::{FuturesUnordered, StreamExt};
 use tokio::sync::{OnceCell, Semaphore};
 
 use crate::node::pace::Pace;
+use crate::node::read::ReadFor;
 use crate::node::{Flow, Node, lock};
 use crate::{NodeError, Scope};
 use group::{GroupRound, Space};
@@ -92,13 +93,15 @@ impl Node {
     owner: Owner,
     record: &Record,
     layout: &LayoutRecord,
+    pace: &Pace,
   ) -> Result<(), NodeError> {
     let scratch = self.folder.join("tmp");
     fs::create_dir_all(&scratch)?;
     let file = scratch.join(format!("pin-{}", record.content_id));
     let _ = fs::remove_file(&file);
     let result = async {
-      self.read_file(record.content_id, &file, false).await?;
+      let paced = ReadFor::Keeping(pace);
+      self.read_file(record.content_id, &file, paced).await?;
       self.store.put_layout(layout).map_err(store_error)?;
       self
         .store
@@ -304,6 +307,8 @@ impl Node {
     let holders = self.holders(catalog, space, params).await;
     if space > 0 {
       lock(&self.rated).insert(catalog, holders.keys[1..].to_vec());
+    } else {
+      lock(&self.rated).remove(&catalog);
     }
     let replication = if replicate {
       // Taken for the round and put back after it; a round that fails, or
@@ -359,7 +364,12 @@ impl CatalogRound<'_> {
     };
     if !self.space.take(layout.original_len()) {
       lock(&self.report).over_quota += 1;
-    } else if self.node.pin(self.owner, record, &layout).await.is_ok() {
+    } else if self
+      .node
+      .pin(self.owner, record, &layout, &self.pace)
+      .await
+      .is_ok()
+    {
       lock(&self.report).pinned += 1;
     } else {
       self.space.give_back(layout.original_len());
@@ -381,6 +391,13 @@ impl CatalogRound<'_> {
 
   async fn file(&self, record: &Record, assigned: &Assigned) -> Result<(), NodeError> {
     let content = record.content_id;
+    let catalog = CatalogId(self.owner.0);
+    // It may have been removed or blocked since the round began.
+    if self.node.blocklist.contains(&content)
+      || lock(&self.node.removed).contains(&(catalog, content))
+    {
+      return Ok(());
+    }
     let held = self.node.store.shards_of(content).map_err(store_error)?;
     let layout = OnceCell::new();
     let to_do = assigned.unsettled(&content, &held).count();

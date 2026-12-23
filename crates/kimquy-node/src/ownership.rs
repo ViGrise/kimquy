@@ -21,6 +21,11 @@ fn key_folder(store: &Path, catalog: &CatalogId) -> PathBuf {
   store.join("keys").join(catalog.to_string())
 }
 
+/// Whether `store` holds any key for `catalog`.
+pub(crate) fn has_keys(store: &Path, catalog: &CatalogId) -> bool {
+  key_folder(store, catalog).is_dir()
+}
+
 fn owner_key_path(store: &Path, catalog: &CatalogId) -> PathBuf {
   key_folder(store, catalog).join("owner.key")
 }

@@ -27,6 +27,8 @@ pub struct Imported {
   /// Listed files whose layout, computed here, differs from the catalog's,
   /// because the encoder differs; they are left out.
   pub mismatched: u64,
+  /// Files and folders that could not be read, such as those of another user.
+  pub unreadable: u64,
 }
 
 /// A listed file an import may take.
@@ -80,9 +82,20 @@ impl Importer {
       if fs::canonicalize(&folder).ok() == skip {
         continue;
       }
-      for entry in fs::read_dir(&folder)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+      let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(e) if folder == dir => return Err(e.into()),
+        Err(_) => {
+          report.unreadable += 1;
+          continue;
+        }
+      };
+      for entry in entries {
+        let Ok((entry, kind)) = entry.and_then(|entry| entry.file_type().map(|kind| (entry, kind)))
+        else {
+          report.unreadable += 1;
+          continue;
+        };
         if kind.is_dir() {
           folders.push(entry.path());
           continue;
@@ -90,11 +103,19 @@ impl Importer {
         if !kind.is_file() {
           continue;
         }
-        let Some(candidates) = wanted.get(&entry.metadata()?.len()) else {
+        let Ok(length) = entry.metadata().map(|meta| meta.len()) else {
+          report.unreadable += 1;
+          continue;
+        };
+        let Some(candidates) = wanted.get(&length) else {
+          continue;
+        };
+        let Ok(hash) = hash_file(&entry.path()) else {
+          report.unreadable += 1;
           continue;
         };
         report.hashed += 1;
-        let content = ContentId(hash_file(&entry.path())?);
+        let content = ContentId(hash);
         for want in candidates.iter().filter(|w| w.record.content_id == content) {
           if self.take(want, &entry.path())? {
             report.imported += 1;

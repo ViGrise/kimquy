@@ -8,6 +8,7 @@ use kimquy_erasure::{CodingParams, LayoutRecord};
 use kimquy_net::dht::NodeId;
 use kimquy_replicate::healing::default_threshold;
 use kimquy_replicate::placement::{Holder, Limits, Placement};
+use kimquy_replicate::standing::Standing;
 
 use crate::locate::Location;
 use crate::node::{Node, lock, now};
@@ -39,6 +40,13 @@ impl Holders {
   /// and audits say whether its shards count.
   pub(in crate::node) fn gives_space(&self, index: usize) -> bool {
     self.entry(index).is_some_and(|holder| holder.capacity > 0)
+  }
+
+  /// Whether the shards that holder `index` claims count as live: it passed
+  /// an audit, and gives this catalog space. One that only shares what it
+  /// read may drop its shards at any time.
+  pub(in crate::node) fn counts(&self, index: usize, standing: &Standing) -> bool {
+    self.gives_space(index) && self.keys.get(index).is_some_and(|key| standing.proven(key))
   }
 
   pub(in crate::node) fn place(

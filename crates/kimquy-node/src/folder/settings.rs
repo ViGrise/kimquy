@@ -323,7 +323,7 @@ fn invalid(key: &str, expected: &str) -> NodeError {
 
 /// An absolute path from one written in the configuration, where `~` stands
 /// for the home folder.
-fn expand_home(path: &str) -> Result<PathBuf, NodeError> {
+pub(crate) fn expand_home(path: &str) -> Result<PathBuf, NodeError> {
   let expanded = match path.strip_prefix('~') {
     Some(rest) if rest.is_empty() || rest.starts_with('/') => {
       let home = std::env::var_os("HOME")

@@ -196,7 +196,8 @@ impl Files {
       if head.verify()?.0.header.kind != CatalogKind::Content {
         continue;
       }
-      let Ok(Some((verified, view))) = node.accepted(*catalog) else {
+      // An error leaves the tree as it is, and the next refresh tries again.
+      let Some((verified, view)) = node.accepted(*catalog)? else {
         continue;
       };
       let records = view.iter().map(|(_, v)| v.entry.clone()).collect();

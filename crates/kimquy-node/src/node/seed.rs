@@ -109,7 +109,11 @@ impl Node {
           let create = move || torrent_file(&folder, content, &file, piece_size);
           let torrent = tokio::task::spawn_blocking(create)
             .await
-            .map_err(|e| NodeError::Unavailable(e.to_string()))??;
+            .map_err(|e| NodeError::Unavailable(e.to_string()))?;
+          // The file may be on a drive that is away; the others are seeded.
+          let Ok(torrent) = torrent else {
+            continue;
+          };
           if listed.contains(&torrent.btih()) {
             self.transfers.names_torrent(torrent.infohash, content);
             wanted.insert(torrent.infohash, (torrent, Kept::Whole(path)));

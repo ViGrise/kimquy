@@ -9,6 +9,9 @@ use crate::{Catalogs, NodeError};
 
 /// How long a holder may take to connect or answer during a sync.
 const PEER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Holders asked for a catalog's head. Anyone may announce itself as one, and
+/// those that the most nodes list come first.
+const MOST_ASKED: usize = 128;
 
 /// What a sync found and fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +75,8 @@ pub async fn sync_catalog(
   let others = holders
     .iter()
     .filter(|h| h.public_key != network.public_key())
-    .filter_map(|h| iroh::PublicKey::from_bytes(&h.public_key).ok());
+    .filter_map(|h| iroh::PublicKey::from_bytes(&h.public_key).ok())
+    .take(MOST_ASKED);
   // Holders are asked at once, so unreachable ones cost one timeout in all.
   let answers = n0_future::join_all(others.map(|key| async move {
     let peer = tokio::time::timeout(PEER_TIMEOUT, network.connect(key))

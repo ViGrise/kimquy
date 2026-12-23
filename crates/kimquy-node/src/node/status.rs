@@ -29,6 +29,9 @@ const VIEW_TIME: Duration = Duration::from_secs(10 * 60);
 
 /// How often the node looks for a survey to finish.
 const FINISH_EVERY: Duration = Duration::from_secs(30);
+/// How long what a survey found counts for an alert. Checking a large catalog
+/// takes many hours, so it is longer than the day between two alerts.
+const SURVEY_LASTS: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
 /// Files whose holders are asked at a time. Each holder gets one request
 /// per file.
@@ -255,7 +258,7 @@ impl Node {
     let counted: Vec<bool> = {
       let standing = lock(&self.standing);
       std::iter::once(true)
-        .chain(holders.keys[1..].iter().map(|key| standing.proven(key)))
+        .chain((1..holders.keys.len()).map(|index| holders.counts(index, &standing)))
         .collect()
     };
     let checking = Checking {
@@ -290,6 +293,15 @@ impl Node {
     };
     status.holders = self.holder_statuses(&holders, records, &checking.peers, &checking.counted);
     Ok(status)
+  }
+
+  /// Drops what a survey of `catalog` found more than [`SURVEY_LASTS`] ago,
+  /// so the background task checks those files again before anyone judges.
+  pub(super) async fn forget_old_surveys(&self, catalog: CatalogId) {
+    let survey = Arc::clone(lock(&self.surveys).entry(catalog).or_default());
+    if let Some(oldest) = Instant::now().checked_sub(SURVEY_LASTS) {
+      survey.lock().await.forget_before(oldest);
+    }
   }
 
   /// Checks the files that a status began with and did not get to, so a

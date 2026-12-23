@@ -501,6 +501,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
         .uint("hashed", imported.hashed)
         .uint("imported", imported.imported)
         .uint("mismatched", imported.mismatched)
+        .uint("unreadable", imported.unreadable)
         .build(),
     ),
     Ok(Reply::Status(status)) => MapBuilder::new().value("status", encode_status(status)),
@@ -835,6 +836,7 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
       hashed: counts.uint("hashed").map_err(cbor)?,
       imported: counts.uint("imported").map_err(cbor)?,
       mismatched: counts.uint("mismatched").map_err(cbor)?,
+      unreadable: counts.uint("unreadable").map_err(cbor)?,
     }));
   }
   Err(invalid("the node sent a reply this command does not know"))

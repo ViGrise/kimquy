@@ -103,7 +103,17 @@ impl Node {
     if self.config().shares_ratings()? {
       // A node announces the catalogs it gives space to. Naming holders of
       // others would tell which catalogs it only reads.
-      let announced: HashSet<[u8; 32]> = lock(&self.rated).values().flatten().copied().collect();
+      let mut given = HashSet::new();
+      for catalog in self.held()? {
+        if self.space(catalog)? > 0 {
+          given.insert(catalog);
+        }
+      }
+      let announced: HashSet<[u8; 32]> = {
+        let mut rated = lock(&self.rated);
+        rated.retain(|catalog, _| given.contains(catalog));
+        rated.values().flatten().copied().collect()
+      };
       let named: BTreeMap<[u8; 32], u64> = proven
         .into_iter()
         .filter(|(holder, _)| announced.contains(holder))
@@ -114,6 +124,8 @@ impl Node {
         Some(self.network.sign_ratings(named, now)?.encode()?)
       };
       *lock(&self.shared_ratings) = signed;
+    } else {
+      *lock(&self.shared_ratings) = None;
     }
     let due: Vec<[u8; 32]> = {
       let kept = lock(&self.trusted.kept);

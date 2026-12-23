@@ -229,6 +229,7 @@ impl NodeConfig {
     config.check_source_order()?;
     config.check_guests()?;
     config.transport()?;
+    config.bittorrent(std::path::Path::new(""))?;
     Ok(config)
   }
 

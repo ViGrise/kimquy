@@ -105,6 +105,12 @@ impl Assigned {
     Ok(())
   }
 
+  /// Whether shard `id` is assigned to this node.
+  pub(super) fn assigns(&self, id: &ShardId) -> bool {
+    let file = self.files.get(&id.content_id);
+    file.is_some_and(|file| file.mine.get(id.group as usize) == Some(&id.index))
+  }
+
   /// The groups of `content` that need work when the store holds the shards
   /// `held`, sorted: those where it lacks the shard assigned to this node
   /// or holds another.

@@ -3,7 +3,7 @@
 //! they are (runtime invariant 7). A scan runs every upkeep round, and soon after
 //! a change the system reports; a file is hashed again only when its size or modification time changed.
 
-mod settings;
+pub(crate) mod settings;
 mod walk;
 mod watch;
 
@@ -176,6 +176,13 @@ impl PublishFolders {
     }
     // Linked files are kept under their canonical paths.
     let root = std::fs::canonicalize(&folder.path)?;
+    // The store folder holds the node's keys and access tokens.
+    if std::fs::canonicalize(&self.store_folder).is_ok_and(|store| root.starts_with(store)) {
+      return Err(NodeError::Refused(format!(
+        "{} belongs to the node's store folder, which holds its secret keys, so nothing in it is published",
+        folder.path.display()
+      )));
+    }
     let branch = self.publisher.branch(folder.catalog)?;
     let defaults = self.publisher.defaults(folder.catalog)?;
     let here: HashMap<&Path, &LinkedFile> = linked
@@ -184,9 +191,19 @@ impl PublishFolders {
       .map(|l| (l.path.as_path(), l))
       .collect();
     let files = walk::files(&root, &self.store_folder)?;
+    // The place where a drive is mounted is an empty folder while it is away.
+    if files.is_empty() && !here.is_empty() {
+      return Err(NodeError::Unavailable(format!(
+        "{} is empty, though {} files were published from it: if its drive is not mounted, mount it; to retire the files, remove the folder from the configuration and unpublish them",
+        folder.path.display(),
+        here.len()
+      )));
+    }
     let seen: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     // ContentIDs that a file of this folder serves, to the file.
     let mut claimed: HashMap<ContentId, String> = HashMap::new();
+    // What the files that changed held before.
+    let mut replaced: Vec<ContentId> = Vec::new();
     let (mut batch, mut bytes) = (Vec::new(), 0);
     for file in &files {
       self.publisher.check_running()?;
@@ -198,11 +215,19 @@ impl PublishFolders {
           continue;
         }
       };
-      let Some(license) = settings.license()? else {
-        report.pending.push(name);
-        continue;
+      // What is wrong with one file leaves the others alone.
+      let read = || Ok::<_, NodeError>((settings.license()?, stamp(file)?, settings.sources()?));
+      let (license, stamp, sources) = match read() {
+        Ok((Some(license), stamp, sources)) => (license, stamp, sources),
+        Ok((None, ..)) => {
+          report.pending.push(name);
+          continue;
+        }
+        Err(e) => {
+          report.skipped.push(format!("{name}: {e}"));
+          continue;
+        }
       };
-      let stamp = stamp(file)?;
       let link = here.get(file.as_path());
       let info = FileInfo {
         path: name.clone(),
@@ -210,7 +235,7 @@ impl PublishFolders {
         media_type: None,
         license,
         attribution: settings.attribution.clone(),
-        sources: settings.sources()?,
+        sources,
       };
       if let Some(link) = link.filter(|l| (l.size, l.mtime) == stamp) {
         claimed.insert(link.content, name.clone());
@@ -245,16 +270,17 @@ impl PublishFolders {
       });
       if batch.len() >= BATCH_FILES || bytes >= BATCH_BYTES {
         bytes = 0;
-        self.publish(
-          folder,
-          &branch,
-          std::mem::take(&mut batch),
-          &mut claimed,
-          report,
-        )?;
+        let batch = std::mem::take(&mut batch);
+        replaced.extend(self.publish(folder, &branch, batch, &mut claimed, report)?);
       }
     }
-    self.publish(folder, &branch, batch, &mut claimed, report)?;
+    replaced.extend(self.publish(folder, &branch, batch, &mut claimed, report)?);
+    // A file may have taken over what another one held.
+    for old in replaced {
+      if !claimed.contains_key(&old) {
+        self.release(folder.catalog, old)?;
+      }
+    }
     for (path, link) in &here {
       if seen.contains(path) || claimed.contains_key(&link.content) {
         continue;
@@ -277,7 +303,8 @@ impl PublishFolders {
 
   /// Publishes `batch` in one version of the folder's catalog, whose branch
   /// was `branch` when the scan began. What keeps one file from being
-  /// published leaves the others alone.
+  /// published leaves the others alone. Returns what the published files held
+  /// before.
   fn publish(
     &self,
     folder: &PublishFolder,
@@ -285,7 +312,7 @@ impl PublishFolders {
     batch: Vec<Candidate<'_>>,
     claimed: &mut HashMap<ContentId, String>,
     report: &mut FolderReport,
-  ) -> Result<(), NodeError> {
+  ) -> Result<Vec<ContentId>, NodeError> {
     let contents = parallel::map(self.publisher.threads(), &batch, |candidate| {
       self.publisher.check_running()?;
       self.hash(candidate.file, candidate.stamp)
@@ -294,9 +321,16 @@ impl PublishFolders {
     let (mut files, mut names) = (Vec::new(), Vec::new());
     for (candidate, content) in batch.into_iter().zip(contents) {
       let name = candidate.name;
-      let Some(content) = content? else {
-        report.skipped.push(format!("{name}: still being written"));
-        continue;
+      let content = match content {
+        Ok(Some(content)) => content,
+        Ok(None) => {
+          report.skipped.push(format!("{name}: still being written"));
+          continue;
+        }
+        Err(e) => {
+          report.skipped.push(format!("{name}: {e}"));
+          continue;
+        }
       };
       if let Some(other) = claimed.get(&content).filter(|other| **other != name) {
         report
@@ -331,8 +365,16 @@ impl PublishFolders {
       });
       names.push((name, content, replaces));
     }
+    let mut held_before = Vec::new();
     if files.is_empty() {
-      return Ok(());
+      return Ok(held_before);
+    }
+    // What a file held before stays published while another file has it.
+    for file in &mut files {
+      let old = file.placing.replaces;
+      if old.is_some_and(|old| claimed.contains_key(&old)) {
+        file.placing.unpublish_replaced = false;
+      }
     }
     let published = self.publisher.publish_all(folder.catalog, files)?;
     for ((name, content, replaced), published) in names.into_iter().zip(published) {
@@ -341,12 +383,10 @@ impl PublishFolders {
         report.skipped.push(format!("{name}: {e}"));
         continue;
       }
-      if let Some(old) = replaced {
-        self.release(folder.catalog, old)?;
-      }
+      held_before.extend(replaced);
       report.published.push(name);
     }
-    Ok(())
+    Ok(held_before)
   }
 
   /// The ContentID of `file`, from the cache while its size and

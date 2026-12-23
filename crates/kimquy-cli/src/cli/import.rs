@@ -14,8 +14,8 @@ pub fn import(store: &Path, config_path: &Path, folder: PathBuf) -> Result<(), S
     return Err("the node sent no import report".into());
   };
   println!(
-    "imported {} of {} files hashed; {} left out because their layout differs",
-    imported.imported, imported.hashed, imported.mismatched
+    "imported {} of {} files hashed; {} left out because their layout differs, {} files or folders could not be read",
+    imported.imported, imported.hashed, imported.mismatched, imported.unreadable
   );
   Ok(())
 }

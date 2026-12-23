@@ -322,3 +322,95 @@ async fn a_scan_publishes_many_files_in_one_version_of_the_catalog() -> TestResu
   node.shutdown().await?;
   Ok(())
 }
+
+/// A catalog in a new store at `store`, and its CatalogID.
+async fn catalog_in(store: &Path, recovery: &Path) -> Result<CatalogId, Box<dyn Error>> {
+  let config = "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n";
+  let node = Node::start(store, NodeConfig::parse(config)?).await?;
+  let catalog = node.publisher().create_catalog(
+    "Thơ",
+    "takedown@example.org",
+    PublisherParams::default(),
+    recovery,
+  )?;
+  node.shutdown().await?;
+  Ok(catalog)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_mount_point_retires_nothing_and_one_bad_file_stops_nothing() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let data = work.path().join("data");
+  fs::create_dir(&data)?;
+  let store = tempfile::tempdir()?;
+  let catalog = catalog_in(store.path(), &work.path().join("recovery.key")).await?;
+  let text = format!(
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\non_change = \"unpublish\"\non_delete = \"unpublish\"\n",
+    data.display()
+  );
+  // The first in order says that it is in the public domain and not why.
+  fs::write(data.join("a.txt"), "a")?;
+  fs::write(
+    data.join("a.txt.kimquy.toml"),
+    "license = \"public-domain\"\n",
+  )?;
+  licensed(&data.join("b.txt"), "b")?;
+  let node = Node::start(store.path(), NodeConfig::parse(&text)?).await?;
+  let round = node.upkeep().await?;
+  let first = report(&round.folders)?;
+  assert_eq!(first.published.first, ["b.txt"]);
+  assert_eq!(first.skipped.total, 1, "{:?}", first.skipped);
+  let listed = || -> Result<Vec<String>, Box<dyn Error>> {
+    let view = common::view(node.catalogs(), &catalog)?;
+    let mut paths: Vec<_> = view.iter().map(|(_, v)| v.entry.path.clone()).collect();
+    paths.sort();
+    Ok(paths)
+  };
+
+  // The drive is away, and its mount point is an empty folder.
+  let away = work.path().join("away");
+  fs::rename(&data, &away)?;
+  fs::create_dir(&data)?;
+  let round = node.upkeep().await?;
+  let empty = round.folders.first().ok_or("no report")?;
+  assert!(empty.error.is_some() && empty.left.total == 0);
+  assert_eq!(listed()?, ["b.txt"]);
+  fs::remove_dir(&data)?;
+  fs::rename(&away, &data)?;
+  node.upkeep().await?;
+
+  // The content of a changed file lives on under another name.
+  licensed(&data.join("c.txt"), "b")?;
+  licensed(&data.join("b.txt"), "b, second edition")?;
+  node.upkeep().await?;
+  assert_eq!(listed()?, ["b.txt", "c.txt"]);
+  let old = kimquy_content::ContentId::of_reader(&b"b"[..])?;
+  assert!(node.store().whole_file_path(old)?.is_some());
+  node.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_in_the_store_folder_is_ever_published() -> TestResult {
+  let work = tempfile::tempdir()?;
+  let store = tempfile::tempdir()?;
+  let catalog = catalog_in(store.path(), &work.path().join("recovery.key")).await?;
+  for folder in [store.path().to_path_buf(), store.path().join("keys")] {
+    let text = format!(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = \"{}\"\ncatalog = \"{catalog}\"\ndefault_license = \"CC0-1.0\"\n",
+      folder.display()
+    );
+    let node = Node::start(store.path(), NodeConfig::parse(&text)?).await?;
+    let round = node.upkeep().await?;
+    let refused = round.folders.first().ok_or("no report")?;
+    assert!(
+      refused
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("secret keys"))
+    );
+    assert_eq!(common::view(node.catalogs(), &catalog)?.len(), 0);
+    node.shutdown().await?;
+  }
+  Ok(())
+}

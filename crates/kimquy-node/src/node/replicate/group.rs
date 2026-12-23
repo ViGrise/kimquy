@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_erasure::{LayoutRecord, ShardId, encode_group, reconstruct_group, shard_size};
 use kimquy_replicate::healing::{Heal, decide, live};
+use kimquy_store::Owner;
 
 use super::peers::of_group;
 use super::{CatalogRound, Replication, store_error};
@@ -112,16 +113,34 @@ impl GroupRound<'_> {
   }
 
   /// Whether each holder's claims count toward live shards: this node's own,
-  /// and those of holders that passed one of its audits.
+  /// and those that [`Holders::counts`] says.
   fn counted(&self) -> Vec<bool> {
+    let holders = self.round.holders;
     let standing = lock(&self.round.node.standing);
     std::iter::once(true)
-      .chain(
-        self.round.holders.keys[1..]
-          .iter()
-          .map(|key| standing.proven(key)),
-      )
+      .chain((1..holders.keys.len()).map(|index| holders.counts(index, &standing)))
       .collect()
+  }
+
+  /// Drops shard `id`, unless another catalog that lists the file has it
+  /// assigned to this node.
+  fn drop_shard(&self, id: ShardId) -> Result<(), NodeError> {
+    let node = self.round.node;
+    let owners = node.store.owners_of(id.content_id).map_err(store_error)?;
+    let assigned = lock(&node.assigned);
+    let wanted = |owner: &Owner| {
+      // A catalog that placed nothing yet may want it.
+      let others = assigned.get(&CatalogId(owner.0));
+      others.is_none_or(|others| others.assigns(&id))
+    };
+    let elsewhere = owners.iter().filter(|owner| **owner != self.round.owner);
+    if elsewhere.into_iter().any(wanted) {
+      return Ok(());
+    }
+    drop(assigned);
+    node.store.remove_shard(id).map_err(store_error)?;
+    self.count(|report| &mut report.handed_over);
+    Ok(())
   }
 
   /// The shard indices of the group each holder says it holds, this node's
@@ -176,13 +195,7 @@ impl GroupRound<'_> {
             .challenge(self.round.holders.keys[holder], id, &hash, shard_len)
             .await
           {
-            self
-              .round
-              .node
-              .store
-              .remove_shard(id)
-              .map_err(store_error)?;
-            self.count(|report| &mut report.handed_over);
+            self.drop_shard(id)?;
           }
         }
         None if self.held.contains(&id) => {
@@ -197,13 +210,7 @@ impl GroupRound<'_> {
           }
           let others = live(&without, &counted);
           if others.len() >= threshold.min(placed.iter().flatten().count()) {
-            self
-              .round
-              .node
-              .store
-              .remove_shard(id)
-              .map_err(store_error)?;
-            self.count(|report| &mut report.handed_over);
+            self.drop_shard(id)?;
           }
         }
         _ => {}
@@ -354,12 +361,11 @@ impl GroupRound<'_> {
     if found < params.data() {
       return Ok(false);
     }
-    let group = reconstruct_group(&shards, self.group_len()?, params)
-      .map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    let rebuilt =
-      encode_group(&group, params).map_err(|e| NodeError::Unavailable(e.to_string()))?;
-    self.keep_rebuilt(rebuilt, placed, wanted, claims).await?;
-    Ok(true)
+    let group = reconstruct_group(&shards, self.group_len()?, params);
+    let Ok(rebuilt) = group.and_then(|group| encode_group(&group, params)) else {
+      return Ok(false);
+    };
+    self.keep_rebuilt(rebuilt, placed, wanted, claims).await
   }
 
   /// Rebuilds the group from the external sources the file's record names,
@@ -388,8 +394,7 @@ impl GroupRound<'_> {
         self.round.pace.spend(self.group_len()?).await;
         self
           .keep_rebuilt(source.shards, placed, wanted, claims)
-          .await?;
-        Ok(true)
+          .await
       }
       Err(_) => Ok(false),
     }
@@ -397,13 +402,16 @@ impl GroupRound<'_> {
 
   /// Keeps shard `wanted` of a whole rebuilt group, and every lost shard
   /// placement assigns to a holder that answered, for that holder to fetch.
+  /// Returns whether shard `wanted` matched the layout record, which a faulty
+  /// or hostile publisher may have written wrong; the round goes on with the
+  /// other files.
   async fn keep_rebuilt(
     &self,
     mut rebuilt: Vec<Vec<u8>>,
     placed: &[Option<usize>],
     wanted: usize,
     claims: &[Option<BTreeSet<usize>>],
-  ) -> Result<(), NodeError> {
+  ) -> Result<bool, NodeError> {
     let live = live(claims, &self.counted());
     let answered = |h: usize| claims.get(h).is_some_and(Option::is_some);
     let lost = placed.iter().enumerate().filter(|&(index, holder)| {
@@ -415,14 +423,15 @@ impl GroupRound<'_> {
     for index in keep {
       let bytes = std::mem::take(&mut rebuilt[index]);
       if blake3::hash(&bytes).as_bytes() != &self.hash(index)? {
-        return Err(NodeError::Unavailable(
-          "a rebuilt shard does not match the layout record".into(),
-        ));
+        if index == wanted {
+          return Ok(false);
+        }
+        continue;
       }
       if index == wanted || self.round.space.take(bytes.len() as u64) {
         self.keep(index, bytes).await?;
       }
     }
-    Ok(())
+    Ok(true)
   }
 }

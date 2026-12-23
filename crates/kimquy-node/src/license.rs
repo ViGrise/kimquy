@@ -15,7 +15,13 @@ pub fn parse_license(
   jurisdictions: Vec<String>,
 ) -> Result<License, NodeError> {
   let refused = |message: &str| NodeError::Refused(message.into());
-  Ok(match id {
+  let id = id.trim();
+  // A reserved word in other letters would read as an SPDX license, and
+  // other nodes would copy a work whose license nobody knows.
+  let reserved = ["public-domain", "LicenseRef-own-work", "unknown"]
+    .into_iter()
+    .find(|word| word.eq_ignore_ascii_case(id));
+  Ok(match reserved.unwrap_or(id) {
     "public-domain" => {
       let basis = basis.ok_or_else(|| refused("a public-domain license needs a basis"))?;
       let jurisdictions = if jurisdictions.is_empty() {
@@ -89,4 +95,19 @@ pub fn parse_source(text: &str) -> Result<SourceRef, NodeError> {
     scheme: scheme.into(),
     id: id.into(),
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_reserved_word_in_any_letters_keeps_its_meaning() -> Result<(), NodeError> {
+    let parsed = |id: &str| parse_license(id, None, vec![]);
+    assert_eq!(parsed("Unknown")?, License::Unknown);
+    assert_eq!(parsed(" licenseref-OWN-work ")?, License::OwnWork);
+    assert!(parsed("Public-Domain").is_err(), "it needs a basis");
+    assert_eq!(parsed("CC0-1.0")?, License::Spdx("CC0-1.0".into()));
+    Ok(())
+  }
 }

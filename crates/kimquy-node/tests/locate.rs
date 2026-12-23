@@ -105,6 +105,7 @@ async fn a_holder_declares_the_location_of_its_address() -> TestResult {
   let located = Node::start(located_folder.path(), config).await?;
   let mut catalog = Publisher::new()?;
   catalog.branch.add(record(1, 100))?;
+  catalog.own(located_folder.path())?;
   catalog.commit(located.catalogs(), 1)?;
 
   // A holder without IP data declares nothing.

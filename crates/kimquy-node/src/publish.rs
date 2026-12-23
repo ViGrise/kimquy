@@ -308,6 +308,20 @@ pub enum Request {
   Restart,
 }
 
+impl Request {
+  /// Whether the request may change something that others should learn of, so
+  /// a running node begins a round after it.
+  pub(crate) fn changes(&self) -> bool {
+    !matches!(
+      self,
+      Self::Review { .. }
+        | Self::FolderStatus
+        | Self::StoreList { .. }
+        | Self::CatalogFolder { .. }
+    )
+  }
+}
+
 /// What a [`Request`] made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
@@ -832,6 +846,11 @@ impl Publisher {
 
   /// Whether this node holds a key that signs `catalog`.
   pub(crate) fn signs(&self, catalog: CatalogId) -> bool {
+    // Most catalogs a node knows have no key here, which costs no signature
+    // check to tell.
+    if !ownership::has_keys(&self.folder, &catalog) {
+      return false;
+    }
     let found = || {
       let verified = self.catalogs.head(&catalog).ok()??.verify().ok()?.0;
       ownership::find_key(&self.folder, &verified).ok()?

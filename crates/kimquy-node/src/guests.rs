@@ -155,6 +155,9 @@ pub struct GuestMap {
   pub unplaced: u64,
 }
 
+/// Folders inside each other that guests can open.
+const MAX_DEPTH: usize = 64;
+
 /// What a folder of a catalog holds, by name.
 #[derive(Default)]
 struct Contents {
@@ -189,7 +192,9 @@ impl Shown {
         continue;
       }
       bytes = bytes.saturating_add(record.size);
-      for (at, _) in record.path.match_indices('/') {
+      // Each level costs a copy of the path so far, which a publisher may have
+      // made deep to fill the memory.
+      for (at, _) in record.path.match_indices('/').take(MAX_DEPTH) {
         let (count, size) = below.entry(record.path[..at].to_string()).or_default();
         *count += 1;
         *size = size.saturating_add(record.size);

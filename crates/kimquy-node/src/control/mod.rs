@@ -114,7 +114,9 @@ async fn answer(
   let Ok(Ok(bytes)) = tokio::time::timeout(REQUEST_TIMEOUT, read).await else {
     return;
   };
-  let reply = match decode_request(&bytes, &cookie) {
+  let decoded = decode_request(&bytes, &cookie);
+  let changes = decoded.as_ref().is_ok_and(Request::changes);
+  let reply = match decoded {
     Ok(Request::Read { content, out }) => node
       .read(content, &out)
       .await
@@ -209,7 +211,11 @@ async fn answer(
     .await
     {
       Ok(Ok(reply)) => {
-        changed.notify_one();
+        // The change reaches the network with the next round, which begins
+        // at once; looking at files needs none.
+        if changes {
+          changed.notify_one();
+        }
         Ok(reply)
       }
       Ok(Err(e)) => Err(e.to_string()),

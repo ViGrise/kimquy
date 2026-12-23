@@ -25,6 +25,7 @@ async fn a_subscriber_started_from_its_configuration_follows_a_published_catalog
   for n in 0..50 {
     catalog.branch.add(record(n, 100))?;
   }
+  catalog.own(publisher_folder.path())?;
   catalog.commit(publisher.catalogs(), 1)?;
   let upkeep = publisher.upkeep().await?;
   assert_eq!(upkeep.announced, vec![catalog.id]);

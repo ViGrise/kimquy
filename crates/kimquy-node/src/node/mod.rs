@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::BitTorrentClient;
@@ -19,9 +19,10 @@ use kimquy_net::dht::NodeId;
 use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
-use kimquy_store::{LayoutCache, Store, StoreError};
+use kimquy_store::{LayoutCache, Owner, Store, StoreError};
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
+use tokio::time::MissedTickBehavior;
 
 mod file_transfers;
 mod index;
@@ -220,6 +221,9 @@ pub struct Node {
   source_pace: Mutex<HashMap<String, std::time::Instant>>,
   /// Where this node saw each holder, from the addresses it was reached at.
   seen: Mutex<HashMap<[u8; 32], locations::Seen>>,
+  /// Files released while a round runs, which it takes from an older view of
+  /// their catalogs and must not fetch again.
+  removed: Mutex<HashSet<(CatalogId, ContentId)>>,
   /// Locations of relays by URL, with when they were looked up.
   relays: Mutex<HashMap<String, locations::RelaySeen>>,
   /// What answers guests while the node runs, when it has a page for them.
@@ -336,6 +340,7 @@ impl Node {
       surveys: Mutex::default(),
       checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
+      removed: Mutex::default(),
       relays: Mutex::new(HashMap::new()),
       guests: None,
       wire,
@@ -509,6 +514,9 @@ impl Node {
     self.network.set_serve(serve);
     *lock(&self.profile) = profile;
     self.reads.set_limit(shared_limit)?;
+    if !config.shares_ratings()? {
+      *lock(&self.shared_ratings) = None;
+    }
     self.trusted.trust(&trusted);
     self.publisher.set_threads(threads);
     if let Some(ip_data) = ip_data {
@@ -572,6 +580,8 @@ impl Node {
       }
     }
     self.refresh_blocklist()?;
+    self.release_unfollowed()?;
+    lock(&self.removed).clear();
     for catalog in self.held()? {
       if let Err(e) = self.await_approval(catalog, &mut report) {
         report.failed.push((catalog, e.to_string()));
@@ -601,6 +611,8 @@ impl Node {
       if !due || !self.lists_files(catalog)? {
         continue;
       }
+      // What was found long ago says little about today's holders.
+      self.forget_old_surveys(catalog).await;
       match self.status(catalog).await {
         // A large catalog is judged once all of it was checked, in a later
         // round.
@@ -702,10 +714,52 @@ impl Node {
   async fn keep_announced(self: Arc<Self>, interval: Duration) {
     loop {
       tokio::time::sleep(interval).await;
-      // A failure shows in the next round's report, which announces, too.
+      // A failure shows in the next round's report, which does all of this,
+      // too.
+      let _ = self.honor_removals().await;
       let _ = self.announce().await;
       let _ = self.announce_reads().await;
     }
+  }
+
+  /// Syncs the catalogs and blocklist feeds the node follows, and releases
+  /// the files that were removed or blocked since. A round may last for days,
+  /// and a removal does not wait for its end.
+  async fn honor_removals(&self) -> Result<(), NodeError> {
+    let mut followed = self.config().subscriptions();
+    followed.extend(self.config().blocklist_feeds()?);
+    for catalog in followed {
+      let _ = sync_catalog(&self.network, &self.catalogs, catalog).await;
+    }
+    self.refresh_blocklist()?;
+    for catalog in self.held()? {
+      let (publisher, store) = (self.publisher.clone(), Arc::clone(&self.store));
+      let blocklist = Arc::clone(&self.blocklist);
+      let release = move || {
+        let owner = Owner(catalog.0);
+        let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+        let before = store.owned_by(owner).map_err(store_error)?;
+        for content in before.iter().filter(|content| blocklist.contains(content)) {
+          store.release(owner, *content).map_err(store_error)?;
+        }
+        publisher.release_unlisted(catalog)?;
+        let after: HashSet<ContentId> = store
+          .owned_by(owner)
+          .map_err(store_error)?
+          .into_iter()
+          .collect();
+        let gone = before
+          .into_iter()
+          .filter(|content| !after.contains(content));
+        Ok::<_, NodeError>(gone.collect::<Vec<_>>())
+      };
+      let gone = tokio::task::spawn_blocking(release)
+        .await
+        .map_err(|e| NodeError::Unavailable(e.to_string()))??;
+      let gone = gone.into_iter().map(|content| (catalog, content));
+      lock(&self.removed).extend(gone);
+    }
+    Ok(())
   }
 
   /// Audits every other holder of `catalog` once. Upkeep audits a sample
@@ -762,7 +816,7 @@ impl Node {
     Ok(head.verify()?.0.header.kind == kimquy_catalog::CatalogKind::Content)
   }
 
-  /// Catalogs the node publishes: those whose heads it keeps without
+  /// Catalogs the node publishes: those it holds a signing key of, without
   /// subscribing to them or following them as blocklist feeds.
   fn published(&self) -> Result<Vec<CatalogId>, NodeError> {
     let mut followed = self.config().subscriptions();
@@ -772,9 +826,30 @@ impl Node {
         .catalogs
         .known()?
         .into_iter()
-        .filter(|c| !followed.contains(c))
+        .filter(|c| !followed.contains(c) && self.publisher.signs(*c))
         .collect(),
     )
+  }
+
+  /// Releases the shards kept for catalogs the node no longer follows, since
+  /// a node holds only what its operator chose. Files kept whole stay for the
+  /// operator to decide on: they may be the only copy.
+  fn release_unfollowed(&self) -> Result<(), NodeError> {
+    let store_error = |e: kimquy_store::StoreError| NodeError::Unavailable(e.to_string());
+    let held = self.held()?;
+    for catalog in self.catalogs.known()? {
+      if held.contains(&catalog) {
+        continue;
+      }
+      let owner = Owner(catalog.0);
+      for content in self.store.owned_by(owner).map_err(store_error)? {
+        let whole = self.store.whole_file_path(content).map_err(store_error)?;
+        if whole.is_none() {
+          self.store.release(owner, content).map_err(store_error)?;
+        }
+      }
+    }
+    Ok(())
   }
 
   /// Runs upkeep every `interval`, after each change that arrives over the
@@ -818,6 +893,8 @@ impl Node {
     *lock(&node.watch) =
       FolderWatch::start(node.config().folders(), &node.folder, Arc::clone(&changed));
     let mut ticks = tokio::time::interval(interval);
+    // After a round that took many intervals the node rests for one, too.
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     tokio::pin!(stop);
     let ran = loop {
       tokio::select! {

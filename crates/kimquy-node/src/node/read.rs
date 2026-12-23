@@ -10,6 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use kimquy_bittorrent::infohash_of;
@@ -20,6 +21,7 @@ use kimquy_replicate::standing::LOST_FOR;
 use kimquy_sources::SourceError;
 use n0_future::{FuturesOrdered, FuturesUnordered, StreamExt};
 
+use super::pace::Pace;
 use super::reads::SharedReads;
 use super::replicate::{Holders, Peers, of_group};
 use super::{Flow, Node, now};
@@ -74,13 +76,36 @@ impl Progress {
 /// and where they came from.
 type GroupShards = (Vec<Option<Vec<u8>>>, Progress);
 
+/// Numbers the partial files of this process.
+static PARTIALS: AtomicU64 = AtomicU64::new(0);
+
 /// Shards of a file a reader may be fetching from one holder at a time.
 const FROM_ONE_HOLDER: u32 = 16;
 /// Most groups a reader fetches side by side.
 const MOST_GROUPS: u64 = 32;
 
+/// What a file is read for.
+#[derive(Clone, Copy)]
+pub(super) enum ReadFor<'a> {
+  /// Someone who asked for it; the node shares it with others afterwards.
+  Reader,
+  /// The node itself, which keeps the file for its catalog. The bytes count
+  /// at this pace.
+  Keeping(&'a Pace),
+}
+
+impl ReadFor<'_> {
+  fn purpose(self) -> SourcePurpose {
+    match self {
+      Self::Reader => SourcePurpose::Reading,
+      Self::Keeping(_) => SourcePurpose::Healing,
+    }
+  }
+}
+
 /// What the groups of a file that are read side by side share.
 struct Reading<'a> {
+  purpose: ReadFor<'a>,
   peers: Peers<'a>,
   /// Held while a group is read from sources, some of which fetch the whole
   /// file for it.
@@ -88,8 +113,9 @@ struct Reading<'a> {
 }
 
 impl<'a> Reading<'a> {
-  fn new(node: &'a Node) -> Self {
+  fn new(node: &'a Node, purpose: ReadFor<'a>) -> Self {
     Self {
+      purpose,
       peers: Peers::sharing(node, FROM_ONE_HOLDER, Flow::Reading),
       sources: tokio::sync::Mutex::new(()),
     }
@@ -142,15 +168,15 @@ impl Node {
   /// the ContentID before `out` appears. The node shares what it read where
   /// `sharing.reads` is on.
   pub async fn read(&self, content: ContentId, out: &Path) -> Result<ReadReport, NodeError> {
-    self.read_file(content, out, true).await
+    self.read_file(content, out, ReadFor::Reader).await
   }
 
-  /// [`Node::read`], sharing what was read when `share` is set.
+  /// [`Node::read`] for `purpose`.
   pub(super) async fn read_file(
     &self,
     content: ContentId,
     out: &Path,
-    share: bool,
+    purpose: ReadFor<'_>,
   ) -> Result<ReadReport, NodeError> {
     if out.exists() {
       return Err(unavailable(format!("{} already exists", out.display())));
@@ -160,15 +186,21 @@ impl Node {
       .find(content)?
       .ok_or_else(|| unavailable(format!("no catalog this node keeps lists {content}")))?;
     let file = self.locate(catalog, record).await?;
-    let partial = PathBuf::from(format!("{}.kimquy-part", out.display()));
-    let shared = if share {
+    // Another read may write to the same place at the same time.
+    let number = PARTIALS.fetch_add(1, Ordering::Relaxed);
+    let partial = PathBuf::from(format!(
+      "{}.{}-{number}.kimquy-part",
+      out.display(),
+      std::process::id()
+    ));
+    let shared = if matches!(purpose, ReadFor::Reader) {
       self
         .sharing(file.catalog, &file.record)?
         .filter(|shared| shared.begin(file.catalog, &file.layout))
     } else {
       None
     };
-    let read = self.read_into(&file, &partial, shared).await;
+    let read = self.read_into(&file, &partial, shared, purpose).await;
     if let Some(shared) = shared {
       let taken = read.as_ref().map_or(0, |progress| progress.from_swarm);
       // The reader has its file whether or not the node can share it.
@@ -176,6 +208,10 @@ impl Node {
     }
     match read.map(|progress| progress.report) {
       Ok(report) => {
+        if out.exists() {
+          let _ = fs::remove_file(&partial);
+          return Err(unavailable(format!("{} already exists", out.display())));
+        }
         mark_downloaded(&partial);
         fs::rename(&partial, out)?;
         if let Some(shared) = shared {
@@ -234,6 +270,7 @@ impl Node {
     found: &FoundFile,
     partial: &Path,
     shared: Option<&SharedReads>,
+    purpose: ReadFor<'_>,
   ) -> Result<Progress, NodeError> {
     let mut progress = Progress::default();
     let layout = &found.layout;
@@ -244,7 +281,7 @@ impl Node {
     let mut writer = OriginalWriter::new(layout.codec(), layout.original_len(), file)
       .map_err(|e| unavailable(e.to_string()))?;
     let mut decoder = GroupDecoder::new(layout.params());
-    let reading = Reading::new(self);
+    let reading = Reading::new(self, purpose);
     let ahead = self.config().read_ahead()? / layout.shape().group_size().max(1);
     let ahead = ahead.clamp(1, MOST_GROUPS) as usize;
     let running = self
@@ -266,6 +303,9 @@ impl Node {
       let (shards, from) = shards?;
       progress.add(&from);
       let length = layout.group_len(group).unwrap_or_default();
+      if let ReadFor::Keeping(pace) = purpose {
+        pace.spend(length).await;
+      }
       bytes.clear();
       decoder
         .decode(&shards, length, &mut bytes)
@@ -290,7 +330,7 @@ impl Node {
     found: &FoundFile,
     group: usize,
   ) -> Result<Vec<u8>, NodeError> {
-    let reading = Reading::new(self);
+    let reading = Reading::new(self, ReadFor::Reader);
     let (shards, _) = self.group_shards(found, group, &reading).await?;
     let length = found.layout.group_len(group).unwrap_or_default();
     let mut bytes = Vec::with_capacity(length as usize);
@@ -395,7 +435,7 @@ impl Node {
         let _turn = reading.sources.lock().await;
         let (catalog, record) = (file.catalog, &file.record);
         let rebuilt = self
-          .group_from_sources(catalog, record, layout, group, SourcePurpose::Reading)
+          .group_from_sources(catalog, record, layout, group, reading.purpose.purpose())
           .await;
         if let Ok(rebuilt) = rebuilt {
           return Ok((progress.take(rebuilt, group_len), progress));
