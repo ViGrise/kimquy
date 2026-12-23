@@ -130,7 +130,7 @@ function FlowLine({
           style={{
             // Two pulses on each line, whose heads the parts share.
             strokeDasharray: `${part.length} ${50 - part.length}`,
-            ["--head" as string]: part.length,
+            ["--head" as string]: `${part.length}px`,
             animationDuration: `${seconds}s`,
             animationDelay: `${-phaseOf(flow.key) * seconds}s`,
           }}

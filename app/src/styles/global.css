@@ -151,7 +151,8 @@ dialog:focus-visible {
 /* Pulses that run along a line of the network map. The line is 100 long and
    holds two of them, so half of it brings each to the place of the other.
    `--head` is the length of a part, which puts the heads of all parts on one
-   point. */
+   point. Lengths need their unit here: plain numbers in calc() jump from one
+   end to the other. */
 .map-pulse {
   animation: map-pulse 3s linear infinite;
 }
@@ -160,7 +161,7 @@ dialog:focus-visible {
     stroke-dashoffset: var(--head);
   }
   to {
-    stroke-dashoffset: calc(var(--head) - 50);
+    stroke-dashoffset: calc(var(--head) - 50px);
   }
 }
 .map-ripple {
