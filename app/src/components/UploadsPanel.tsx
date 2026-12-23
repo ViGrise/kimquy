@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Button, Spinner } from "@/components/ui"
+import { NAMES_SHOWN } from "@/services/publishing/publishing.constant"
 import type { Upload } from "@/services/uploads/uploads.type"
 import { useUploadStore } from "@/stores/useUploadStore"
 import { number, size } from "@/utils/format"
@@ -23,15 +24,15 @@ export function UploadsPanel() {
 
 function Row({ upload }: { upload: Upload }) {
   const { t } = useTranslation()
-  const { retry, close } = useUploadStore()
-  const { id, label, files, bytes, done, active, failed, ended } = upload
+  const { retry, replace, close } = useUploadStore()
+  const { id, label, files, bytes, done, there, elsewhere, kept, active, failed, ended } = upload
   const moving = Object.entries(active)
   const sent = upload.sent + moving.reduce((sum, [, there]) => sum + there, 0)
   // Files without a byte are on their way too.
-  const share = bytes > 0 ? Math.min(1, sent / bytes) : done / files
+  const share = bytes > 0 ? Math.min(1, sent / bytes) : ended ? 1 : done / files
   const state = ended
     ? failed.length === 0
-      ? t(upload.toFolder ? "upload.inFolder" : "upload.published")
+      ? done > 0 && t(upload.toFolder ? "upload.inFolder" : "upload.published")
       : t("upload.someFailed")
     : upload.away
       ? t("upload.away")
@@ -46,6 +47,7 @@ function Row({ upload }: { upload: Upload }) {
         </strong>
         <span className='text-sm text-muted tabular-nums'>
           {t("upload.progress", { done: number(done), total: number(files) })}
+          {there > 0 && `, ${t("upload.there", { total: there })}`}
         </span>
         <span role='status' className='flex flex-1 items-center gap-1.5 text-sm'>
           {!ended && <Spinner size={12} />}
@@ -73,6 +75,28 @@ function Row({ upload }: { upload: Upload }) {
             </li>
           ))}
         </ul>
+      )}
+      {elsewhere.length > 0 && (
+        <ul className='max-h-32 overflow-y-auto text-sm text-muted'>
+          {elsewhere.map(({ path, at }) => (
+            <li key={path} className='wrap-anywhere'>
+              {t("upload.elsewhere", { path, at })}
+            </li>
+          ))}
+        </ul>
+      )}
+      {kept.length > 0 && (
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-warn-ink'>
+          <span className='min-w-0 flex-1 wrap-anywhere'>
+            {t("upload.kept", { total: kept.length })}{" "}
+            <bdi>{kept.slice(0, NAMES_SHOWN).join(", ")}</bdi>
+            {kept.length > NAMES_SHOWN &&
+              t("publishing.folders.andMore", { count: kept.length - NAMES_SHOWN })}
+          </span>
+          {ended && !upload.toFolder && (
+            <Button onClick={() => replace(id)}>{t("upload.replace")}</Button>
+          )}
+        </div>
       )}
       {failed.length > 0 && (
         <ul className='max-h-32 overflow-y-auto text-sm text-bad-ink'>

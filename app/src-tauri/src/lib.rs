@@ -58,6 +58,7 @@ pub fn run() -> Result<(), String> {
     .invoke_handler(tauri::generate_handler![
       commands::call,
       commands::start_node,
+      commands::add_piece,
       commands::open_file,
       commands::save_file,
       commands::save_key,

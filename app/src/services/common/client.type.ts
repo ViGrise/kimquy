@@ -37,7 +37,14 @@ import type {
 } from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
-import type { Arrivals, Arrived, Piece, Sent } from "@/services/uploads/uploads.type"
+import type {
+  Arrivals,
+  Arrived,
+  AtPath,
+  Destination,
+  Piece,
+  Sent,
+} from "@/services/uploads/uploads.type"
 
 /** The answer to a signed change, with the next recovery key when that is for the person to keep. */
 export interface Signed {
@@ -80,6 +87,7 @@ export interface Calls extends SignedCalls {
   requestOwner: [{ catalog: string } & OwnerRequestFiles, OwnerRequest]
   createCatalog: [NewCatalog, { id: string; recoveryKey: string | null }]
   publishFile: [NewFile, { content: string }]
+  checkArrivals: [{ to: Destination; files: { name: string; size: number }[] }, AtPath[]]
   openUpload: [{ key: string; size: number }, { id: string; here: number }]
   dropUpload: [{ id: string }, unknown]
   finishUploads: [Arrivals, { job: string }]
@@ -124,10 +132,9 @@ export interface Client {
   keep: ((name: string, data: string) => Promise<boolean>) | null
   /**
    * Sends a piece of a file from this computer to the node, and tells how much
-   * of the file is there then. The client has it only where the node runs
-   * elsewhere; on this computer the node reads files by their paths.
+   * of the file is there then.
    */
-  send: ((piece: Piece) => Promise<Sent>) | null
+  send: (piece: Piece) => Promise<Sent>
   /** Calls `changed` when the node did something. Returns how to stop. */
   watch(changed: () => void): () => void
 }

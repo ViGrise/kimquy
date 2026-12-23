@@ -1047,7 +1047,8 @@ test("a section of options folds, stays so, and opens for an address that names 
 })
 
 test("a catalog of this node publishes files, and shows the folders that do", async () => {
-  const [client, asked] = recording()
+  // A browser names files on the node's machine too.
+  const [client, asked] = recording({ desktop: false, pick: null })
   // The address of the former page leads to the catalogs.
   show(client, "/publishing")
   await waitFor(() => expect(window.location.pathname).toBe("/catalogs"))
@@ -1058,6 +1059,7 @@ test("a catalog of this node publishes files, and shows the folders that do", as
   expect(await screen.findByText("/home/library/publish")).toBeTruthy()
 
   fireEvent.click(screen.getByRole("button", { name: "Publish a file" }))
+  fireEvent.click(screen.getByRole("button", { name: "On the node’s machine", hidden: true }))
   fireEvent.change(screen.getByLabelText("File"), { target: { value: "/tmp/a.pdf" } })
   // A folder is picked by opening it, and a new one can be typed.
   const into = screen.getByLabelText("Folder in the catalog") as HTMLInputElement
@@ -1096,7 +1098,7 @@ test("the overview leads to a publish folder whose files wait", async () => {
 })
 
 test("a field that must be filled is marked, and one that may stay empty is not", async () => {
-  const [client] = recording()
+  const [client] = recording({ desktop: false })
   show(client, "/catalogs")
   fireEvent.click(await screen.findByRole("button", { name: "Create a catalog" }))
   expect(screen.getByLabelText("Name").getAttribute("aria-required")).toBe("true")
@@ -1104,6 +1106,7 @@ test("a field that must be filled is marked, and one that may stay empty is not"
   cleanup()
   show(client, `/catalog/${OWN}`)
   fireEvent.click(await screen.findByRole("button", { name: "Publish a file" }))
+  fireEvent.click(screen.getByRole("button", { name: "On the node’s machine", hidden: true }))
   expect(screen.getByLabelText("File").getAttribute("aria-required")).toBe("true")
   expect(screen.getByLabelText("Title").getAttribute("aria-required")).toBeNull()
   expect(screen.getByText("Title", { selector: "label" }).className).not.toContain("required")
@@ -1124,15 +1127,22 @@ test("the files of a publish folder go to another folder of the catalog", async 
 })
 
 test("files of this computer go to a catalog or a publish folder of the node", async () => {
-  const [web, asked] = recording({ pick: null, send: async ({ at, data }) => at + data.size })
-  show(web, `/catalog/${OWN}/folders`)
+  // The desktop app shows its own node, whose machine is this computer.
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}/folders`)
   fireEvent.click(await screen.findByRole("button", { name: "Publish a file" }))
+  expect(screen.queryByRole("button", { name: "On the node’s machine", hidden: true })).toBeNull()
   const song = new File(["la la"], "song.txt")
   const hidden = new File(["x"], ".DS_Store")
   const chooseFiles = () =>
     fireEvent.change(screen.getByLabelText("Choose files", { selector: "input" }), {
       target: { files: [song, hidden] },
     })
+  // A file dropped beside the place for it does not take the page away.
+  const beside = new Event("drop", { bubbles: true, cancelable: true })
+  Object.assign(beside, { dataTransfer: { types: ["Files"] } })
+  fireEvent(document.body, beside)
+  expect(beside.defaultPrevented).toBe(true)
   // Leaving the system's dialog without a file keeps this one open.
   const input = screen.getByLabelText("Choose files", { selector: "input" })
   fireEvent(input, new Event("cancel", { bubbles: true }))

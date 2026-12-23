@@ -6,6 +6,7 @@ import { UploadsPanel } from "@/components/UploadsPanel"
 import { WindowButtons, windowFrame } from "@/components/WindowButtons"
 import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
 import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
+import { useStrayDrops } from "@/hooks/useStrayDrops"
 import { Sidebar } from "@/layouts/Sidebar"
 import { SignedOut } from "@/services/common/client"
 import { useNodeState, useOverview, useStartNode, useStatusRounds } from "@/services/node/node.hook"
@@ -21,6 +22,7 @@ export default function Layout() {
   const start = useStartNode()
   useStatusRounds(overview.data?.catalogs ?? [])
   useDesktopContextMenu()
+  useStrayDrops()
   const frame = windowFrame()
 
   if (state.error instanceof SignedOut) return <SignedOutPage />

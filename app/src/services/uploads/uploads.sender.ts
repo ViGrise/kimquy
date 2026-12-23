@@ -3,6 +3,7 @@ import type { Client } from "@/services/common/client.type"
 import {
   BATCH_BYTES,
   BATCH_FILES,
+  CHECKED_AT_ONCE,
   JOB_AGAIN,
   LONGEST_PAUSE,
   PAUSE,
@@ -22,6 +23,10 @@ export interface Listener {
   publishing: (publishing: boolean) => void
   /** The files are where they belong. */
   done: (files: Chosen[]) => void
+  /** The same file was there already, at `at` when that is another path. */
+  there: (file: Chosen, at?: string) => void
+  /** A different file is at the path, and stays. */
+  kept: (file: Chosen) => void
   failed: (file: Chosen, error: string) => void
 }
 
@@ -49,9 +54,7 @@ export async function sendOrder(
   listener: Listener,
   signal: AbortSignal,
 ): Promise<void> {
-  const { send } = client
-  if (!send) throw new Error("the node reads files of this computer by their paths")
-  const queue = [...order.files]
+  const queue: Chosen[] = []
   let whole: { id: string; from: Chosen }[] = []
   let publishing = Promise.resolve()
   /** Files that are on the node, whole or in part, and not handed over to be published. */
@@ -94,7 +97,7 @@ export async function sendOrder(
           signal.throwIfAborted()
           listener.sent(from, here)
           const at = here
-          const answer = await send({
+          const answer = await client.send({
             id: opened.id,
             at,
             data: file.slice(at, at + size),
@@ -132,6 +135,7 @@ export async function sendOrder(
         size: from.file.size,
         title: order.files.length === 1 ? order.title : undefined,
       })),
+      replace: order.replace,
       attempt: `${Date.now()} ${Math.random()}`,
     }
     try {
@@ -140,12 +144,14 @@ export async function sendOrder(
       for (;;) {
         const { files } = await insist(() => client.call("uploadJob", { job }))
         if (files) {
-          const error = (i: number) => files[i]?.error
-          listener.done(batch.filter((_, i) => !error(i)).map(({ from }) => from))
+          const published: Chosen[] = []
           batch.forEach(({ from }, i) => {
-            const why = error(i)
-            if (why) listener.failed(from, why)
+            const { error, there } = files[i] ?? {}
+            if (error) listener.failed(from, error)
+            else if (there !== undefined) listener.there(from, there)
+            else published.push(from)
           })
+          listener.done(published)
           return
         }
         await wait(JOB_AGAIN, signal)
@@ -161,6 +167,21 @@ export async function sendOrder(
     const batch = whole
     whole = []
     if (batch.length > 0) publishing = publishing.then(() => publish(batch))
+  }
+
+  /** Leaves out what the node has already. */
+  const check = async () => {
+    if (order.replace) return queue.push(...order.files)
+    for (let i = 0; i < order.files.length; i += CHECKED_AT_ONCE) {
+      const some = order.files.slice(i, i + CHECKED_AT_ONCE)
+      const files = some.map(({ path, file }) => ({ name: path, size: file.size }))
+      const there = await insist(() => client.call("checkArrivals", { to: order.to, files }))
+      some.forEach((file, at) => {
+        if (there[at] === "same") listener.there(file)
+        else if (there[at] === "other") listener.kept(file)
+        else queue.push(file)
+      })
+    }
   }
 
   const work = async () => {
@@ -179,6 +200,7 @@ export async function sendOrder(
     }
   }
   try {
+    await check()
     await Promise.all(Array.from({ length: SIDE_BY_SIDE }, work))
     flush()
     await publishing

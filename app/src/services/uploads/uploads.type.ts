@@ -29,15 +29,22 @@ export interface Arrivals {
   to: Destination
   claim?: LicenseClaim
   files: { id: string; name: string; size: number; title?: string }[]
+  /** Whether they take the place of other files at their paths in a catalog. */
+  replace?: boolean
   /** Names this try, so that one sent twice counts once. */
   attempt: string
 }
 
-/** What became of a file. */
+/** What became of a file: published, in its folder, left out for the same one, or failed. */
 export interface Arrived {
-  content: string | null
-  error: string | null
+  content?: string
+  /** The path of the same content, which the destination had already. */
+  there?: string
+  error?: string
 }
+
+/** What is at the path of a file: nothing, a file of the same size, or another. */
+export type AtPath = "free" | "same" | "other"
 
 /** What the person asked to send. */
 export interface Order {
@@ -47,6 +54,8 @@ export interface Order {
   claim?: LicenseClaim
   /** The title, for a single file. */
   title?: string
+  /** Sends files too that a catalog has already, in place of those. */
+  replace?: boolean
   files: Chosen[]
 }
 
@@ -59,6 +68,12 @@ export interface Upload {
   bytes: number
   /** Files that are published, or in their folder. */
   done: number
+  /** Files that were there already. */
+  there: number
+  /** Those of them that are at another path. */
+  elsewhere: { path: string; at: string }[]
+  /** Files that were not sent, since a different one is at their path. */
+  kept: string[]
   /** Bytes that are on the node. */
   sent: number
   /** The files on their way, by path, with the share that is there. */

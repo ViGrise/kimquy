@@ -4,6 +4,9 @@ export const PIECE = 8 * 1024 * 1024
 /** The smallest piece, for proxies that take little and lines that break often. */
 export const SMALLEST_PIECE = 256 * 1024
 
+/** How many files are compared with what the node has in one call. */
+export const CHECKED_AT_ONCE = 1000
+
 /** How many files are sent side by side. */
 export const SIDE_BY_SIDE = 3
 

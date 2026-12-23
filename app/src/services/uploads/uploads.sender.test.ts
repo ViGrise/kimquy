@@ -10,11 +10,17 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 /** A node that keeps what arrives in memory, behind a proxy and a bad line. */
-function badNode({ most = Infinity, breaks = () => false }) {
+function badNode({
+  most = Infinity,
+  breaks = () => false,
+  has = {} as Record<string, "same" | "other">,
+}) {
   const kept = new Map<string, Uint8Array>()
   const published: Arrivals[] = []
   const pieces: number[] = []
   const answers = {
+    checkArrivals: ({ files }: { files: { name: string }[] }) =>
+      files.map(({ name }) => has[name] ?? "free"),
     openUpload: ({ key }: { key: string }) => {
       if (!kept.has(key)) kept.set(key, new Uint8Array())
       return { id: key, here: kept.get(key)?.length }
@@ -68,6 +74,8 @@ const listening = () => ({
   away: vi.fn(),
   publishing: vi.fn(),
   done: vi.fn(),
+  there: vi.fn(),
+  kept: vi.fn(),
   failed: vi.fn(),
 })
 
@@ -94,11 +102,11 @@ test("the same file chosen again goes on where it stopped", async () => {
   const { send } = node.client
   const cut = { ...node.client, call: node.client.call } as Client
   cut.send = async (piece) => {
-    const there = await send?.(piece)
+    const there = await send(piece)
     // The page is closed after the first piece, so nothing tells the node.
     cut.call = () => new Promise(() => {})
     stop.abort(new Error("closed"))
-    return there ?? 0
+    return there
   }
   await expect(sendOrder(cut, order([one]), listening(), stop.signal)).rejects.toThrow("closed")
   expect(node.pieces).toEqual([8 * MIB])
@@ -124,4 +132,26 @@ test("many small files are published a batch at a time, and one the node refuses
   await sending
   expect(node.published.map((one) => one.files.length)).toEqual([100, 100, 49])
   expect(listener.failed.mock.calls).toEqual([[files[7], "no space"]])
+})
+
+test("files the node has are not sent, unless they are to take the place of those", async () => {
+  const has = { "old.txt": "same", "changed.txt": "other" } as const
+  const files = ["old.txt", "changed.txt", "new.txt"].map((path) => file(path, 10))
+  const [old, changed, fresh] = files
+  const { signal } = new AbortController()
+  const names = (node: ReturnType<typeof badNode>) =>
+    node.published.flatMap((one) => one.files.map(({ name }) => name))
+
+  const node = badNode({ has })
+  const listener = listening()
+  await sendOrder(node.client, order(files), listener, signal)
+  expect(names(node)).toEqual(["new.txt"])
+  expect(listener.there).toHaveBeenCalledExactlyOnceWith(old)
+  expect(listener.kept).toHaveBeenCalledExactlyOnceWith(changed)
+  expect(listener.done).toHaveBeenCalledWith([fresh])
+
+  const replaced = badNode({ has })
+  await sendOrder(replaced.client, { ...order(files), replace: true }, listening(), signal)
+  expect(names(replaced).toSorted()).toEqual(["changed.txt", "new.txt", "old.txt"])
+  expect(replaced.published[0]?.replace).toBe(true)
 })

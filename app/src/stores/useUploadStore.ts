@@ -10,6 +10,8 @@ interface UploadState {
   start: (client: Client, order: Order, changed: () => void) => void
   /** Sends the files again that failed. */
   retry: (id: number) => void
+  /** Sends the files that were not sent, in place of those at their paths. */
+  replace: (id: number) => void
   /** Stops an order that is on its way, or hides one that ended. */
   close: (id: number) => void
 }
@@ -21,7 +23,18 @@ interface Run {
   changed: () => void
   stop: AbortController
   failed: Chosen[]
+  kept: Chosen[]
 }
+
+/** Whether `at` ends with `path`, which is below the folder that was named. */
+const endsLike = (at: string, path: string) => at === path || at.endsWith(`/${path}`)
+
+/** An order that begins again with some of its files, whose bytes alone count. */
+const afresh = (files: Chosen[]): Partial<Upload> => ({
+  ended: false,
+  sent: 0,
+  bytes: files.reduce((sum, { file }) => sum + file.size, 0),
+})
 
 const runs = new Map<number, Run>()
 let last = 0
@@ -38,7 +51,7 @@ export const useUploadStore = create<UploadState>()((set, get) => {
       return { uploads: all }
     })
 
-  const run = async (id: number, files: Chosen[]) => {
+  const run = async (id: number, files: Chosen[], replace: boolean | undefined) => {
     const going = runs.get(id)
     if (!going) return
     const { client, order, stop, changed } = going
@@ -50,7 +63,7 @@ export const useUploadStore = create<UploadState>()((set, get) => {
     try {
       await sendOrder(
         client,
-        { ...order, files, title: only },
+        { ...order, files, title: only, replace },
         {
           sent: (file, bytes) =>
             change(id, (upload) => ({ active: { ...upload.active, [file.path]: bytes } })),
@@ -67,6 +80,22 @@ export const useUploadStore = create<UploadState>()((set, get) => {
           done: (files) => {
             change(id, (upload) => ({ done: upload.done + files.length }))
             changed()
+          },
+          there: (file, at) =>
+            change(id, (upload) => ({
+              there: upload.there + 1,
+              ...(at === undefined && { bytes: upload.bytes - file.file.size }),
+              elsewhere:
+                at === undefined || endsLike(at, file.path)
+                  ? upload.elsewhere
+                  : [...upload.elsewhere, { path: file.path, at }],
+            })),
+          kept: (file) => {
+            going.kept.push(file)
+            change(id, (upload) => ({
+              kept: [...upload.kept, file.path],
+              bytes: upload.bytes - file.file.size,
+            }))
           },
           failed: (file, error) => {
             going.failed.push(file)
@@ -88,7 +117,7 @@ export const useUploadStore = create<UploadState>()((set, get) => {
     uploads: [],
     start: (client, order, changed) => {
       const id = ++last
-      runs.set(id, { client, order, changed, stop: new AbortController(), failed: [] })
+      runs.set(id, { client, order, changed, stop: new AbortController(), failed: [], kept: [] })
       const upload: Upload = {
         id,
         label: order.label,
@@ -96,6 +125,9 @@ export const useUploadStore = create<UploadState>()((set, get) => {
         files: order.files.length,
         bytes: order.files.reduce((sum, { file }) => sum + file.size, 0),
         done: 0,
+        there: 0,
+        elsewhere: [],
+        kept: [],
         sent: 0,
         active: {},
         away: false,
@@ -104,18 +136,23 @@ export const useUploadStore = create<UploadState>()((set, get) => {
         ended: false,
       }
       set(({ uploads }) => ({ uploads: [...uploads, upload] }))
-      void run(id, order.files)
+      void run(id, order.files, order.replace)
     },
     retry: (id) => {
       const going = runs.get(id)
       if (!going) return
       const files = going.failed
       going.failed = []
-      change(id, (upload) => {
-        const sent = upload.bytes - files.reduce((sum, { file }) => sum + file.size, 0)
-        return { failed: [], ended: false, sent: Math.max(0, sent) }
-      })
-      void run(id, files)
+      change(id, () => ({ ...afresh(files), failed: [] }))
+      void run(id, files, going.order.replace)
+    },
+    replace: (id) => {
+      const going = runs.get(id)
+      if (!going) return
+      const files = going.kept
+      going.kept = []
+      change(id, () => ({ ...afresh(files), kept: [] }))
+      void run(id, files, true)
     },
     close: (id) => {
       runs.get(id)?.stop.abort(new Error("stopped"))

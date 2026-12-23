@@ -181,13 +181,14 @@ export function FileDialog({
   close: () => void
 }) {
   const { t } = useTranslation()
-  const { send } = useClient()
+  const { desktop } = useClient()
   const publish = usePublishFile()
   const upload = useUpload()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
   const chosen = catalogs.find((one) => one.id === catalog)
-  const [from, setFrom] = useState<"here" | "node">(send ? "here" : "node")
+  const [from, setFrom] = useState<"here" | "node">("here")
   const [files, setFiles] = useState<Chosen[]>([])
+  const [again, setAgain] = useState(false)
   const [file, setFile] = useState("")
   const [folder, setFolder] = useState(first)
   const [title, setTitle] = useState("")
@@ -204,6 +205,7 @@ export function FileDialog({
         label: catalogName(chosen, catalog),
         claim,
         title: named,
+        replace: again,
         files,
       })
     } else {
@@ -217,7 +219,7 @@ export function FileDialog({
   return (
     <Modal title={t("publishing.file.title")} close={close}>
       <div className='flex flex-col gap-3'>
-        {send && (
+        {!desktop && (
           <Segmented
             label={t("upload.from")}
             value={from}
@@ -252,7 +254,20 @@ export function FileDialog({
           />
         )}
         <LicenseFields label={t("publishing.file.license")} draft={draft} change={setDraft} />
-        {from === "here" && <p className='text-sm text-muted'>{t("upload.copyNote")}</p>}
+        {from === "here" && (
+          <>
+            <label className='flex items-start gap-2 text-sm'>
+              <input
+                type='checkbox'
+                checked={again}
+                onChange={() => setAgain(!again)}
+                className='mt-0.5 size-4 shrink-0 accent-accent'
+              />
+              {t("upload.again")}
+            </label>
+            <p className='text-sm text-muted'>{t("upload.copyNote")}</p>
+          </>
+        )}
         <div className='flex items-center justify-between gap-4'>
           <p className='text-sm text-muted'>{t("publishing.file.mayShare")}</p>
           <ActionButton look='main' disabled={!given || !claim} action={submit}>

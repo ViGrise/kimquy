@@ -20,7 +20,7 @@ export function ChooseFiles({
   change: (chosen: Chosen[]) => void
 }) {
   const { t } = useTranslation()
-  const { keep } = useClient()
+  const { keep, desktop } = useClient()
   const files = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -89,7 +89,7 @@ export function ChooseFiles({
           </ul>
         </div>
       )}
-      {!keep && <p className='text-sm text-warn-ink'>{t("upload.openWay")}</p>}
+      {!keep && !desktop && <p className='text-sm text-warn-ink'>{t("upload.openWay")}</p>}
     </div>
   )
 }

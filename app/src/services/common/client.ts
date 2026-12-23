@@ -103,7 +103,13 @@ async function desktopClient(): Promise<Client> {
             defaultPath: from || undefined,
           }),
     keep: null,
-    send: null,
+    send: async ({ id, at, data }) => {
+      const piece = new Uint8Array(await data.arrayBuffer())
+      const headers = { upload: id, at: String(at) }
+      const answer = await invoke<{ here?: number }>("add_piece", piece, { headers }).catch(fail)
+      if (answer.here === undefined) throw new NodeAway("an earlier piece is being written")
+      return answer.here
+    },
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())

@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use data_encoding::BASE64;
-use kimquy_api::{Api, ApiError, Call};
-use serde_json::Value;
+use kimquy_api::{Api, ApiError, Call, NotTaken};
+use serde_json::{Value, json};
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -36,6 +37,40 @@ async fn waiting<T: Send + 'static>(
 pub async fn call(api: State<'_, Api>, request: Call) -> Result<Value, String> {
   let api = api.inner().clone();
   waiting(move || api.call(request)).await
+}
+
+/// Adds a piece to a file on its way to the app's own node, and answers how
+/// much of the file is there then. The piece is the body of the request, and
+/// its headers name the file and how much of it is there.
+#[tauri::command]
+pub async fn add_piece(api: State<'_, Api>, request: Request<'_>) -> Result<Value, String> {
+  let (id, at) = (header(&request, "upload")?, header(&request, "at")?);
+  let at = at.parse().map_err(|_| "at is a number of bytes")?;
+  let piece = piece(&request)?;
+  let api = api.inner().clone();
+  waiting(move || match api.add_piece(&id, at, &piece) {
+    Ok(here) | Err(NotTaken::Elsewhere(here)) => Ok(json!({ "here": here })),
+    Err(NotTaken::Busy) => Ok(json!({ "busy": true })),
+    Err(NotTaken::Refused(e)) => Err(e),
+  })
+  .await
+}
+
+fn header(request: &Request<'_>, name: &str) -> Result<String, String> {
+  let value = request.headers().get(name).and_then(|v| v.to_str().ok());
+  value
+    .map(str::to_string)
+    .ok_or_else(|| format!("no header {name}"))
+}
+
+fn piece(request: &Request<'_>) -> Result<Vec<u8>, String> {
+  match request.body() {
+    InvokeBody::Raw(piece) => Ok(piece.clone()),
+    // Web views that send no bytes as they are send them as a list of numbers.
+    InvokeBody::Json(list) => {
+      serde_json::from_value(list.clone()).map_err(|_| "a piece of a file is bytes".into())
+    }
+  }
 }
 
 /// Runs the node again after it stopped.
@@ -156,19 +191,11 @@ pub async fn remote_save_file(
 #[tauri::command]
 pub async fn remote_upload(
   remotes: State<'_, Arc<Remotes>>,
-  request: tauri::ipc::Request<'_>,
+  request: Request<'_>,
 ) -> Result<Value, String> {
-  let header = |name: &str| {
-    let value = request.headers().get(name).and_then(|v| v.to_str().ok());
-    value
-      .map(str::to_string)
-      .ok_or_else(|| format!("no header {name}"))
-  };
-  let (url, id, at) = (header("node")?, header("upload")?, header("at")?);
-  let tauri::ipc::InvokeBody::Raw(piece) = request.body() else {
-    return Err("a piece of a file is bytes".into());
-  };
-  let piece = piece.clone();
+  let url = header(&request, "node")?;
+  let (id, at) = (header(&request, "upload")?, header(&request, "at")?);
+  let piece = piece(&request)?;
   remote(remotes, move |r| r.upload(&url, &id, &at, &piece)).await
 }
 
