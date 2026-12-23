@@ -1,7 +1,8 @@
 // Writes src/assets/world-map.json: an SVG path for each country, by ISO
 // 3166-1 alpha-2 code, from the Natural Earth 1:110m countries of
 // world-atlas, and the middle of its largest part, also for countries too
-// small for that map, from the 1:50m ones. The interface draws the map from it without a map library
+// small for that map, from the 1:50m ones, and how a longitude and a latitude
+// become a point of the map. The interface draws the map from it without a map library
 // or a tile server. Run with `yarn world-map` after a change of the packages.
 import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -45,6 +46,6 @@ for (const country of feature(detailed, detailed.objects.countries).features) {
 }
 writeFileSync(
   new URL("../src/assets/world-map.json", import.meta.url),
-  `${JSON.stringify({ width: WIDTH, height: HEIGHT, countries: paths, centers })}\n`,
+  `${JSON.stringify({ width: WIDTH, height: HEIGHT, scale: projection.scale(), translate: projection.translate(), countries: paths, centers })}\n`,
 )
 console.log(`${Object.keys(paths).length} countries, ${Object.keys(centers).length} centers`)

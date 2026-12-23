@@ -46,12 +46,21 @@ export interface Overview {
   activity: Activity[]
 }
 
+/** About where an address is, in degrees. The IP data guesses, and often names a large city nearby. */
+export interface Place {
+  city: string | null
+  latitude: number
+  longitude: number
+}
+
 /** A node, or a BitTorrent peer, on the map of the network. */
 export interface MapNode {
   /** The public key of a node, or the IP address of a BitTorrent peer. */
   id: string
   route: Route | null
   country: string | null
+  /** Null while the node has no city data, or it does not know the address. */
+  place: Place | null
   /** Whether the node knows it in the DHT. */
   contact: boolean
   /** Files that go to or come from it at the moment. */
@@ -64,9 +73,12 @@ export interface MapNode {
 export interface NetworkMap {
   /** Where this node is; null without IP data or a direct address. */
   country: string | null
+  place: Place | null
+  /** Whether the node has the data to tell places by city. */
+  cities: boolean
   nodes: MapNode[]
   /** Relays that files move through, with the country of the relay itself. */
-  relays: { url: string; country: string | null }[]
+  relays: { url: string; country: string | null; place: Place | null }[]
 }
 
 export interface FileHealth {

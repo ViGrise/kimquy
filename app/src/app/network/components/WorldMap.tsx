@@ -1,5 +1,13 @@
 import { twMerge } from "tailwind-merge"
-import { type ReactNode, useMemo, useState } from "react"
+import {
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 import map from "@/assets/world-map.json"
@@ -8,7 +16,20 @@ import { addressText } from "@/components/PeerAddress"
 import { peerTransfersPath } from "@/config/router"
 import type { MapNode, NetworkMap } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
-import { type Cluster, type Point, clustersOf, curve, halfway } from "../map"
+import {
+  type Cluster,
+  MOST_ZOOM,
+  type Point,
+  type View,
+  WHOLE,
+  between,
+  centered,
+  clustersOf,
+  curve,
+  halfway,
+  within,
+  zoomed,
+} from "../map"
 
 const COUNTRIES = Object.entries(map.countries as Record<string, string>)
 
@@ -22,7 +43,8 @@ interface Shown {
   key: string
   at: Point
   nodes: MapNode[]
-  country: string
+  countries: string[]
+  cities: string[]
   /** The URL of the relay it stands for. */
   relay?: string
 }
@@ -36,13 +58,13 @@ interface Flow extends Shown {
 }
 
 /** Lines between this node and those it exchanges files with, for each direction. */
-function flowsOf(clusters: Cluster[]): Flow[] {
+function flowsOf(clusters: Cluster[], unit: number): Flow[] {
   const home = clusters.find((cluster) => cluster.home)
   if (!home) return []
   return clusters.flatMap((cluster) => {
     const ends: [key: string, at: Point, nodes: MapNode[]][] = cluster.dots.length
       ? cluster.nodes.map((node, i) => [node.id, dotAt(cluster, i), [node]])
-      : [[cluster.relay ?? cluster.country, markAt(cluster), cluster.nodes]]
+      : [[cluster.key, markAt(cluster, unit), cluster.nodes]]
     return ends.flatMap(([key, at, nodes]) =>
       (["down", "up"] as const).flatMap((direction) => {
         const bytes = sum(nodes, direction)
@@ -55,7 +77,8 @@ function flowsOf(clusters: Cluster[]): Flow[] {
             at: middle,
             above: middle.y < (from.y + to.y) / 2,
             nodes,
-            country: cluster.country,
+            countries: cluster.countries,
+            cities: cluster.cities,
             relay: cluster.relay,
             path: curve(from, to),
             direction,
@@ -88,6 +111,7 @@ const TAIL = [
 
 function FlowLine({
   flow,
+  unit,
   fastest,
   dimmed,
   active,
@@ -95,6 +119,7 @@ function FlowLine({
   open,
 }: {
   flow: Flow
+  unit: number
   fastest: number
   dimmed: boolean
   active: boolean
@@ -102,7 +127,7 @@ function FlowLine({
   open?: () => void
 }) {
   const share = flow.rate / fastest
-  const width = 1 + 2 * Math.sqrt(share)
+  const width = unit * (1 + 2 * Math.sqrt(share))
   const seconds = paceOf(share)
   return (
     <g
@@ -116,7 +141,7 @@ function FlowLine({
     >
       <path
         d={flow.path}
-        strokeWidth={active ? width + 0.8 : width}
+        strokeWidth={active ? width + 0.8 * unit : width}
         opacity={active ? 0.6 : 0.25}
       />
       {TAIL.map((part) => (
@@ -141,7 +166,7 @@ function FlowLine({
         d={flow.path}
         data-flow={flow.key}
         stroke='transparent'
-        strokeWidth={14}
+        strokeWidth={14 * unit}
         pointerEvents='stroke'
         onPointerEnter={() => hover(true)}
         onPointerLeave={() => hover(false)}
@@ -158,7 +183,119 @@ function dotAt(cluster: Cluster, i: number): Point {
 }
 
 /** The mark for many nodes, beside this node in its own country. */
-const markAt = ({ x, y, home }: Cluster): Point => ({ x: home ? x + 15 : x, y })
+const markAt = ({ x, y, home }: Cluster, unit: number): Point => ({
+  x: home ? x + 15 * unit : x,
+  y,
+})
+
+/** How long the map takes to another zoom, in milliseconds. */
+const GLIDE = 420
+
+/** The part of the map that is shown, which buttons, a pinch and a drag change. */
+function useView() {
+  const svg = useRef<SVGSVGElement>(null)
+  const [view, setView] = useState<View>(WHOLE)
+  const drag = useRef<{ x: number; y: number; moved: boolean }>(undefined)
+  const [dragging, setDragging] = useState(false)
+
+  // Whether the person chose what the middle shows, by a drag or a pinch.
+  const [aimed, setAimed] = useState(false)
+
+  /** Where a move that runs ends, so that clicks in a row add up. */
+  const target = useRef<View>(undefined)
+  const frame = useRef(0)
+  const stop = useCallback(() => {
+    cancelAnimationFrame(frame.current)
+    target.current = undefined
+  }, [])
+  useEffect(() => stop, [stop])
+
+  const glide = (to: View) => {
+    stop()
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setView(to)
+      return
+    }
+    target.current = to
+    const from = view
+    // The clock of the frames, which may differ from others.
+    let began: number | undefined
+    const step = (now: number) => {
+      began ??= now
+      const share = Math.min(1, (now - began) / GLIDE)
+      if (share === 1) {
+        target.current = undefined
+        setView(to)
+        return
+      }
+      setView(between(from, to, 1 - (1 - share) ** 3))
+      frame.current = requestAnimationFrame(step)
+    }
+    frame.current = requestAnimationFrame(step)
+  }
+
+  /** Enlarges around `home` until the person looks elsewhere, then around the middle. */
+  const zoom = (factor: number, home?: Point) => {
+    const now = target.current ?? view
+    const middle = { x: now.x + map.width / now.zoom / 2, y: now.y + map.height / now.zoom / 2 }
+    glide(centered(now, factor, (!aimed && home) || middle))
+  }
+  const reset = () => {
+    glide(WHOLE)
+    setAimed(false)
+  }
+
+  // A pinch arrives as a wheel with ctrlKey. React listens to wheels
+  // passively, which could not keep the page from zooming.
+  useEffect(() => {
+    const shown = svg.current
+    const pinch = (event: WheelEvent) => {
+      const matrix = shown?.getScreenCTM()
+      if (!(event.ctrlKey || event.metaKey) || !matrix) return
+      event.preventDefault()
+      const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+      stop()
+      setView((now) => zoomed(now, Math.exp(-event.deltaY / 120), at))
+      setAimed(true)
+    }
+    shown?.addEventListener("wheel", pinch, { passive: false })
+    return () => shown?.removeEventListener("wheel", pinch)
+  }, [stop])
+
+  const end = () => {
+    drag.current = undefined
+    setDragging(false)
+  }
+  const handlers = {
+    onPointerDown: (event: PointerEvent) => {
+      if (event.button === 0 && view.zoom > 1) {
+        drag.current = { x: event.clientX, y: event.clientY, moved: false }
+      }
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const from = drag.current
+      const width = svg.current?.clientWidth
+      if (!from || !width) return
+      const [dx, dy] = [event.clientX - from.x, event.clientY - from.y]
+      // A click on a node may move a little.
+      if (!from.moved && Math.hypot(dx, dy) < 4) return
+      if (!from.moved) {
+        svg.current?.setPointerCapture(event.pointerId)
+        stop()
+        setDragging(true)
+        setAimed(true)
+      }
+      drag.current = { x: event.clientX, y: event.clientY, moved: true }
+      setView((now) => {
+        const scale = map.width / now.zoom / width
+        return within({ ...now, x: now.x - dx * scale, y: now.y - dy * scale })
+      })
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+  }
+  return { svg, view, zoom, reset, dragging, handlers }
+}
 
 /** A map of the world with a dot for each node, and the traffic of this one as moving lines. */
 export function WorldMap({
@@ -170,8 +307,8 @@ export function WorldMap({
 }: {
   nodes: MapNode[]
   relays: NetworkMap["relays"]
-  /** The country of this node. */
-  home: string | null
+  /** Where this node is. */
+  home: Pick<NetworkMap, "country" | "place">
   label: string
   className?: string
 }) {
@@ -179,6 +316,8 @@ export function WorldMap({
   const countryName = useCountryName()
   const navigate = useNavigate()
   const [hovered, setHovered] = useState<string>()
+  const { svg, view, zoom, reset, dragging, handlers } = useView()
+  const unit = 1 / view.zoom
   // The order by rate changes by the second; places do not.
   const clusters = useMemo(
     () =>
@@ -186,12 +325,14 @@ export function WorldMap({
         [...nodes].sort((a, b) => a.id.localeCompare(b.id)),
         home,
         relays,
+        unit,
       ),
-    [nodes, home, relays],
+    [nodes, home, relays, unit],
   )
-  const flows = flowsOf(clusters)
+  const homeAt = clusters.find((cluster) => cluster.home)
+  const flows = flowsOf(clusters, unit)
   const fastest = Math.max(1, ...flows.map((flow) => flow.rate))
-  const taken = new Set(clusters.map((cluster) => cluster.country))
+  const taken = new Set(clusters.flatMap((cluster) => cluster.countries))
 
   /** Opens the transfers of a node alone; many nodes have no such page. */
   const openOf = ([node, ...others]: MapNode[]) =>
@@ -204,18 +345,20 @@ export function WorldMap({
           key: node.id,
           at: dotAt(cluster, i),
           nodes: [node],
-          country: cluster.country,
+          countries: node.country ? [node.country] : [],
+          cities: node.place?.city ? [node.place.city] : [],
           relay: undefined,
           open: openOf([node]),
         }))
       : cluster.nodes.length
         ? [
             {
-              key: cluster.relay ?? cluster.country,
+              key: cluster.key,
               relay: cluster.relay,
-              at: markAt(cluster),
+              at: markAt(cluster, unit),
               nodes: cluster.nodes,
-              country: cluster.country,
+              countries: cluster.countries,
+              cities: cluster.cities,
               open: openOf(cluster.nodes),
             },
           ]
@@ -224,27 +367,41 @@ export function WorldMap({
   const line = flows.find((flow) => flow.key === hovered)
   const shown: Shown | undefined = line ?? marks.find((mark) => mark.key === hovered)
   const files = shown?.nodes.reduce((total, node) => total + node.files, 0) ?? 0
-  const nameOf = ({ nodes: [first, ...others], country, relay }: Shown) =>
-    relay
-      ? `${addressText({ address: null, relay })}, ${countryName(country)}`
-      : first && others.length === 0
-        ? `${addressText(first.route) ?? first.id.slice(0, 12)}, ${countryName(country)}`
-        : `${countryName(country)}, ${t("network.map.nodes", { count: others.length + 1 })}`
+  const whereOf = ({ cities, countries }: Shown) => {
+    const country = countries.map(countryName).join(", ")
+    return cities.length === 1
+      ? t("network.map.near", { place: `${cities[0]}, ${country}` })
+      : country
+  }
+  const nameOf = (one: Shown) => {
+    const [first, ...others] = one.nodes
+    if (one.relay) return `${addressText({ address: null, relay: one.relay })}, ${whereOf(one)}`
+    return first && others.length === 0
+      ? `${addressText(first.route) ?? first.id.slice(0, 12)}, ${whereOf(one)}`
+      : `${whereOf(one)}, ${t("network.map.nodes", { count: others.length + 1 })}`
+  }
 
   return (
     <div className={twMerge("relative", className)}>
       <svg
         role='group'
         aria-label={label}
-        viewBox={`0 0 ${map.width} ${map.height}`}
-        className='block h-auto w-full'
+        ref={svg}
+        viewBox={`${view.x} ${view.y} ${map.width * unit} ${map.height * unit}`}
+        className={twMerge(
+          "block h-auto w-full",
+          view.zoom > 1 && (dragging ? "cursor-grabbing" : "cursor-grab"),
+        )}
+        // Enlarged, a finger moves the map; otherwise it scrolls the page.
+        style={{ touchAction: view.zoom > 1 ? "none" : "auto" }}
+        {...handlers}
       >
         {COUNTRIES.map(([country, d]) => (
           <path
             key={country}
             d={d}
             stroke='#ffffff'
-            strokeWidth={0.5}
+            strokeWidth={0.5 * unit}
             className={taken.has(country) ? "fill-mint-200" : "fill-empty"}
           />
         ))}
@@ -252,6 +409,7 @@ export function WorldMap({
           <FlowLine
             key={flow.key}
             flow={flow}
+            unit={unit}
             fastest={fastest}
             active={flow.key === hovered}
             dimmed={
@@ -264,7 +422,7 @@ export function WorldMap({
         {clusters.map(
           (cluster) =>
             cluster.home && (
-              <g key='home' transform={`translate(${cluster.x} ${cluster.y})`}>
+              <g key='home' transform={`translate(${cluster.x} ${cluster.y}) scale(${unit})`}>
                 <title>{t("network.map.here")}</title>
                 {flows.length > 0 && <circle r={5} className='map-ripple fill-forest-500' />}
                 <circle r={5} className='fill-forest-950 stroke-white' strokeWidth={1.5} />
@@ -276,7 +434,7 @@ export function WorldMap({
           return (
             <g
               key={mark.key}
-              transform={`translate(${mark.at.x} ${mark.at.y})`}
+              transform={`translate(${mark.at.x} ${mark.at.y}) scale(${unit})`}
               role={mark.open ? "link" : "img"}
               aria-label={nameOf(mark)}
               tabIndex={0}
@@ -293,8 +451,29 @@ export function WorldMap({
           )
         })}
       </svg>
-      {shown && (
-        <Tip at={shown.at} line={line && (line.above ? "above" : "below")}>
+      <div className='absolute bottom-0 left-0 flex border border-line-strong bg-white'>
+        {(
+          [
+            ["zoomIn", "+", () => zoom(1.8, homeAt), view.zoom < MOST_ZOOM],
+            ["zoomOut", "−", () => zoom(1 / 1.8, homeAt), view.zoom > 1],
+            ["whole", "1:1", reset, view.zoom > 1],
+          ] as const
+        ).map(([name, sign, act, usable]) => (
+          <button
+            key={name}
+            type='button'
+            aria-label={t(`network.map.${name}`)}
+            title={t(`network.map.${name}`)}
+            disabled={!usable}
+            onClick={act}
+            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-mint-100 disabled:text-line-strong disabled:hover:bg-white'
+          >
+            {sign}
+          </button>
+        ))}
+      </div>
+      {shown && !dragging && (
+        <Tip view={view} at={shown.at} line={line && (line.above ? "above" : "below")}>
           {line && (
             <span
               className={twMerge(
@@ -375,8 +554,21 @@ function Mark({ count, relay, active }: { count: number; relay: boolean; active:
 }
 
 /** A note beside a point of the map, on the side with more room, or outside the bend of a line. */
-function Tip({ at, line, children }: { at: Point; line?: "above" | "below"; children: ReactNode }) {
-  const left = at.x > map.width / 2
+function Tip({
+  view,
+  at,
+  line,
+  children,
+}: {
+  view: View
+  at: Point
+  line?: "above" | "below"
+  children: ReactNode
+}) {
+  // Shares of the part that is shown.
+  const across = ((at.x - view.x) * view.zoom) / map.width
+  const down = ((at.y - view.y) * view.zoom) / map.height
+  const left = across > 0.5
   const [x, y] = line ? [0, line === "above" ? -12 : 12] : [left ? -14 : 14, 8]
   return (
     <div
@@ -387,8 +579,8 @@ function Tip({ at, line, children }: { at: Point; line?: "above" | "below"; chil
         line === "above" && "-translate-y-full",
       )}
       style={{
-        left: `calc(${(at.x / map.width) * 100}% + ${x}px)`,
-        top: `calc(${(at.y / map.height) * 100}% + ${y}px)`,
+        left: `calc(${across * 100}% + ${x}px)`,
+        top: `calc(${down * 100}% + ${y}px)`,
       }}
     >
       {children}

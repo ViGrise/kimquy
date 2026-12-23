@@ -5,6 +5,7 @@ import type {
   Holder,
   MapNode,
   NetworkMap,
+  Place,
   Status,
 } from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
@@ -172,7 +173,44 @@ function transferDetails(content: string): TransferDetails | null {
 
 const CONTACTS = { VN: 9, DE: 11, US: 8, NL: 6, FR: 4, JP: 3, SG: 2, BR: 1 }
 
-function networkMap(): NetworkMap {
+/** Cities of the sample nodes, the first of each country being the most common. */
+const CITIES: Record<string, [string, number, number][]> = {
+  VN: [
+    ["Ho Chi Minh City", 10.82, 106.63],
+    ["Hanoi", 21.03, 105.85],
+    ["Da Nang", 16.07, 108.22],
+  ],
+  DE: [
+    ["Frankfurt", 50.11, 8.68],
+    ["Berlin", 52.52, 13.41],
+    ["Munich", 48.14, 11.58],
+  ],
+  US: [
+    ["Ashburn", 39.04, -77.49],
+    ["San Jose", 37.34, -121.89],
+    ["Chicago", 41.88, -87.63],
+  ],
+  NL: [["Amsterdam", 52.37, 4.9]],
+  FR: [
+    ["Paris", 48.86, 2.35],
+    ["Marseille", 43.3, 5.37],
+  ],
+  JP: [
+    ["Tokyo", 35.68, 139.69],
+    ["Osaka", 34.69, 135.5],
+  ],
+  SG: [["Singapore", 1.35, 103.82]],
+  BR: [["São Paulo", -23.55, -46.63]],
+}
+
+function placeIn(country: string | null, n: number): Place | null {
+  const cities = CITIES[country ?? ""]
+  const found = cities?.[n % cities.length]
+  return found ? { city: found[0], latitude: found[1], longitude: found[2] } : null
+}
+
+function networkMap(cities: boolean): NetworkMap {
+  const placed = (country: string | null, n: number) => (cities ? placeIn(country, n) : null)
   const nodes = new Map<string, MapNode>()
   for (const { content } of transfers()) {
     for (const peer of transferDetails(content)?.peers ?? []) {
@@ -182,6 +220,7 @@ function networkMap(): NetworkMap {
         id: key,
         route: peer.route,
         country: peer.country,
+        place: placed(peer.country, nodes.size),
         contact: !!peer.publicKey,
         files: (known?.files ?? 0) + 1,
         down: (known?.down ?? 0) + peer.down,
@@ -189,15 +228,16 @@ function networkMap(): NetworkMap {
       })
     }
   }
-  Object.entries(CONTACTS).forEach(([country, count], place) => {
+  Object.entries(CONTACTS).forEach(([country, count], at) => {
     for (let i = 0; i < count; i++) {
-      const key = id(150 + place * 12 + i)
-      const route = { address: `192.0.2.${place * 12 + i}`, relay: null }
-      nodes.set(key, { id: key, route, country, contact: true, files: 0, down: 0, up: 0 })
+      const key = id(150 + at * 12 + i)
+      const route = { address: `192.0.2.${at * 12 + i}`, relay: null }
+      const place = placed(country, i)
+      nodes.set(key, { id: key, route, country, place, contact: true, files: 0, down: 0, up: 0 })
     }
   })
-  const relays = [{ url: "https://relay.example.org/", country: "SG" }]
-  return { country: "VN", nodes: [...nodes.values()], relays }
+  const relays = [{ url: "https://relay.example.org/", country: "SG", place: placed("SG", 0) }]
+  return { country: "VN", place: placed("VN", 2), cities, nodes: [...nodes.values()], relays }
 }
 
 const option = (
@@ -280,6 +320,7 @@ const startingOptions = (): Option[] => [
     "Seconds a peer is banned for malformed messages or too many requests; 0 bans nobody.",
   ),
   option("healing.enabled", "flag", true, "Whether the node rebuilds lost shards."),
+  option("ip_data.city", "flag", false, "Whether the map places nodes by city."),
   option("bittorrent.seed", "flag", false, "Whether the node seeds the torrents of what it keeps."),
   option(
     "sources.bittorrent.enabled",
@@ -323,7 +364,8 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
             (other) => (other.publicKey ?? other.route?.address) === peer,
           ),
       ),
-    networkMap,
+    networkMap: () =>
+      networkMap(options.some((one) => one.name === "ip_data.city" && one.value === true)),
     fileTransfer: ({ content }) => transferDetails(content),
     status: ({ catalog }) => status(Number.parseInt(catalog.slice(0, 2), 16)),
     files: () => ({

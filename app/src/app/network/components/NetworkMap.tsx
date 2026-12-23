@@ -1,12 +1,15 @@
 import { useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Country } from "@/components/Country"
-import { Panel, PanelTitle, Problem, Segmented } from "@/components/ui"
+import { Loading, Panel, PanelTitle, Problem, Segmented, Switch } from "@/components/ui"
 import { useNetworkMap, useNode, useStatuses } from "@/services/node/node.hook"
 import type { MapNode, NetworkMap as Network } from "@/services/node/node.type"
+import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
 import { rate } from "@/utils/format"
+import { isChanging } from "@/utils/options"
 import { WorldMap } from "./WorldMap"
 
+const NOWHERE = { country: null, place: null }
 const NO_RELAYS: Network["relays"] = []
 
 type Layer = "live" | "contacts" | "holders"
@@ -26,10 +29,17 @@ export function NetworkMap() {
   else {
     // A holder of several catalogs counts once.
     const holders = new Map<string, MapNode>()
+    const places = new Map(known.map((node) => [node.id, node.place]))
     for (const status of Object.values(statuses)) {
       for (const { publicKey, route, country, thisNode } of status?.holders ?? []) {
         if (thisNode) continue
-        const still = { contact: false, files: 0, down: 0, up: 0 }
+        const still = {
+          place: places.get(publicKey) ?? null,
+          contact: false,
+          files: 0,
+          down: 0,
+          up: 0,
+        }
         holders.set(publicKey, { id: publicKey, route, country, ...still })
       }
     }
@@ -52,7 +62,10 @@ export function NetworkMap() {
   const ranked = [...countries].sort(
     ([a, one], [b, other]) => other.length - one.length || a.localeCompare(b),
   )
-  const home = map.data?.country ?? null
+  const home = map.data ?? NOWHERE
+  const options = useOptions()
+  const set = useSetOptions()
+  const cities = optionValue(options.data, "ip_data.city") === true
 
   return (
     <Panel>
@@ -81,6 +94,31 @@ export function NetworkMap() {
           </p>
         )}
       </div>
+      <div className='mb-2 flex flex-wrap items-center gap-x-3 text-sm'>
+        <Switch
+          labelledBy='map-cities'
+          on={cities}
+          busy={isChanging(set, "ip_data.city")}
+          disabled={options.isPending}
+          change={(on) =>
+            set.mutate({
+              options: { "ip_data.city": on },
+              done: on ? t("network.map.citiesOn") : t("network.map.citiesOff"),
+            })
+          }
+        />
+        <span id='map-cities' className='font-semibold'>
+          {t("network.map.cities")}
+        </span>
+        <span className='text-muted'>
+          {cities && map.data && !map.data.cities ? (
+            <Loading text={t("network.map.citiesLoading")} />
+          ) : (
+            t("network.map.citiesNote")
+          )}
+        </span>
+      </div>
+      {set.error && <Problem>{set.error.message}</Problem>}
       {map.error && <Problem>{map.error.message}</Problem>}
       <div className='flex flex-wrap items-start gap-4'>
         <WorldMap
@@ -124,13 +162,13 @@ export function NetworkMap() {
           {unplaced > 0 && (
             <p className='mt-2 text-muted'>{t("network.map.unplaced", { count: unplaced })}</p>
           )}
-          {layer === "live" && placed.length > 0 && !home && (
+          {layer === "live" && placed.length > 0 && !home.country && !home.place && (
             <p className='mt-2 text-muted'>{t("network.map.noHome")}</p>
           )}
         </div>
       </div>
       <p className='mt-2 text-xs text-muted'>
-        {t("network.map.about")}{" "}
+        {t(map.data?.cities ? "network.map.aboutCities" : "network.map.about")}{" "}
         <Trans
           i18nKey='network.map.credit'
           components={{

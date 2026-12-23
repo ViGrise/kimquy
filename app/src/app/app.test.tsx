@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { geoEqualEarth } from "d3-geo"
 import { afterEach, expect, test } from "vitest"
 import { BrowserRouter } from "react-router"
+import map from "@/assets/world-map.json"
 import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
@@ -12,7 +14,7 @@ import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
 import { compare } from "@/utils/sort"
 import { App } from "."
-import { clustersOf } from "./network/map"
+import { MOST_ZOOM, clustersOf, pointOf } from "./network/map"
 
 type Asked = [method: string, params: unknown]
 
@@ -258,11 +260,80 @@ test("peers behind a relay are counted at the relay, without places of their own
   expect(await screen.findByText(/A relay with 3 peers behind it/)).toBeTruthy()
 })
 
+test("the map draws a longitude and a latitude where the drawn countries are", () => {
+  const projection = geoEqualEarth()
+    .scale(map.scale)
+    .translate(map.translate as [number, number])
+  for (const [longitude, latitude] of [
+    [106.63, 10.82],
+    [-121.89, 37.34],
+    [-46.63, -23.55],
+    [25.7, 71.1],
+  ] as const) {
+    const [x = 0, y = 0] = projection([longitude, latitude]) ?? []
+    const drawn = pointOf({ city: null, longitude, latitude })
+    expect(drawn.x).toBeCloseTo(x, 3)
+    expect(drawn.y).toBeCloseTo(y, 3)
+  }
+})
+
+test("places by city are asked of the node and told as a guess", async () => {
+  const [client, asked] = recording()
+  show(client, "/network")
+  const cities = (await screen.findByRole("switch", {
+    name: "Places by city",
+  })) as HTMLButtonElement
+  await waitFor(() => expect(cities.disabled).toBe(false))
+  fireEvent.click(cities)
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({ options: { "ip_data.city": true } }),
+  )
+  expect(await screen.findByRole("link", { name: /, near São Paulo, Brazil/ })).toBeTruthy()
+})
+
+test("the zoom button enlarges the map around this node", async () => {
+  const [client] = recording()
+  show(client, "/network")
+  await screen.findByRole("link", { name: "203.0.113.20, Vietnam" })
+  const shown = screen.getByRole("group", { name: "Live" })
+  const button = screen.getByRole("button", { name: "Zoom in" })
+  for (let i = 0; i < 3; i++) fireEvent.click(button)
+  const [homeX = 0, homeY = 0] = map.centers.VN
+  await waitFor(() => {
+    const [x = 0, y = 0, width = 0, height = 0] = (shown.getAttribute("viewBox") ?? "")
+      .split(" ")
+      .map(Number)
+    // Clicks in a row add up, also while the map still moves.
+    expect(width).toBeCloseTo(map.width / 1.8 ** 3, 3)
+    // Its neighbors on the map may push it a little.
+    expect(Math.abs(x + width / 2 - homeX)).toBeLessThan(12)
+    expect(Math.abs(y + height / 2 - homeY)).toBeLessThan(12)
+  })
+})
+
+test("cities next to each other are one mark until the map is enlarged", () => {
+  const at = (id: string, latitude: number, longitude: number): MapNode => ({
+    id,
+    route: null,
+    country: "DE",
+    place: { city: id, latitude, longitude },
+    contact: true,
+    files: 0,
+    down: 0,
+    up: 0,
+  })
+  const nodes = [at("Bonn", 50.73, 7.1), at("Cologne", 50.94, 6.96)]
+  const nowhere = { country: null, place: null }
+  expect(clustersOf(nodes, nowhere)).toHaveLength(1)
+  expect(clustersOf(nodes, nowhere, [], 1 / MOST_ZOOM)).toHaveLength(2)
+})
+
 test("nodes of neighboring countries do not cover each other on the map", () => {
   const node = (country: string, i: number): MapNode => ({
     id: `${country}${i}`,
     route: null,
     country,
+    place: null,
     contact: true,
     files: 0,
     down: 0,
@@ -271,7 +342,7 @@ test("nodes of neighboring countries do not cover each other on the map", () => 
   const nodes = ["DE", "NL", "BE", "LU", "FR", "CH"].flatMap((country, n) =>
     Array.from({ length: 3 * n + 1 }, (_, i) => node(country, i)),
   )
-  const clusters = clustersOf(nodes, "DE")
+  const clusters = clustersOf(nodes, { country: "DE", place: null })
   expect(clusters).toHaveLength(6)
   clusters.forEach((a, i) => {
     for (const b of clusters.slice(i + 1)) {
