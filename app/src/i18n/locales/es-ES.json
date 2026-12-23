@@ -566,6 +566,7 @@
   "publishing.folders.waiting_other": "{{count, number}} archivos nuevos se publicarán en un momento.",
   "publishing.path.placeholder": "/ruta/completa",
   "publishing.path.note": "Una ruta del equipo donde está el nodo",
+  "publishing.path.browse": "Examinar",
   "publishing.path.choose": "Elegir",
   "browse.file": "Elegir un archivo",
   "browse.folder": "Elegir una carpeta",

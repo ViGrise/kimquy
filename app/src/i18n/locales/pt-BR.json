@@ -566,6 +566,7 @@
   "publishing.folders.waiting_other": "{{count, number}} arquivos novos serão publicados em instantes.",
   "publishing.path.placeholder": "/caminho/completo",
   "publishing.path.note": "Um caminho na máquina do nó",
+  "publishing.path.browse": "Procurar",
   "publishing.path.choose": "Escolher",
   "browse.file": "Escolher um arquivo",
   "browse.folder": "Escolher uma pasta",

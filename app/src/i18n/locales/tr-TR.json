@@ -529,6 +529,7 @@
   "publishing.folders.waiting_other": "{{count, number}} yeni dosya birazdan yayınlanacak.",
   "publishing.path.placeholder": "/tam/dosya/yolu",
   "publishing.path.note": "Düğümün çalıştığı makinedeki yol",
+  "publishing.path.browse": "Gözat",
   "publishing.path.choose": "Seç",
   "browse.file": "Dosya seç",
   "browse.folder": "Klasör seç",

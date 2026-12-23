@@ -603,6 +603,7 @@
   "publishing.folders.waiting_other": "{{count, number}} нового файла скоро будут опубликованы.",
   "publishing.path.placeholder": "/полный/путь",
   "publishing.path.note": "Путь на компьютере, где работает узел",
+  "publishing.path.browse": "Обзор",
   "publishing.path.choose": "Выбрать",
   "browse.file": "Выберите файл",
   "browse.folder": "Выберите папку",

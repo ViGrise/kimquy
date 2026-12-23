@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "새 파일 {{count, number}}개를 곧 게시해요.",
   "publishing.path.placeholder": "/전체/경로",
   "publishing.path.note": "노드가 실행 중인 컴퓨터의 경로",
+  "publishing.path.browse": "찾아보기",
   "publishing.path.choose": "선택",
   "browse.file": "파일 선택",
   "browse.folder": "폴더 선택",

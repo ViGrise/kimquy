@@ -906,13 +906,12 @@ test("a browser picks the place of a new file in the folders of the node's machi
   fireEvent.change(screen.getByLabelText("Contact for complaints"), {
     target: { value: "a@example.org" },
   })
-  const choose = () => screen.getAllByRole("button", { name: "Choose", hidden: true })
-  fireEvent.click(choose()[0] as HTMLElement)
+  fireEvent.click(screen.getByRole("button", { name: "Browse", hidden: true }))
   fireEvent.click(await screen.findByRole("button", { name: "Folder above", hidden: true }))
   await waitFor(() => expect(sent(asked, "browse")).toEqual({ path: "/home" }))
   fireEvent.click(await screen.findByRole("button", { name: "library", hidden: true }))
   await screen.findByRole("button", { name: "publish", hidden: true })
-  const pick = choose().at(-1) as HTMLButtonElement
+  const pick = screen.getByRole("button", { name: "Choose", hidden: true }) as HTMLButtonElement
   const name = screen.getByLabelText("File name")
   // The node writes no key over a file that is there.
   fireEvent.change(name, { target: { value: "recovery.key" } })

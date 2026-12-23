@@ -529,6 +529,7 @@
   "publishing.folders.waiting_other": "{{count, number}} نئی فائلیں تھوڑی دیر میں شائع ہو جائیں گی۔",
   "publishing.path.placeholder": "/full/path",
   "publishing.path.note": "نوڈ والے کمپیوٹر پر مکمل پاتھ",
+  "publishing.path.browse": "براؤز کریں",
   "publishing.path.choose": "چنیں",
   "browse.file": "فائل چنیں",
   "browse.folder": "فولڈر چنیں",

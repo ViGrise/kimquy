@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "{{count, number}} 个新文件即将发布。",
   "publishing.path.placeholder": "/完整/路径",
   "publishing.path.note": "节点所在电脑上的路径",
+  "publishing.path.browse": "浏览",
   "publishing.path.choose": "选择",
   "browse.file": "选择文件",
   "browse.folder": "选择文件夹",

@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "{{count, number}} file baru akan segera dipublikasikan.",
   "publishing.path.placeholder": "/path/lengkap",
   "publishing.path.note": "Path di komputer tempat node berjalan",
+  "publishing.path.browse": "Telusuri",
   "publishing.path.choose": "Pilih",
   "browse.file": "Pilih file",
   "browse.folder": "Pilih folder",

@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "{{count, number}} file mới sẽ được xuất bản trong chốc lát.",
   "publishing.path.placeholder": "/đường/dẫn/đầy/đủ",
   "publishing.path.note": "Đường dẫn trên máy tính chạy node",
+  "publishing.path.browse": "Duyệt",
   "publishing.path.choose": "Chọn",
   "browse.file": "Chọn file",
   "browse.folder": "Chọn thư mục",

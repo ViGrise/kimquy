@@ -566,6 +566,7 @@
   "publishing.folders.waiting_other": "{{count, number}} קבצים חדשים יפורסמו בעוד רגע.",
   "publishing.path.placeholder": "/full/path",
   "publishing.path.note": "נתיב במחשב שבו הצומת פועל",
+  "publishing.path.browse": "עיון",
   "publishing.path.choose": "בחירה",
   "browse.file": "בחירת קובץ",
   "browse.folder": "בחירת תיקייה",

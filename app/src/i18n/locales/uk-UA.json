@@ -603,6 +603,7 @@
   "publishing.folders.waiting_other": "За мить буде опубліковано {{count, number}} нового файлу.",
   "publishing.path.placeholder": "/повний/шлях",
   "publishing.path.note": "Шлях на комп’ютері, де працює вузол",
+  "publishing.path.browse": "Огляд",
   "publishing.path.choose": "Вибрати",
   "browse.file": "Виберіть файл",
   "browse.folder": "Виберіть папку",

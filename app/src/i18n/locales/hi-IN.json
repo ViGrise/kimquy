@@ -529,6 +529,7 @@
   "publishing.folders.waiting_other": "{{count, number}} नई फ़ाइलें कुछ ही देर में पब्लिश होंगी।",
   "publishing.path.placeholder": "/पूरा/पाथ",
   "publishing.path.note": "नोड वाली मशीन पर पाथ",
+  "publishing.path.browse": "ब्राउज़ करें",
   "publishing.path.choose": "चुनें",
   "browse.file": "फ़ाइल चुनें",
   "browse.folder": "फ़ोल्डर चुनें",

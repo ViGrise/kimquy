@@ -35,7 +35,7 @@ export function PathPicker({
           if (path) change(path)
         }}
       >
-        {t("publishing.path.choose")}
+        {t("publishing.path.browse")}
       </Button>
       {open && (
         <BrowseDialog

@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "{{count, number}} 個新檔案即將發布。",
   "publishing.path.placeholder": "/完整/路徑",
   "publishing.path.note": "節點所在電腦上的路徑",
+  "publishing.path.browse": "瀏覽",
   "publishing.path.choose": "選擇",
   "browse.file": "選擇檔案",
   "browse.folder": "選擇資料夾",

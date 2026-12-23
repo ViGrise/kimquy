@@ -492,6 +492,7 @@
   "publishing.folders.waiting_other": "{{count, number}}件の新しいファイルをまもなく公開します。",
   "publishing.path.placeholder": "/から始まるフルパス",
   "publishing.path.note": "ノードが動いているマシンのパス",
+  "publishing.path.browse": "参照",
   "publishing.path.choose": "選択",
   "browse.file": "ファイルを選択",
   "browse.folder": "フォルダーを選択",

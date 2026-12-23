@@ -529,6 +529,7 @@
   "publishing.folders.waiting_other": "{{count, number}} neue Dateien werden gleich veröffentlicht.",
   "publishing.path.placeholder": "/vollständiger/pfad",
   "publishing.path.note": "Ein Pfad auf dem Computer des Knotens",
+  "publishing.path.browse": "Durchsuchen",
   "publishing.path.choose": "Auswählen",
   "browse.file": "Datei auswählen",
   "browse.folder": "Ordner auswählen",

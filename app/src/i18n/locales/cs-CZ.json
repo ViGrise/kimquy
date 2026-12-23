@@ -603,6 +603,7 @@
   "publishing.folders.waiting_other": "{{count, number}} nových souborů se za chvíli publikuje.",
   "publishing.path.placeholder": "/úplná/cesta",
   "publishing.path.note": "Cesta v počítači, na kterém uzel běží",
+  "publishing.path.browse": "Procházet",
   "publishing.path.choose": "Vybrat",
   "browse.file": "Vyberte soubor",
   "browse.folder": "Vyberte složku",

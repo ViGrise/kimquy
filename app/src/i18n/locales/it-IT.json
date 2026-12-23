@@ -566,6 +566,7 @@
   "publishing.folders.waiting_other": "Tra poco il nodo pubblicherà {{count, number}} nuovi file.",
   "publishing.path.placeholder": "/percorso/completo",
   "publishing.path.note": "Un percorso sul computer del nodo",
+  "publishing.path.browse": "Sfoglia",
   "publishing.path.choose": "Scegli",
   "browse.file": "Scegli un file",
   "browse.folder": "Scegli una cartella",

@@ -603,6 +603,7 @@
   "publishing.folders.waiting_other": "Za chwilę węzeł opublikuje {{count, number}} nowego pliku.",
   "publishing.path.placeholder": "/pełna/ścieżka",
   "publishing.path.note": "Ścieżka na komputerze, na którym działa węzeł",
+  "publishing.path.browse": "Przeglądaj",
   "publishing.path.choose": "Wybierz",
   "browse.file": "Wybierz plik",
   "browse.folder": "Wybierz folder",
