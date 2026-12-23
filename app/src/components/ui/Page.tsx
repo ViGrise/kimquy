@@ -24,9 +24,10 @@ export function Page({
   children: ReactNode
 }) {
   return (
+    // Positioned, so what it holds scrolls with it and never makes the window scroll too.
     <main
       className={twMerge(
-        "flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-page pt-4 pb-5 max-md:gap-2 max-md:pt-2.5 max-md:pb-3",
+        "relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-page pt-4 pb-5 max-md:gap-2 max-md:pt-2.5 max-md:pb-3",
         fill && "overflow-hidden pb-0 max-md:pb-0",
       )}
     >

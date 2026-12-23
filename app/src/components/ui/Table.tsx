@@ -21,8 +21,8 @@ export function Table({
     <div
       className={
         fill
-          ? "min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-surface"
-          : "overflow-x-auto"
+          ? "relative min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-surface"
+          : "relative overflow-x-auto"
       }
     >
       <table
