@@ -37,6 +37,7 @@ import type {
   NewFolder,
 } from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
+import type { TerminalState, TerminalWay } from "@/services/terminal/terminal.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type {
   Arrivals,
@@ -109,6 +110,7 @@ export interface Calls extends SignedCalls {
   measureFiles: [{ root: string; paths: string[] }, Measured]
   moveFiles: [{ root: string; paths: string[]; to: FolderPlace; attempt: string }, { job: string }]
   deleteFiles: [{ root: string; paths: string[]; attempt: string }, { job: string }]
+  terminal: [undefined, TerminalState]
 }
 
 export type Method = keyof Calls
@@ -152,6 +154,8 @@ export interface Client {
    * of the file is there then.
    */
   send: (piece: Piece) => Promise<Sent>
+  /** Null for the node of the desktop app, whose machine has a terminal of its own. */
+  terminal: TerminalWay | null
   /** Calls `changed` when the node did something. Returns how to stop. */
   watch(changed: () => void): () => void
 }

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { PathPicker } from "@/components/PathPicker"
 import { Button, INPUT_CLASS, Pill, Problem, SelectBox, Spinner, Switch } from "@/components/ui"
 import { useDrafts } from "@/hooks/useDrafts"
+import { useClient } from "@/providers/ClientProvider"
 import { useOptionProblem, useSetOptions } from "@/services/options/options.hook"
 import type { Option, OptionValue } from "@/services/options/options.type"
 import { isChanged, readValue, written } from "@/utils/options"
@@ -26,6 +27,7 @@ function useShownDefault(option: Option): string {
 
 export function OptionRow({ option }: { option: Option }) {
   const { t } = useTranslation()
+  const { desktop } = useClient()
   const set = useSetOptions()
   const id = useId()
   const shownDefault = useShownDefault(option)
@@ -53,10 +55,42 @@ export function OptionRow({ option }: { option: Option }) {
         </p>
       </div>
       <div className='flex flex-col gap-1'>
-        <OptionControl id={id} option={option} change={change} busy={set.isPending} />
+        {option.onMachine && !desktop ? (
+          <FixedOption id={id} option={option} />
+        ) : (
+          <OptionControl id={id} option={option} change={change} busy={set.isPending} />
+        )}
         {set.error && <Problem>{set.error.message}</Problem>}
       </div>
     </div>
+  )
+}
+
+/** The value of an option that only a person at the node's machine changes. */
+function FixedOption({ id, option }: { id: string; option: Option }) {
+  const { t } = useTranslation()
+  return (
+    <>
+      {option.kind === "flag" ? (
+        <div className='flex items-center gap-2'>
+          <Switch
+            id={id}
+            labelledBy={`${id}-label`}
+            on={option.value === true}
+            change={() => {}}
+            disabled
+          />
+          <span className='text-sm text-muted'>
+            {option.value ? t("settings.on") : t("settings.off")}
+          </span>
+        </div>
+      ) : (
+        <output id={id} className='whitespace-pre-wrap wrap-anywhere'>
+          {written(option.value, option.kind) || t("settings.notSet")}
+        </output>
+      )}
+      <p className='m-0 text-xs text-muted'>{t("settings.onMachine")}</p>
+    </>
   )
 }
 

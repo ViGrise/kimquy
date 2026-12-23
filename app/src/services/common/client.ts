@@ -88,6 +88,7 @@ async function desktopClient(): Promise<Client> {
         }).catch(fail)
         return sent(answer.status, answer.body)
       },
+      terminal: { browse: () => run("open_remote_terminal", { url: remote }) },
       watch: lookAgain,
     }
   }
@@ -125,6 +126,7 @@ async function desktopClient(): Promise<Client> {
       if (answer.here === undefined) throw new NodeAway("an earlier piece is being written")
       return answer.here
     },
+    terminal: null,
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())
@@ -185,6 +187,13 @@ const put = ({ id, at, data, progress, signal }: Piece): Promise<Sent> =>
     request.send(data)
   })
 
+/** A socket to a shell of the node's machine, beside the page's own address. */
+const openTerminal = () => {
+  const address = new URL("/api/terminal", window.location.href)
+  address.protocol = address.protocol === "https:" ? "wss:" : "ws:"
+  return new WebSocket(address)
+}
+
 async function webClient(): Promise<Client> {
   await signIn()
   const download = async (href: string, name = "") => {
@@ -214,6 +223,7 @@ async function webClient(): Promise<Client> {
         }
       : null,
     send: put,
+    terminal: { connect: openTerminal },
     watch: lookAgain,
   }
 }

@@ -29,6 +29,8 @@ export interface Option {
   live: boolean
   /** Why the node refuses an on-off option turned the other way; null when it may be. */
   blocked: string | null
+  /** Whether only the configuration file on the node's machine changes it. */
+  onMachine?: boolean
 }
 
 /** How a change of the configuration file took effect. */

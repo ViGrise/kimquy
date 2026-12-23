@@ -33,6 +33,7 @@ const PATHS = {
   columns: "M4 5h16v14H4zM9.5 5v14M14.5 5v14",
   list: "M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z",
   transfer: "M8 4v15M3 14l5 5 5-5M16 20V5M11 10l5-5 5 5",
+  terminal: "M3 5h18v14H3zM7 9.5l3 2.5-3 2.5M12.5 15h4.5",
   restart: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
 } as const
 

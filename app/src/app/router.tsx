@@ -7,6 +7,7 @@ import NetworkPage from "@/app/network"
 import NotFoundPage from "@/app/not-found"
 import OverviewPage from "@/app/overview"
 import SettingsPage from "@/app/settings"
+import TerminalPage from "@/app/terminal"
 import TransfersPage from "@/app/transfers"
 import { ROUTER } from "@/config/router"
 import Layout from "./layout"
@@ -26,6 +27,7 @@ export default function Router() {
         <Route path={ROUTER.PUBLISHING} element={<Navigate to={ROUTER.CATALOGS} replace />} />
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />
         <Route path={ROUTER.NETWORK_TAB} element={<NetworkPage />} />
+        <Route path={ROUTER.TERMINAL} element={<TerminalPage />} />
         <Route path={ROUTER.SETTINGS} element={<SettingsPage />} />
         <Route path={ROUTER.SETTINGS_TAB} element={<SettingsPage />} />
         <Route path={ROUTER.NOT_FOUND} element={<NotFoundPage />} />

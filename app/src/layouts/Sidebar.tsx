@@ -7,6 +7,7 @@ import { Icon, Mark } from "@/components/ui"
 import { NAV, ROUTER } from "@/config/router"
 import { useCopy } from "@/hooks/useCopy"
 import type { AppState, Overview } from "@/services/node/node.type"
+import { useTerminal } from "@/services/terminal/terminal.hook"
 import { useTransfers } from "@/services/transfers/transfers.hook"
 import { number } from "@/utils/format"
 
@@ -39,6 +40,7 @@ export function Sidebar({
         ? t("layout.state.starting")
         : t("layout.state.stopped")
   const transfers = useTransfers({ live: false, enabled: online })
+  const terminal = useTerminal(online)
   const current = NAV.find((item) =>
     [item.to, ...(item.also ?? [])].some((route) => matchPath(route, pathname)),
   )
@@ -58,7 +60,7 @@ export function Sidebar({
         aria-label={t("layout.nav.label")}
         className='flex flex-col max-md:min-w-0 max-md:flex-1 max-md:flex-row max-md:overflow-x-auto'
       >
-        {NAV.map((item) => {
+        {NAV.filter((item) => !item.terminal || terminal.data?.enabled).map((item) => {
           const shown = item === current
           return (
             <NavLink

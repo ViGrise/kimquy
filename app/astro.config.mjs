@@ -44,7 +44,7 @@ export default defineConfig({
     server: {
       strictPort: true,
       watch: { ignored: ["**/src-tauri/**"] },
-      proxy: node ? { "/api": node } : undefined,
+      proxy: node ? { "/api": { target: node, ws: true } } : undefined,
     },
     // The pages run in the webview of the system, and in any current browser.
     build: { target: "es2022", assetsInlineLimit: 0 },

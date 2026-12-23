@@ -15,6 +15,7 @@ import type { Browsed } from "@/services/paths/paths.type"
 import type { FolderInside } from "@/services/publishing/publishing.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type { Calls, Client } from "./client.type"
+import { sampleSocket } from "./sample.terminal"
 
 const now = () => Math.floor(Date.now() / 1000)
 /** Stands for a key or a request, in base64. */
@@ -312,6 +313,16 @@ const startingOptions = (): Option[] => [
     '"full" keeps every file whole, as ordinary files, within the quota.',
     { choices: ["none", "full"] },
   ),
+  {
+    ...option(
+      "web.terminal",
+      "flag",
+      true,
+      "Whether people with the access token may open a shell of this machine in the web interface.",
+      { origin: "node", fallback: false, live: true },
+    ),
+    onMachine: true,
+  },
   option(
     "guest.listen",
     "address",
@@ -643,6 +654,10 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     addFolder: () => live,
     placeFolder: () => live,
     removeFolder: () => live,
+    terminal: () => ({
+      enabled: new URLSearchParams(window.location.search).get("terminal") !== "off",
+      config: "/home/library/kimquy/kimquy.toml",
+    }),
     fileRoots: () => ROOTS,
     listFiles: ({ root, path = "" }) => disk.list(root, path),
     makeFolder: ({ root, path }) => disk.add(`${root}/${path}`, null),
@@ -851,6 +866,7 @@ export function sampleClient(): Client {
       : null,
     keep: desktop ? null : async () => true,
     send: async ({ at, data }) => at + data.size,
+    terminal: desktop ? null : { connect: sampleSocket },
     watch: () => () => {},
   }
 }
