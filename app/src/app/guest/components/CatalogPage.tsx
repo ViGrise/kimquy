@@ -79,8 +79,16 @@ const Homepage = ({ address }: { address: string }) =>
 
 function Health({ catalog }: { catalog: GuestCatalog }) {
   const { t } = useTranslation()
-  const health = useGuestHealth(catalog.id).data
-  if (!health || health.checked === 0) return null
+  const { data: health, error } = useGuestHealth(catalog.id)
+  if (catalog.files === 0 || health?.checked === 0) return null
+  if (!health) {
+    return (
+      <Panel>
+        <PanelTitle>{t("catalog.health.title")}</PanelTitle>
+        {error ? <Problem>{error.message}</Problem> : <Loading text={t("catalog.pieces.asking")} />}
+      </Panel>
+    )
+  }
   return (
     <Panel>
       <PanelTitle

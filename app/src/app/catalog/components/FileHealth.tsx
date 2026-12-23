@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { FileLabel } from "@/components/FileLabel"
 import { SpreadBar } from "@/components/SpreadBar"
-import { type Column, DataTable, Panel, PanelTitle } from "@/components/ui"
+import { type Column, DataTable, Loading, Panel, PanelTitle, Problem } from "@/components/ui"
 import { useStatus } from "@/services/node/node.hook"
 import type { Catalog, FileHealth as Health } from "@/services/node/node.type"
 import { number } from "@/utils/format"
@@ -9,8 +9,16 @@ import { number } from "@/utils/format"
 /** How many files of a catalog have enough live pieces, and which have the fewest. */
 export function FileHealth({ catalog }: { catalog: Catalog }) {
   const { t } = useTranslation()
-  const status = useStatus(catalog.id).data
-  if (!status || status.checked === 0) return null
+  const { data: status, error } = useStatus(catalog.id)
+  if (catalog.kind !== "content" || catalog.entries === 0 || status?.checked === 0) return null
+  if (!status) {
+    return (
+      <Panel>
+        <PanelTitle>{t("catalog.health.title")}</PanelTitle>
+        {error ? <Problem>{error.message}</Problem> : <Loading text={t("catalog.pieces.asking")} />}
+      </Panel>
+    )
+  }
   const { spread, checked, files, listed, belowTarget } = status
   const columns: Column<Health>[] = [
     {

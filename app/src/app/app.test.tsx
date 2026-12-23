@@ -590,6 +590,19 @@ test("a guest looks through a catalog and downloads only what is offered", async
   expect(screen.queryByRole("navigation")).toBeNull()
 })
 
+test("a guest is told that the health of a catalog is still being asked", async () => {
+  const sample = sampleGuestClient()
+  const client: typeof sample = {
+    ...sample,
+    call: async (method, params) =>
+      method === "health" ? (null as never) : sample.call(method, params),
+  }
+  window.history.replaceState(null, "", `/catalog/${"05".repeat(32)}`)
+  render(<GuestApp client={client} />)
+  const panel = (await screen.findByRole("heading", { name: "File health" })).closest("section")
+  expect(within(panel as HTMLElement).getByText("Asking its holders")).toBeTruthy()
+})
+
 test("a guest sees the node by numbers alone, and chooses the theme", async () => {
   const stop = followAppearance()
   window.history.replaceState(null, "", "/node")

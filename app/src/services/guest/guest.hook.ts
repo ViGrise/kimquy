@@ -10,7 +10,7 @@ const GUEST_QUERY_KEY = {
 }
 
 /** How soon the health of a catalog is asked again while the node finds it out, in milliseconds. */
-const HEALTH_AGAIN = 5_000
+const HEALTH_AGAIN = 1_500
 
 export function useGuestCatalogs() {
   const client = useGuestClient()
