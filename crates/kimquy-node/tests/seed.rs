@@ -91,7 +91,9 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
   while !read.is_finished() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     let details = node.file_transfer(content, Flow::Seeding)?;
-    seeding = details.filter(|d| d.transfer.up > 0).or(seeding);
+    // The rate outlasts the peer, which leaves as soon as it has the file.
+    let seen = details.filter(|d| d.transfer.up > 0 && !d.peers.is_empty());
+    seeding = seen.or(seeding);
   }
   let seeding = seeding.ok_or("the node was never seen to seed")?;
   assert_eq!(seeding.peers.len(), 1, "{seeding:?}");
