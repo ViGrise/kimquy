@@ -490,6 +490,14 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       const restart = options.filter((o) => o.name in changed && !o.live).map((o) => o.name)
       return { effect: restart.length ? "restartNeeded" : "live", restart }
     },
+    checkOptions: ({ options: typed }) => {
+      const wrong = Object.entries(typed).find(
+        ([name, value]) =>
+          typeof value === "string" && options.find((o) => o.name === name)?.kind === "count",
+      )
+      const error = wrong ? `${wrong[0]} must be a whole number of at least 1` : null
+      return { ok: !error, error }
+    },
     restart: () => ({ effect: "restarting", restart: [] }),
     configText: () => ({
       path: "/home/library/kimquy/kimquy.toml",

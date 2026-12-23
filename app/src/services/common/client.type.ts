@@ -51,6 +51,7 @@ export interface Calls extends SignedCalls {
   search: [SearchQuery, Hit[]]
   options: [{ catalog?: string }, Option[]]
   setOptions: [{ catalog?: string; options: Record<string, OptionValue> }, Changed]
+  checkOptions: [{ catalog?: string; options: Record<string, OptionValue> }, ConfigCheck]
   configText: [undefined, ConfigText]
   checkConfig: [{ text: string }, ConfigCheck]
   writeConfig: [{ text: string }, Changed]

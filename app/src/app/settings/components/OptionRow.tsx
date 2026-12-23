@@ -3,9 +3,9 @@ import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { PathPicker } from "@/components/PathPicker"
 import { Button, INPUT_CLASS, Pill, Problem, SelectBox, Spinner, Switch } from "@/components/ui"
-import { useSetOptions } from "@/services/options/options.hook"
+import { useOptionProblem, useSetOptions } from "@/services/options/options.hook"
 import type { Option, OptionValue } from "@/services/options/options.type"
-import { readValue, written } from "@/utils/options"
+import { isChanged, readValue, written } from "@/utils/options"
 import { HINTS } from "../settings.constant"
 
 /** The default of an option, as the helper text names it. */
@@ -28,10 +28,6 @@ export function OptionRow({ option }: { option: Option }) {
   const set = useSetOptions()
   const id = useId()
   const shownDefault = useShownDefault(option)
-  // A file may set an option to its default, which changes nothing.
-  const changed =
-    option.origin !== "default" &&
-    written(option.value, option.kind) !== written(option.default, option.kind)
   const change = (value: OptionValue, saved?: () => void) =>
     set.mutate(
       {
@@ -47,7 +43,7 @@ export function OptionRow({ option }: { option: Option }) {
           <label htmlFor={id} id={`${id}-label`} className='font-semibold break-all'>
             {option.name}
           </label>
-          {changed && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
+          {isChanged(option) && <Pill tone='good'>{t("settings.changedPill")}</Pill>}
           {!option.live && <Pill tone='neutral'>{t("settings.restartPill")}</Pill>}
         </div>
         {option.about && <p className='mt-0.5 text-sm text-muted'>{option.about}</p>}
@@ -83,6 +79,7 @@ function OptionControl({
   const [draft, setText] = useState<string>()
   const text = draft ?? shown
   const edited = text !== shown
+  const problem = useOptionProblem(option.name, edited ? readValue(text, option.kind) : undefined)
   const reset = option.origin !== "default" && (
     <Button disabled={busy} onClick={() => change(null, () => setText(undefined))}>
       {t("settings.useDefault")}
@@ -131,46 +128,59 @@ function OptionControl({
 
   const hint = HINTS[option.kind]
   const save = () => change(readValue(text, option.kind), () => setText(undefined))
+  const checked = {
+    "aria-invalid": problem !== undefined,
+    "aria-describedby": problem ? `${id}-problem` : undefined,
+  }
   return (
-    <div className='flex items-start gap-2'>
-      <div className='flex min-w-0 flex-1 items-center gap-2'>
-        {option.kind === "list" ? (
-          <textarea
-            id={id}
-            value={text}
-            rows={Math.max(2, Math.min(6, text.split("\n").length + 1))}
-            placeholder={t("settings.listPlaceholder")}
-            spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
-            className={twMerge(INPUT_CLASS, "py-1.5 font-mono text-sm")}
-          />
+    <div className='flex flex-col gap-1'>
+      <div className='flex items-start gap-2'>
+        <div className='flex min-w-0 flex-1 items-center gap-2'>
+          {option.kind === "list" ? (
+            <textarea
+              id={id}
+              value={text}
+              rows={Math.max(2, Math.min(6, text.split("\n").length + 1))}
+              placeholder={t("settings.listPlaceholder")}
+              spellCheck={false}
+              {...checked}
+              onChange={(e) => setText(e.target.value)}
+              className={twMerge(INPUT_CLASS, "py-1.5 font-mono text-sm", problem && "border-bad")}
+            />
+          ) : (
+            <input
+              id={id}
+              type='text'
+              inputMode={
+                option.kind === "count" || option.kind === "seconds" ? "numeric" : undefined
+              }
+              value={text}
+              placeholder={hint?.placeholder ?? t("settings.notSet")}
+              spellCheck={false}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && edited && !problem) save()
+              }}
+              {...checked}
+              className={twMerge(INPUT_CLASS, problem && "border-bad")}
+            />
+          )}
+          {(option.kind === "file" || option.kind === "folder") && (
+            <PathPicker kind={option.kind} value={text} change={setText} />
+          )}
+          {hint?.suffix && <span className='text-sm text-muted'>{t("settings.seconds")}</span>}
+        </div>
+        {edited ? (
+          <Button look='main' loading={busy} disabled={!!problem} onClick={save}>
+            {t("common.save")}
+          </Button>
         ) : (
-          <input
-            id={id}
-            type='text'
-            inputMode={option.kind === "count" || option.kind === "seconds" ? "numeric" : undefined}
-            value={text}
-            placeholder={hint?.placeholder ?? t("settings.notSet")}
-            spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && edited) save()
-            }}
-            className={INPUT_CLASS}
-          />
+          reset
         )}
-        {(option.kind === "file" || option.kind === "folder") && (
-          <PathPicker kind={option.kind} value={text} change={setText} />
-        )}
-        {hint?.suffix && <span className='text-sm text-muted'>{t("settings.seconds")}</span>}
       </div>
-      {edited ? (
-        <Button look='main' loading={busy} onClick={save}>
-          {t("common.save")}
-        </Button>
-      ) : (
-        reset
-      )}
+      <p id={`${id}-problem`} aria-live='polite' className='text-sm text-bad-ink empty:hidden'>
+        {problem}
+      </p>
     </div>
   )
 }

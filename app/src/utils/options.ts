@@ -1,4 +1,4 @@
-import type { OptionKind, OptionValue } from "@/services/options/options.type"
+import type { Option, OptionKind, OptionValue } from "@/services/options/options.type"
 
 const BINARY = [
   ["TiB", 2 ** 40],
@@ -45,3 +45,11 @@ export const isChanging = (
   set: { isPending: boolean; variables?: { options: Record<string, OptionValue> } },
   name: string,
 ) => set.isPending && name in (set.variables?.options ?? {})
+
+/** The group of an option, which is its table in the configuration file. */
+export const groupOf = (name: string) => name.split(".")[0] ?? ""
+
+/** Whether an option differs from its default. A file may set it to that. */
+export const isChanged = (option: Option) =>
+  option.origin !== "default" &&
+  written(option.value, option.kind) !== written(option.default, option.kind)

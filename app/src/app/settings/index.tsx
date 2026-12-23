@@ -1,59 +1,70 @@
 import { twMerge } from "tailwind-merge"
-import { type KeyboardEvent, useId, useState } from "react"
+import { type KeyboardEvent, useEffect, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useParams } from "react-router"
 import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { Field, Loading, Page, Panel, Problem, Segmented } from "@/components/ui"
 import { ROUTER, settingsPath } from "@/config/router"
 import { useOptions } from "@/services/options/options.hook"
+import { groupOf } from "@/utils/options"
 import { FileEditor } from "./components/FileEditor"
 import { General } from "./components/General"
 import { Keys } from "./components/Keys"
-import { OptionRow } from "./components/OptionRow"
-import { GROUPS } from "./settings.constant"
+import { OptionGroups, OptionTab } from "./components/OptionList"
+import { TABS, type OptionTab as TabName } from "./settings.constant"
 
-/** The tabs before the groups of options. */
+/** The tabs before those of the options. */
 const GENERAL = "general"
 const KEYS = "keys"
 
-const groupOf = (name: string) => name.split(".")[0] ?? ""
-const order = (group: string) => {
-  const place = (GROUPS as readonly string[]).indexOf(group)
-  return place === -1 ? GROUPS.length : place
+const OPTION_TABS = Object.keys(TABS) as TabName[]
+const NAMED: readonly string[] = Object.values(TABS).flat()
+
+/** The groups a tab shows, of those the node has. */
+const groupsOf = (tab: TabName, known: string[]): string[] => [
+  ...TABS[tab].filter((group) => known.includes(group)),
+  ...(tab === "upkeep" ? known.filter((group) => !NAMED.includes(group)) : []),
+]
+
+/** The tab an address names, which may name a group of options in it. */
+function tabOf(place: string): string {
+  if ([GENERAL, KEYS, ...OPTION_TABS].includes(place)) return place
+  const holds = (tab: TabName) => (TABS[tab] as readonly string[]).includes(place)
+  return OPTION_TABS.find(holds) ?? GENERAL
 }
 
 export default function SettingsPage() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const options = useOptions()
   const [words, setWords] = useState("")
   const [mode, setMode] = useState<"options" | "file">("options")
-  const all = options.data ?? []
-  const groups = [
-    GENERAL,
-    KEYS,
-    ...[...new Set(all.map((o) => groupOf(o.name)))].sort((a, b) => order(a) - order(b)),
-  ]
-  const { tab = GENERAL } = useParams()
+  const { tab: place = GENERAL } = useParams()
   const navigate = useNavigate()
-  const setTab = (group: string) =>
-    navigate(group === GENERAL ? ROUTER.SETTINGS : settingsPath(group), { replace: true })
-  const active = groups.includes(tab) ? tab : GENERAL
+  const setTab = (tab: string) =>
+    navigate(tab === GENERAL ? ROUTER.SETTINGS : settingsPath(tab), { replace: true })
+  const tabs = [GENERAL, KEYS, ...OPTION_TABS]
+  const active = tabOf(place)
+  const optionTab = OPTION_TABS.find((tab) => tab === active)
+  const all = options.data ?? []
+  const known = [...new Set(all.map((o) => groupOf(o.name)))]
   const query = words.trim().toLowerCase()
   const found = query
     ? all.filter((o) => `${o.name} ${o.about ?? ""}`.toLowerCase().includes(query))
-    : all.filter((o) => groupOf(o.name) === active)
-  const shownGroups = [...new Set(found.map((o) => groupOf(o.name)))]
+    : []
   const tabsId = useId()
-  const title = (group: string) => {
-    const key = `settings.groups.${group}`
-    return i18n.exists(key) ? t(key) : group
-  }
+
+  const loaded = !!options.data
+  useEffect(() => {
+    if (loaded && place !== active) {
+      document.getElementById(`settings-${place}`)?.scrollIntoView?.({ block: "start" })
+    }
+  }, [loaded, place, active])
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
     if (!step) return
     event.preventDefault()
-    const next = groups[(groups.indexOf(active) + step + groups.length) % groups.length]
+    const next = tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length]
     if (!next) return
     setTab(next)
     document.getElementById(`${tabsId}-${next}`)?.focus()
@@ -99,25 +110,25 @@ export default function SettingsPage() {
               aria-label={t("settings.groupsLabel")}
               className='mb-3 flex flex-wrap border-b border-line'
             >
-              {groups.map((group) => (
+              {tabs.map((tab) => (
                 <button
-                  key={group}
-                  id={`${tabsId}-${group}`}
+                  key={tab}
+                  id={`${tabsId}-${tab}`}
                   type='button'
                   role='tab'
-                  aria-selected={group === active}
+                  aria-selected={tab === active}
                   aria-controls={`${tabsId}-panel`}
-                  tabIndex={group === active ? 0 : -1}
-                  onClick={() => setTab(group)}
+                  tabIndex={tab === active ? 0 : -1}
+                  onClick={() => setTab(tab)}
                   onKeyDown={moveTab}
                   className={twMerge(
                     "-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-semibold whitespace-nowrap",
-                    group === active
+                    tab === active
                       ? "border-accent text-ink"
                       : "border-transparent text-muted hover:text-ink",
                   )}
                 >
-                  {title(group)}
+                  {t(`settings.tabs.${tab}`)}
                 </button>
               ))}
             </div>
@@ -131,16 +142,20 @@ export default function SettingsPage() {
           >
             {!query && active === GENERAL && <General />}
             {!query && active === KEYS && <Keys />}
-            {shownGroups.map((group) => (
-              <section key={group} className='mb-4 last:mb-0'>
-                {query && <h3 className='mb-1 font-display font-bold'>{title(group)}</h3>}
-                {found
-                  .filter((o) => groupOf(o.name) === group)
-                  .map((option) => (
-                    <OptionRow key={option.name} option={option} />
-                  ))}
-              </section>
-            ))}
+            {!query && optionTab && options.data && (
+              <OptionTab
+                key={optionTab}
+                groups={groupsOf(optionTab, known)}
+                options={all.filter((o) => groupsOf(optionTab, known).includes(groupOf(o.name)))}
+              />
+            )}
+            {query && (
+              <OptionGroups
+                groups={OPTION_TABS.flatMap((tab) => groupsOf(tab, known))}
+                options={found}
+                titled
+              />
+            )}
           </div>
         </Panel>
       )}

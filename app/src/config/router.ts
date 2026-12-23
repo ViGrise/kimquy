@@ -30,7 +30,7 @@ export type NetworkTab = "invites" | "contacts" | "relays"
 
 export const networkPath = (tab: NetworkTab) => ROUTER.NETWORK_TAB.replace(":tab", tab)
 
-/** The keys, or a group of options, on the settings page. */
+/** A tab of the settings page, or a group of options in one. */
 export const settingsPath = (tab: string) => ROUTER.SETTINGS_TAB.replace(":tab", tab)
 
 /** The transfers of one peer, by its public key or IP address. */

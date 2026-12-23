@@ -1,14 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useChangeNotice } from "@/hooks/useChangeNotice"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import { useClient } from "@/providers/ClientProvider"
-import { NODE_SCOPE } from "./options.constant"
-import { checkConfig, getConfigText, listOptions, setOptions, writeConfig } from "./options.service"
+import { CHECK_DELAY, NODE_SCOPE } from "./options.constant"
+import {
+  checkConfig,
+  checkOptions,
+  getConfigText,
+  listOptions,
+  setOptions,
+  writeConfig,
+} from "./options.service"
 import type { Option, OptionValue } from "./options.type"
 
 export const OPTIONS_QUERY_KEY = {
   ALL: ["options"] as const,
   SCOPE: (catalog?: string) => ["options", catalog ?? NODE_SCOPE] as const,
   CONFIG_TEXT: ["options", "configText"] as const,
+  CHECK_VALUE: (name: string, value: OptionValue) => ["options", "check", name, value] as const,
   CHECK: (text: string) => ["options", "check", text] as const,
 }
 
@@ -71,6 +80,27 @@ export function useConfigText() {
     queryKey: OPTIONS_QUERY_KEY.CONFIG_TEXT,
     queryFn: () => getConfigText(client),
   })
+}
+
+/**
+ * Why the node would refuse the value a person types for the option `name`,
+ * once they pause; undefined while it is not known or the node accepts it.
+ * `typed` is undefined while nothing is.
+ */
+export function useOptionProblem(name: string, typed: OptionValue | undefined) {
+  const client = useClient()
+  const asked = JSON.stringify(typed)
+  const settled = useDebouncedValue(asked, CHECK_DELAY)
+  const value = settled === undefined ? null : (JSON.parse(settled) as OptionValue)
+  const check = useQuery({
+    queryKey: OPTIONS_QUERY_KEY.CHECK_VALUE(name, value),
+    queryFn: () => checkOptions(client, { [name]: value }),
+    enabled: settled !== undefined,
+    // The answer depends on the other options, too.
+    gcTime: 0,
+    meta: { live: false },
+  })
+  return settled === asked && asked !== undefined ? (check.data?.error ?? undefined) : undefined
 }
 
 /** Whether the node would accept `text` as its configuration file; asked once text is given. */

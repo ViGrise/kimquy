@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { geoEqualEarth } from "d3-geo"
+import { readFileSync } from "node:fs"
 import { afterEach, expect, test, vi } from "vitest"
 import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
@@ -18,11 +19,12 @@ import { followAppearance } from "@/utils/appearance"
 import { fileIcon } from "@/utils/fileType"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
-import { readValue } from "@/utils/options"
+import { groupOf, readValue } from "@/utils/options"
 import { compare } from "@/utils/sort"
 import { App } from "."
 import { GuestApp } from "./guest"
 import { MOST_ZOOM, clustersOf, pointOf } from "./network/map"
+import { ADVANCED, TABS } from "./settings/settings.constant"
 
 type Asked = [method: string, params: unknown]
 
@@ -961,4 +963,40 @@ test("the overview says so when nothing needs attention, and not beside a remind
   answers.keys = { nodeKey: "/node.key", catalogs: [] }
   show(client())
   expect(await screen.findByText(none)).toBeTruthy()
+})
+
+test("every group of options has a tab and a name, and every fold holds options that exist", () => {
+  const example = readFileSync("../config/kimquy.toml", "utf8")
+  const names: string[] = []
+  let table = ""
+  for (const line of example.split("\n")) {
+    table = line.match(/^#?\[([^[\]]+)\]$/)?.[1] ?? table
+    const option = line.match(/^#?([a-z_]+) = /)?.[1]
+    if (option && !line.startsWith("#[")) names.push(`${table}.${option}`)
+  }
+  const groups = new Set(names.map(groupOf).filter((group) => /^[a-z_]+$/.test(group)))
+  groups.delete("path")
+  const named: string[] = Object.values(TABS).flat()
+  expect([...groups].filter((group) => !named.includes(group))).toEqual([])
+  const texts = enUS as Record<string, string>
+  expect(named.filter((group) => !texts[`settings.groups.${group}`])).toEqual([])
+  expect(ADVANCED.filter((name) => !names.includes(name))).toEqual([])
+})
+
+test("a value is checked while it is typed, before it can be saved", async () => {
+  const [client, asked] = recording()
+  show(client, "/settings/guest")
+  expect(
+    (await screen.findByRole("tab", { name: "Web and guests" })).getAttribute("aria-selected"),
+  ).toBe("true")
+  fireEvent.click(await screen.findByText(/^Advanced/))
+  const field = await screen.findByLabelText("guest.downloads_at_once")
+  fireEvent.change(field, { target: { value: "many" } })
+  expect(await screen.findByText(/must be a whole number/)).toBeTruthy()
+  expect(field.getAttribute("aria-invalid")).toBe("true")
+  const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  fireEvent.change(field, { target: { value: "4" } })
+  await waitFor(() => expect(save.disabled).toBe(false))
+  expect(sent(asked, "setOptions")).toBeUndefined()
 })

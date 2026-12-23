@@ -2,8 +2,8 @@ import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button, Loading, Note, Panel, Problem } from "@/components/ui"
 import { useDebouncedValue } from "@/hooks/useDebouncedValue"
+import { CHECK_DELAY } from "@/services/options/options.constant"
 import { useConfigCheck, useConfigText, useWriteConfig } from "@/services/options/options.hook"
-import { CHECK_DELAY } from "../settings.constant"
 
 /** The configuration file as text, checked as it is typed and saved only when the node accepts it. */
 export function FileEditor() {

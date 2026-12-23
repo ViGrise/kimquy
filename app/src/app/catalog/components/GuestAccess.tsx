@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { Panel, PanelTitle, Problem, Select, Toggle } from "@/components/ui"
-import { ROUTER } from "@/config/router"
+import { settingsPath } from "@/config/router"
 import type { Catalog } from "@/services/node/node.type"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
 import { isChanging } from "@/utils/options"
@@ -51,7 +51,7 @@ export function GuestAccess({ catalog }: { catalog: Catalog }) {
       {shown && !page && (
         <p className='mt-3 text-sm text-warn-ink'>
           {t("catalog.guest.noPage")}{" "}
-          <Link to={ROUTER.SETTINGS} className='font-semibold underline'>
+          <Link to={settingsPath("guest")} className='font-semibold underline'>
             {t("settings.title")}
           </Link>
         </p>

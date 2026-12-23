@@ -10,6 +10,11 @@ export const setOptions = (
   catalog?: string,
 ): Promise<Changed> => client.call("setOptions", catalog ? { catalog, options } : { options })
 
+export const checkOptions = (
+  client: Client,
+  options: Record<string, OptionValue>,
+): Promise<ConfigCheck> => client.call("checkOptions", { options })
+
 export const getConfigText = (client: Client): Promise<ConfigText> =>
   client.call("configText", undefined)
 
