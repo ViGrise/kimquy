@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router"
 import CatalogPage from "@/app/catalog"
 import CatalogsPage from "@/app/catalogs"
 import ExplorePage from "@/app/explore"
+import FilesPage from "@/app/files"
 import NetworkPage from "@/app/network"
 import NotFoundPage from "@/app/not-found"
 import OverviewPage from "@/app/overview"
@@ -20,6 +21,7 @@ export default function Router() {
         <Route path={ROUTER.CATALOG} element={<CatalogPage />} />
         <Route path={ROUTER.CATALOG_TAB} element={<CatalogPage />} />
         <Route path={ROUTER.CATALOGS} element={<CatalogsPage />} />
+        <Route path={ROUTER.FILES} element={<FilesPage />} />
         <Route path={ROUTER.TRANSFERS} element={<TransfersPage />} />
         <Route path={ROUTER.PUBLISHING} element={<Navigate to={ROUTER.CATALOGS} replace />} />
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />

@@ -19,9 +19,9 @@ import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePlaceFolder, usePublishFile } from "@/services/publishing/publishing.hook"
 import type { Folder } from "@/services/publishing/publishing.type"
-import type { Chosen } from "@/services/uploads/uploads.type"
+import type { Chosen, FolderDestination } from "@/services/uploads/uploads.type"
 import { catalogName } from "@/utils/catalog"
-import { fileName } from "@/utils/format"
+import { fullPath, lastName } from "@/utils/paths"
 
 /** Creates a catalog, then opens its page. */
 export function CatalogDialog({
@@ -282,38 +282,46 @@ export function FileDialog({
   )
 }
 
-/** Sends files of this computer into a publish folder on the node's machine. */
-export function AddFilesDialog({ folder, close }: { folder: Folder; close: () => void }) {
+/** Sends files of this computer into a folder on the node's machine. */
+export function AddFilesDialog({
+  to,
+  files: dropped = [],
+  close,
+}: {
+  to: FolderDestination
+  /** Files that are chosen already. */
+  files?: Chosen[]
+  close: () => void
+}) {
   const { t } = useTranslation()
   const upload = useUpload()
-  const [files, setFiles] = useState<Chosen[]>([])
+  const [files, setFiles] = useState(dropped)
   const [draft, setDraft] = useLicenseDraft("")
-  const claim = claimOf(draft)
+  const publishes = "publishFolder" in to
+  const { path, folder } = publishes ? to.publishFolder : to.folder
+  const claim = publishes ? claimOf(draft) : undefined
   return (
     <Modal title={t("upload.addFiles")} close={close}>
       <div className='flex flex-col gap-3'>
         <p className='text-sm text-muted'>
-          {t("upload.addNote")} <bdi className='break-all text-ink'>{folder.path}</bdi>
+          {t("upload.addNote")} <bdi className='break-all text-ink'>{fullPath(path, folder)}</bdi>
         </p>
         <ChooseFiles chosen={files} change={setFiles} />
-        <LicenseFields
-          label={t("publishing.file.license")}
-          none={t("upload.folderLicense")}
-          draft={draft}
-          change={setDraft}
-        />
+        {publishes && (
+          <LicenseFields
+            label={t("publishing.file.license")}
+            none={t("upload.folderLicense")}
+            draft={draft}
+            change={setDraft}
+          />
+        )}
         <div className='flex items-center justify-between gap-4'>
-          <p className='text-sm text-muted'>{t("publishing.file.mayShare")}</p>
+          <p className='text-sm text-muted'>{publishes && t("publishing.file.mayShare")}</p>
           <Button
             look='main'
-            disabled={files.length === 0 || (!!draft.license && !claim)}
+            disabled={files.length === 0 || (publishes && !!draft.license && !claim)}
             onClick={() => {
-              upload({
-                to: { publishFolder: { path: folder.path, folder: "" } },
-                label: fileName(folder.path.replaceAll("\\", "/")),
-                claim,
-                files,
-              })
+              upload({ to, label: lastName(folder || path), claim, files })
               close()
             }}
           >

@@ -7,6 +7,7 @@ export enum ROUTER {
   CATALOG = "/catalog/:id",
   CATALOG_TAB = "/catalog/:id/:tab",
   CATALOGS = "/catalogs",
+  FILES = "/files",
   TRANSFERS = "/transfers",
   /** Leads to the catalogs, whose pages publish. */
   PUBLISHING = "/publishing",
@@ -25,6 +26,10 @@ export const catalogPath = (id: string, tab?: CatalogTab) =>
   tab
     ? ROUTER.CATALOG_TAB.replace(":id", id).replace(":tab", tab)
     : ROUTER.CATALOG.replace(":id", id)
+
+/** A folder on the page of files: `path` below the folder at the full path `root`. */
+export const filesPath = (root: string, path = "") =>
+  `${ROUTER.FILES}?${new URLSearchParams({ root, ...(path && { path }) })}`
 
 /** The parts of the network page after its overview. */
 export type NetworkTab = "invites" | "contacts" | "relays"
@@ -57,6 +62,7 @@ export const NAV: NavItem[] = [
     icon: "list",
     also: [ROUTER.CATALOG, ROUTER.CATALOG_TAB],
   },
+  { to: ROUTER.FILES, name: "layout.nav.files", icon: "folder" },
   { to: ROUTER.TRANSFERS, name: "layout.nav.transfers", icon: "transfer" },
   { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes", also: [ROUTER.NETWORK_TAB] },
   { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear", also: [ROUTER.SETTINGS_TAB] },

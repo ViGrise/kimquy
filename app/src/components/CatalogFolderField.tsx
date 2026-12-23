@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Button, Field, Icon, Loading, Modal, Problem } from "@/components/ui"
+import { FolderChoice } from "@/components/FolderChoice"
+import { Button, Field, Modal } from "@/components/ui"
 import { useFolder } from "@/services/catalogs/catalogs.hook"
 import type { Catalog } from "@/services/node/node.type"
 import { catalogName } from "@/utils/catalog"
@@ -60,62 +61,11 @@ function PickDialog({
 }) {
   const { t } = useTranslation()
   const [at, setAt] = useState(from)
-  const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } = useFolder(
-    catalog.id,
-    at,
-  )
-  const pages = data?.pages ?? []
-  const folders = pages.flatMap((page) => page.folders)
-  // The files of a folder come after its folders.
-  const more = hasNextPage && pages.at(-1)?.files.length === 0
+  const pages = useFolder(catalog.id, at)
   return (
     <Modal title={t("browse.inCatalog", { name: catalogName(catalog, catalog.id) })} close={close}>
       <div className='flex flex-col gap-3'>
-        <div className='flex items-center gap-2'>
-          <Button
-            disabled={!at}
-            onClick={() => setAt(at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "")}
-          >
-            <Icon name='up' />
-            {t("browse.up")}
-          </Button>
-          <bdi className='min-w-0 flex-1 text-sm break-all'>{at || t("browse.top")}</bdi>
-        </div>
-        {error && <Problem>{error.message}</Problem>}
-        <ul
-          aria-label={at || t("browse.top")}
-          className='h-64 overflow-y-auto border border-line-strong'
-        >
-          {folders.map(({ name }) => (
-            <li key={name}>
-              <button
-                type='button'
-                className='flex min-h-control w-full items-center gap-2 px-2 text-start hover:bg-paper'
-                onClick={() => setAt(at ? `${at}/${name}` : name)}
-              >
-                <span className='shrink-0 text-accent'>
-                  <Icon name='folder' />
-                </span>
-                <bdi className='min-w-0 truncate'>{name}</bdi>
-              </button>
-            </li>
-          ))}
-          {isPending && (
-            <li className='p-2'>
-              <Loading text={t("browse.loading")} />
-            </li>
-          )}
-          {data && folders.length === 0 && (
-            <li className='p-2 text-muted'>{t("browse.noFolders")}</li>
-          )}
-          {more && (
-            <li className='p-2'>
-              <Button loading={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-                {t("catalog.files.more")}
-              </Button>
-            </li>
-          )}
-        </ul>
+        <FolderChoice at={at} open={setAt} top={t("browse.top")} pages={pages} />
         <div className='flex justify-end gap-2'>
           <Button onClick={close}>{t("common.cancel")}</Button>
           <Button look='main' onClick={() => choose(at)}>

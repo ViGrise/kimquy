@@ -1,5 +1,6 @@
 // Made-up answers, for work on the pages without a node.
 import type { FolderPage, StoredFile } from "@/services/catalogs/catalogs.type"
+import type { FileRoot, FolderPlace } from "@/services/files/files.type"
 import type {
   Catalog,
   FileHealth,
@@ -344,6 +345,7 @@ const startingOptions = (): Option[] => [
     true,
     "Whether other nodes may fetch the files this node read. They can then see which.",
   ),
+  option("files.folders", "list", [], "Other folders whose files you can manage here."),
   option("sharing.cache", "size", 10_737_418_240, "Disk for those files; 0 keeps none."),
   option("serve.upload_rate", "size", 0, "What the node serves in total."),
   option(
@@ -366,6 +368,7 @@ const startingOptions = (): Option[] => [
 /** Answers that remember the options changed, as a node does. */
 function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M][1] } {
   let options = startingOptions()
+  const disk = sampleDisk()
   const signed = { signed: true } as const
   const live: Changed = { effect: "live", restart: [] }
   return {
@@ -589,7 +592,13 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     checkArrivals: ({ files }) => files.map(() => "free"),
     openUpload: ({ key }) => ({ id: key, here: 0 }),
     dropUpload: () => ({}),
-    finishUploads: ({ files }) => ({ job: String(files.length) }),
+    finishUploads: ({ to, files }) => {
+      const at = "catalog" in to ? null : "publishFolder" in to ? to.publishFolder : to.folder
+      for (const { name, size } of at ? files : []) {
+        disk.add([at?.path, at?.folder, name].filter(Boolean).join("/"), size)
+      }
+      return { job: String(files.length) }
+    },
     uploadJob: ({ job }) => ({
       files: Array.from({ length: Number(job) }, () => ({ content: id(9) })),
     }),
@@ -634,6 +643,102 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     addFolder: () => live,
     placeFolder: () => live,
     removeFolder: () => live,
+    fileRoots: () => ROOTS,
+    listFiles: ({ root, path = "" }) => disk.list(root, path),
+    makeFolder: ({ root, path }) => disk.add(`${root}/${path}`, null),
+    renameFile: ({ root, path, name }) => {
+      const from = `${root}/${path}`
+      disk.move(from, `${from.slice(0, from.lastIndexOf("/"))}/${name}`)
+    },
+    measureFiles: ({ root, paths }) => disk.measure(paths.map((path) => `${root}/${path}`)),
+    moveFiles: ({ root, paths, to }) => {
+      for (const path of paths) disk.move(`${root}/${path}`, disk.into(to, path))
+      return { job: String(paths.length) }
+    },
+    deleteFiles: ({ root, paths }) => {
+      for (const path of paths) disk.remove(`${root}/${path}`)
+      return { job: String(paths.length) }
+    },
+  }
+}
+
+const PUBLISH = "/home/library/publish"
+const EXCHANGE = "/media/usb/exchange"
+
+const ROOTS: FileRoot[] = [
+  {
+    path: PUBLISH,
+    publishes: { catalog: id(6), name: "Delta field recordings", into: "", onDelete: "keep" },
+    error: null,
+  },
+  { path: EXCHANGE, publishes: null, error: null },
+]
+
+/** Files and folders by their full paths, which change as the person changes them. */
+function sampleDisk() {
+  const files: [path: string, size: number | null][] = [
+    [`${PUBLISH}/new/notes.pdf`, 2.4e6],
+    [`${PUBLISH}/new/reel-9.mp4`, 1.1e9],
+    [`${PUBLISH}/empty`, null],
+    [`${EXCHANGE}/scans/page-1.tif`, 4.8e7],
+    [`${EXCHANGE}/scans/page-2.tif`, 5.1e7],
+    [`${EXCHANGE}/to sort.txt`, 1200],
+    ...FILES.map(({ path, size }): [string, number] => [`${PUBLISH}/${path}`, size]),
+  ]
+  /** The size of each file; null for a folder. */
+  let sizes = new Map<string, number | null>()
+  const add = (path: string, size: number | null) => {
+    const parts = path.split("/")
+    for (let i = 2; i < parts.length; i++) {
+      const folder = parts.slice(0, i).join("/")
+      if (!sizes.has(folder)) sizes.set(folder, null)
+    }
+    sizes.set(path, size)
+  }
+  for (const [path, size] of files) add(path, size)
+  const isBelow = (path: string, top: string) => path === top || path.startsWith(`${top}/`)
+  const isPublished = (path: string) =>
+    isBelow(path, PUBLISH) && !isBelow(path, `${PUBLISH}/new`) && sizes.get(path) !== null
+  return {
+    add,
+    into: ({ root, folder }: FolderPlace, path: string) =>
+      [root, folder, path.split("/").pop()].filter(Boolean).join("/"),
+    move: (from: string, to: string) => {
+      sizes = new Map(
+        [...sizes].map(([path, size]) => [
+          isBelow(path, from) ? to + path.slice(from.length) : path,
+          size,
+        ]),
+      )
+    },
+    remove: (top: string) => {
+      sizes = new Map([...sizes].filter(([path]) => !isBelow(path, top)))
+    },
+    measure: (tops: string[]) => {
+      const below = [...sizes].filter(([path]) => tops.some((top) => isBelow(path, top)))
+      const inside = below.filter(([, size]) => size !== null)
+      return {
+        files: inside.length,
+        folders: below.length - inside.length,
+        bytes: inside.reduce((sum, [, size]) => sum + (size ?? 0), 0),
+        published: inside.filter(([path]) => isPublished(path)).length,
+      }
+    },
+    list: (root: string, path: string) => {
+      const top = `${root}/${path && `${path}/`}`
+      const here = [...sizes]
+        .filter(([one]) => one.startsWith(top) && !one.slice(top.length).includes("/"))
+        .map(([one, size]) => ({ path: one, name: one.slice(top.length), size }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+      const changed = now() - 86_400 * 3
+      return {
+        folders: here.filter((one) => one.size === null).map(({ name }) => ({ name, changed })),
+        files: here.flatMap(({ path: one, name, size }) =>
+          size === null ? [] : [{ name, size, changed, content: isPublished(one) ? id(9) : null }],
+        ),
+        next: null,
+      }
+    },
   }
 }
 
@@ -738,6 +843,9 @@ export function sampleClient(): Client {
     startNode: async () => {},
     openFile: async () => {},
     saveFile: async () => true,
+    saveFolderFile: async () => true,
+    openFolderFile: desktop ? async () => {} : null,
+    showFolderFile: desktop ? async () => {} : null,
     pick: desktop
       ? async (kind, from) => (kind === "new" ? `/media/usb/${from}` : `/home/library/${kind}`)
       : null,

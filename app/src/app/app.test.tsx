@@ -1222,6 +1222,122 @@ test("a node without a catalog of its own takes no dropped files, and keeps the 
   expect(screen.queryByRole("dialog", { hidden: true })).toBeNull()
 })
 
+const PUBLISH = "/home/library/publish"
+const EXCHANGE = "/media/usb/exchange"
+const pick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }))
+
+test("files are renamed, moved to another folder, and deleted only after their count", async () => {
+  const [client, asked] = recording()
+  show(client, "/files")
+  fireEvent.click(await screen.findByRole("link", { name: "tools" }))
+  await screen.findByRole("checkbox", { name: "reel-viewer.py" })
+  expect(new URLSearchParams(window.location.search).get("path")).toBe("tools")
+
+  pick("reel-viewer.py")
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+  const name = screen.getByLabelText("New name")
+  const submit = () =>
+    screen.getAllByRole("button", { name: "Rename", hidden: true }).at(-1) as HTMLButtonElement
+  fireEvent.change(name, { target: { value: "../viewer.py" } })
+  expect(submit().disabled).toBe(true)
+  fireEvent.change(name, { target: { value: "viewer.py" } })
+  fireEvent.click(submit())
+  await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull())
+  expect(sent(asked, "renameFile")).toEqual({
+    root: PUBLISH,
+    path: "tools/reel-viewer.py",
+    name: "viewer.py",
+  })
+  // The dialog of the file that is gone does not come back with the next one.
+  pick("viewer.py")
+  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull()
+
+  pick("reel-viewer.zip")
+  expect(screen.getByText("2 selected")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Move" }))
+  const here = () =>
+    screen.getByRole("button", { name: "Move here", hidden: true }) as HTMLButtonElement
+  // They are in this folder already.
+  await waitFor(() => expect(screen.queryByText("There are no folders in here.")).toBeTruthy())
+  expect(here().disabled).toBe(true)
+  choose(
+    within(screen.getByRole("dialog", { hidden: true })).getByRole("combobox", { hidden: true }),
+    EXCHANGE,
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "scans", hidden: true }))
+  await waitFor(() => expect(here().disabled).toBe(false))
+  fireEvent.click(here())
+  await screen.findByText("This folder is empty.")
+  expect(sent(asked, "moveFiles")).toMatchObject({
+    root: PUBLISH,
+    paths: ["tools/reel-viewer.zip", "tools/viewer.py"],
+    to: { root: EXCHANGE, folder: "scans" },
+  })
+
+  // The way back leads to the folder above.
+  fireEvent.click(screen.getByRole("link", { name: "publish" }))
+  await screen.findByRole("checkbox", { name: "photos" })
+  expect(screen.getByText("Select all")).toBeTruthy()
+  pick("photos")
+  pick("LICENSE")
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+  const dialog = within(screen.getByRole("dialog", { hidden: true }))
+  const remove = dialog.getByRole("button", { name: "Delete", hidden: true }) as HTMLButtonElement
+  expect(remove.disabled).toBe(true)
+  await dialog.findByText("2 of these files are published")
+  expect(dialog.getByText(/stay listed in Delta field recordings/)).toBeTruthy()
+  fireEvent.click(remove)
+  await waitFor(() => expect(screen.queryByRole("checkbox", { name: "photos" })).toBeNull())
+  expect(sent(asked, "deleteFiles")).toMatchObject({ root: PUBLISH, paths: ["photos", "LICENSE"] })
+  await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull())
+})
+
+test("a file that could not be moved is named with the reason", async () => {
+  const sample = sampleClient()
+  const [client] = recording({
+    call: async (method, params) =>
+      method === "uploadJob"
+        ? ({ files: [{}, { error: "another file has this name" }] } as never)
+        : sample.call(method, params),
+  })
+  show(client, `/files?${new URLSearchParams({ root: EXCHANGE, path: "scans" })}`)
+  await screen.findByRole("checkbox", { name: "page-1.tif" })
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }))
+  fireEvent.click(screen.getByRole("button", { name: "Move" }))
+  fireEvent.click(screen.getByRole("button", { name: "Folder above", hidden: true }))
+  const here = await screen.findByRole("button", { name: "Move here", hidden: true })
+  await waitFor(() => expect((here as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(here)
+  const reason = await screen.findByText(/another file has this name/)
+  expect(reason.textContent).toMatch(/^page-2.tif/)
+})
+
+test("files dropped on the page of files go to the folder it shows", async () => {
+  const [client, asked] = recording()
+  show(client, `/files?${new URLSearchParams({ root: PUBLISH, path: "reels" })}`)
+  await screen.findByRole("checkbox", { name: "Harbour life, reel 1.mp4" })
+  const add = async (name: string) => {
+    expect(drop(document.body, name)).toBe(true)
+    const dialog = within(await screen.findByRole("dialog", { name: "Add files", hidden: true }))
+    fireEvent.click(dialog.getByRole("button", { name: "Add", hidden: true }))
+    await screen.findByRole("checkbox", { name })
+  }
+  await add("a.txt")
+  expect(sent(asked, "finishUploads")).toMatchObject({
+    to: { publishFolder: { path: PUBLISH, folder: "reels" } },
+    files: [{ name: "a.txt" }],
+  })
+  // A folder that publishes nothing takes them without a license.
+  cleanup()
+  show(client, `/files?${new URLSearchParams({ root: EXCHANGE })}`)
+  await screen.findByRole("checkbox", { name: "to sort.txt" })
+  await add("b.txt")
+  expect(sent(asked, "finishUploads")).toMatchObject({
+    to: { folder: { path: EXCHANGE, folder: "" } },
+    files: [{ name: "b.txt" }],
+  })
+})
+
 test("a license is set for waiting files, and for a folder with what is in it", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${OWN}/folders`)
@@ -1233,7 +1349,7 @@ test("a license is set for waiting files, and for a folder with what is in it", 
   fireEvent.click(screen.getByRole("checkbox", { name: "reels", hidden: true }))
   fireEvent.click(screen.getByRole("checkbox", { name: /license of their own/, hidden: true }))
   fireEvent.click(screen.getByRole("button", { name: "Set license", hidden: true }))
-  const folder = "/home/library/publish"
+  const folder = PUBLISH
   await waitFor(() =>
     expect(sent(asked, "declareLicense")).toEqual({
       folder,

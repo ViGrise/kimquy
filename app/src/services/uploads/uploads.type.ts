@@ -1,8 +1,11 @@
 import type { LicenseClaim } from "@/services/publishing/publishing.type"
 
+/** A folder on the node's machine that files go to: `folder` below the publish folder at `path`, or below one that publishes nothing. */
+export type FolderDestination =
+  { publishFolder: { path: string; folder: string } } | { folder: { path: string; folder: string } }
+
 /** Where files from this computer go. */
-export type Destination =
-  { catalog: { id: string; folder: string } } | { publishFolder: { path: string; folder: string } }
+export type Destination = { catalog: { id: string; folder: string } } | FolderDestination
 
 /** A file of this computer, with the path it gets below its destination. */
 export interface Chosen {

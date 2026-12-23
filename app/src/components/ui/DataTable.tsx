@@ -48,6 +48,8 @@ export interface DataTableProps<Row> {
   /** Takes the height its parent leaves and scrolls under its header. */
   fill?: boolean
   group?: Grouping<Row>
+  /** Whether a row stays above the others in every order. */
+  lead?: (row: Row) => boolean
   /** The key of the row that is selected. */
   selected?: string
   select?: (row: Row) => void
@@ -66,6 +68,7 @@ export function DataTable<Row>({
   label,
   fill,
   group,
+  lead,
   selected,
   select,
 }: DataTableProps<Row>) {
@@ -79,10 +82,11 @@ export function DataTable<Row>({
   const sort = view.sort === undefined ? firstSort : view.sort
   const by = shown.find((c) => c.id === sort?.column)?.value
   const down = sort?.down ?? false
-  const ordered = useMemo(
-    () => (by ? [...rows].sort((a, b) => compare(by(a), by(b), down)) : rows),
-    [rows, by, down],
-  )
+  const ordered = useMemo(() => {
+    const inOrder = by ? [...rows].sort((a, b) => compare(by(a), by(b), down)) : rows
+    if (!lead) return inOrder
+    return [...inOrder.filter(lead), ...inOrder.filter((row) => !lead(row))]
+  }, [rows, by, down, lead])
 
   const line = (row: Row) => {
     const key = rowKey(row)

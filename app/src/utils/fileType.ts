@@ -19,3 +19,10 @@ const ICONS = new Map(
 /** The icon for the type of file that `path` names by its ending. */
 export const fileIcon = (path: string): IconName =>
   ICONS.get(/[^/]\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "") ?? "file"
+
+/** Types the desktop app opens; others could run as a program or a page. */
+const VIEWED =
+  /\.(pdf|epub|txt|md|csv|json|jpe?g|png|gif|webp|tiff?|bmp|heic|mp3|m4a|ogg|opus|flac|wav|mp4|m4v|mov|webm|mkv)$/i
+
+/** Whether the desktop app opens files of the type that `name` tells. */
+export const isViewed = (name: string) => VIEWED.test(name)

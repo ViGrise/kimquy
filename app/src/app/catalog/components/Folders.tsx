@@ -70,7 +70,12 @@ export function Folders({ catalog }: { catalog: Catalog }) {
       </div>
       {remove.error && <Problem>{remove.error.message}</Problem>}
       {declaring && <LicensesDialog folder={declaring} close={() => setDeclaring(undefined)} />}
-      {filling && <AddFilesDialog folder={filling} close={() => setFilling(undefined)} />}
+      {filling && (
+        <AddFilesDialog
+          to={{ publishFolder: { path: filling.path, folder: "" } }}
+          close={() => setFilling(undefined)}
+        />
+      )}
       {placing && (
         <PlaceFolderDialog catalog={catalog} folder={placing} close={() => setPlacing(undefined)} />
       )}

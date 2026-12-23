@@ -11,6 +11,7 @@ import type {
   SignedChanges,
   WaitingFiles,
 } from "@/services/catalogs/catalogs.type"
+import type { FileListing, FileRoot, FolderPlace, Measured } from "@/services/files/files.type"
 import type { Keys } from "@/services/keys/keys.type"
 import type {
   AppState,
@@ -101,6 +102,13 @@ export interface Calls extends SignedCalls {
   addFolder: [NewFolder, Changed]
   placeFolder: [{ path: string; into: string }, Changed]
   removeFolder: [{ path: string }, Changed]
+  fileRoots: [undefined, FileRoot[]]
+  listFiles: [{ root: string; path?: string; skip?: number }, FileListing]
+  makeFolder: [{ root: string; path: string }, unknown]
+  renameFile: [{ root: string; path: string; name: string }, unknown]
+  measureFiles: [{ root: string; paths: string[] }, Measured]
+  moveFiles: [{ root: string; paths: string[]; to: FolderPlace; attempt: string }, { job: string }]
+  deleteFiles: [{ root: string; paths: string[]; attempt: string }, { job: string }]
 }
 
 export type Method = keyof Calls
@@ -118,6 +126,15 @@ export interface Client {
   openFile(content: string): Promise<void>
   /** Whether a file was written; the person may choose no place for it. */
   saveFile(content: string, name: string): Promise<boolean>
+  /**
+   * Saves a file at `path` below the folder `root` of the node's machine, and
+   * tells whether a file was written.
+   */
+  saveFolderFile(root: string, path: string): Promise<boolean>
+  /** Opens such a file with the person's program for its type, where it is on this computer. */
+  openFolderFile: ((root: string, path: string) => Promise<void>) | null
+  /** Shows such a file or folder in the system's file manager, where it is on this computer. */
+  showFolderFile: ((root: string, path: string) => Promise<void>) | null
   /**
    * Asks for a path with the dialog of the system, which begins at `from`: a
    * path, or the name of a new file. Answers null when the person gives none.

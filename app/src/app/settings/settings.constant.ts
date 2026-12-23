@@ -3,7 +3,7 @@
  * shows. `upkeep` comes last and takes the groups that no tab names.
  */
 export const TABS = {
-  storage: ["storage", "updates", "licenses", "blocklist", "search", "cache"],
+  storage: ["storage", "files", "updates", "licenses", "blocklist", "search", "cache"],
   network: ["network", "ip_data"],
   sharing: ["sharing", "serve"],
   sources: ["sources", "bittorrent"],

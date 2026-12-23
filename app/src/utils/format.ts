@@ -15,8 +15,8 @@ function inUnits(bytes: number): string {
   return `${text} ${units[unit]}`
 }
 
-/** Keeps a number before its unit where the text runs from right to left. */
-const leftToRight = (text: string) => (i18n.dir() === "rtl" ? `\u2066${text}\u2069` : text)
+/** Keeps the order of a number and its unit, or of the names in a path, where the text runs from right to left. */
+export const leftToRight = (text: string) => (i18n.dir() === "rtl" ? `\u2066${text}\u2069` : text)
 
 /** A size such as "128.4 GB". */
 export const size = (bytes: number): string => leftToRight(inUnits(bytes))

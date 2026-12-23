@@ -121,7 +121,7 @@ export const useUploadStore = create<UploadState>()((set, get) => {
       const upload: Upload = {
         id,
         label: order.label,
-        toFolder: "publishFolder" in order.to,
+        toFolder: !("catalog" in order.to),
         files: order.files.length,
         bytes: order.files.reduce((sum, { file }) => sum + file.size, 0),
         done: 0,

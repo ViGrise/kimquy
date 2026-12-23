@@ -3,6 +3,7 @@
 import { chosenNode, inDesktopApp } from "@/services/nodes/nodes.service"
 import type { Piece, Sent } from "@/services/uploads/uploads.type"
 import { isPrivateWay, saveBase64 } from "@/utils/files"
+import { fileName } from "@/utils/format"
 import { LOOK_AGAIN, NODE_CHANGED_EVENT } from "./client.constant"
 import type { Client } from "./client.type"
 
@@ -64,6 +65,13 @@ async function desktopClient(): Promise<Client> {
       startNode: async () => {},
       openFile: async (content) => void (await save(content, content)),
       saveFile: save,
+      saveFolderFile: async (root, path) => {
+        const out = await dialog.save({ defaultPath: fileName(path) })
+        if (out) await run("remote_save_folder_file", { url: remote, root, path, out })
+        return out !== null
+      },
+      openFolderFile: null,
+      showFolderFile: null,
       pick: null,
       keep: isPrivateWay(remote)
         ? async (name, data) => {
@@ -94,6 +102,13 @@ async function desktopClient(): Promise<Client> {
       if (out) await run("save_file", { content, out })
       return out !== null
     },
+    saveFolderFile: async (root, path) => {
+      const out = await dialog.save({ defaultPath: fileName(path) })
+      if (out) await run("save_folder_file", { root, path, out })
+      return out !== null
+    },
+    openFolderFile: (root, path) => run("open_folder_file", { root, path }),
+    showFolderFile: (root, path) => run("show_folder_file", { root, path }),
     pick: (kind, from) =>
       kind === "new"
         ? dialog.save({ defaultPath: from })
@@ -172,10 +187,10 @@ const put = ({ id, at, data, progress, signal }: Piece): Promise<Sent> =>
 
 async function webClient(): Promise<Client> {
   await signIn()
-  const download = async (content: string, name = "") => {
+  const download = async (href: string, name = "") => {
     // As a link to a download, a failure leaves the page as it is.
     const link = document.createElement("a")
-    link.href = `/api/files/${content}`
+    link.href = href
     link.download = name
     link.click()
     return true
@@ -185,8 +200,12 @@ async function webClient(): Promise<Client> {
     remote: null,
     call: (method, params) => post("/api/call", { method, params }) as Promise<never>,
     startNode: async () => {},
-    openFile: async (content) => void (await download(content)),
-    saveFile: download,
+    openFile: async (content) => void (await download(`/api/files/${content}`)),
+    saveFile: (content, name) => download(`/api/files/${content}`, name),
+    saveFolderFile: (root, path) =>
+      download(`/api/folder-files?${new URLSearchParams({ root, path })}`, fileName(path)),
+    openFolderFile: null,
+    showFolderFile: null,
     pick: null,
     keep: window.isSecureContext
       ? async (name, data) => {
