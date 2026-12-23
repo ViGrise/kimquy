@@ -9,7 +9,8 @@ export const i18nConfig: InitOptions = {
   supportedLngs: supportedLanguages,
   load: "currentOnly",
   interpolation: { escapeValue: false },
-  keySeparator: ".",
+  // The file holds one flat list of keys such as "common.close".
+  keySeparator: false,
   resources: { [defaultLanguage]: { translation: enUS } },
   initAsync: false,
 }
