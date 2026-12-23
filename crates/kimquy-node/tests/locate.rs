@@ -53,7 +53,7 @@ fn at(country: &str, network: &str) -> Location {
 fn ip_data_names_the_country_and_network_of_an_address() -> TestResult {
   let folder = tempfile::tempdir()?;
   let (countries, networks) = ip_files(folder.path())?;
-  let data = IpData::open(Some(&countries), Some(&networks))?;
+  let data = IpData::open(Some(&countries), Some(&networks), None)?;
   assert_eq!(data.locate("192.0.2.77".parse()?), at("DE", "AS64496"));
   assert_eq!(data.locate("127.0.0.1".parse()?), at("VN", "AS64500"));
   assert_eq!(data.locate("198.51.100.1".parse()?), Location::default());
@@ -61,7 +61,7 @@ fn ip_data_names_the_country_and_network_of_an_address() -> TestResult {
   let unknown_first: [IpAddr; 2] = ["198.51.100.1".parse()?, "192.0.2.1".parse()?];
   assert_eq!(data.locate_any(unknown_first), at("DE", "AS64496"));
 
-  let only_countries = IpData::open(Some(&countries), None)?;
+  let only_countries = IpData::open(Some(&countries), None, None)?;
   assert_eq!(
     only_countries.locate("192.0.2.77".parse()?),
     Location {
@@ -69,7 +69,7 @@ fn ip_data_names_the_country_and_network_of_an_address() -> TestResult {
       network: None
     }
   );
-  assert!(IpData::open(Some(&folder.path().join("missing.mmdb")), None).is_err());
+  assert!(IpData::open(Some(&folder.path().join("missing.mmdb")), None, None).is_err());
   Ok(())
 }
 

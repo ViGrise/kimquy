@@ -60,6 +60,8 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `ip_data.country_file`, `ip_data.network_file` (IP to country and IP to ASN files in the MaxMind DB format, such as DB-IP Lite) | global | none: the downloaded files, or without them, holders are counted where they declare |
+| `ip_data.city` (place nodes by city on the map of the desktop app and the web interface; downloads DB-IP's city file each month while `ip_data.city_file` names none) | global | off |
+| `ip_data.city_file` (IP to city file in the MaxMind DB format) | global | none: the downloaded file |
 | `ip_data.download` (download DB-IP Lite each month while no file is named; [IP data files](production.md#ip-data-files)) | global | on while `network.public_network` is on |
 
 ### `storage`

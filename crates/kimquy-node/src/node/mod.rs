@@ -189,7 +189,7 @@ pub struct Node {
   /// from.
   ip_data: RwLock<Arc<(IpDataFiles, IpData)>>,
   /// The download of IP data the node keeps itself.
-  ip_download: ip_download::IpDownload,
+  ip_download: ip_download::IpDownloads,
   /// What the operator approved of locked catalogs.
   updates: Updates,
   /// How many files of each catalog waited for approval in the last round.
@@ -212,7 +212,7 @@ pub struct Node {
   /// Where this node saw each holder, from the addresses it was reached at.
   seen: Mutex<HashMap<[u8; 32], Location>>,
   /// Locations of relays by URL, with when they were looked up.
-  relays: Mutex<HashMap<String, (Location, u64)>>,
+  relays: Mutex<HashMap<String, locations::RelaySeen>>,
 }
 
 impl Node {
@@ -313,7 +313,7 @@ impl Node {
       sources: RwLock::new(Arc::new(sources)),
       torrents: seed::SwarmTorrents::new(folder),
       ip_data: RwLock::new(Arc::new(ip_download::open(folder, &config)?)),
-      ip_download: ip_download::IpDownload::default(),
+      ip_download: ip_download::IpDownloads::default(),
       updates: Updates::new(folder, catalogs.clone()),
       waited: Mutex::default(),
       blocklist,

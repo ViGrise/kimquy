@@ -132,6 +132,13 @@ bind = "0.0.0.0:4433"
 # public network. A node that hides its address downloads them only through
 # sources.http.proxy.
 #download = true
+# Whether the map of the desktop app and the web interface places nodes by
+# city. The node then downloads DB-IP's IP to City Lite each month, about 60
+# MB, and keeps 125 MB of it in memory. Cities are often wrong, so nothing but
+# the map uses them.
+#city = false
+# An IP to city file in the MaxMind DB format to use in place of the download.
+#city_file = "/var/lib/kimquy/dbip-city-lite.mmdb"
 
 [bittorrent]
 # Whether the node seeds the torrents of what it keeps. A swarm shows this

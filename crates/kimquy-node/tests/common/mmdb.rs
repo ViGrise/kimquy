@@ -9,6 +9,7 @@ pub enum Data {
   U16(u16),
   U32(u32),
   U64(u64),
+  Double(f64),
   Map(Vec<(String, Data)>),
   Array(Vec<Data>),
 }
@@ -39,6 +40,10 @@ fn encode(out: &mut Vec<u8>, data: &Data) {
     Data::U16(n) => uint(out, 5, u64::from(*n)),
     Data::U32(n) => uint(out, 6, u64::from(*n)),
     Data::U64(n) => uint(out, 9, *n),
+    Data::Double(n) => {
+      control(out, 3, 8);
+      out.extend_from_slice(&n.to_be_bytes());
+    }
     Data::Map(entries) => {
       control(out, 7, entries.len());
       for (key, value) in entries {
@@ -127,6 +132,25 @@ pub fn country(code: &str) -> Data {
     "country".into(),
     Data::Map(vec![("iso_code".into(), Data::Text(code.into()))]),
   )])
+}
+
+/// A city file entry.
+pub fn city(name: &str, latitude: f64, longitude: f64) -> Data {
+  let map = |entries: Vec<(&str, Data)>| {
+    let entries = entries.into_iter().map(|(key, value)| (key.into(), value));
+    Data::Map(entries.collect())
+  };
+  let names = map(vec![("en", Data::Text(name.into()))]);
+  map(vec![
+    ("city", map(vec![("names", names)])),
+    (
+      "location",
+      map(vec![
+        ("latitude", Data::Double(latitude)),
+        ("longitude", Data::Double(longitude)),
+      ]),
+    ),
+  ])
 }
 
 /// A network (ASN) file entry.

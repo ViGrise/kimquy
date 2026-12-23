@@ -1,6 +1,6 @@
 //! The IP data a node keeps itself while its operator names none: DB-IP's
-//! IP to Country Lite and IP to ASN Lite (CC BY 4.0), which DB-IP publishes
-//! each month. A node that hides its address reaches DB-IP only through
+//! IP to Country Lite and IP to ASN Lite, and for the map IP to City Lite
+//! (CC BY 4.0), which DB-IP publishes each month. A node that hides its address reaches DB-IP only through
 //! `sources.http.proxy`, so its packets go to its relays alone otherwise.
 
 use std::fs;
@@ -23,47 +23,111 @@ const DB_IP: &str = "https://download.db-ip.com/free";
 const FOLDER: &str = "ip-data";
 const COUNTRY_FILE: &str = "dbip-country-lite.mmdb";
 const NETWORK_FILE: &str = "dbip-asn-lite.mmdb";
-/// The month, `YYYY-MM`, of the files kept.
-const MONTH_FILE: &str = "month";
+const CITY_FILE: &str = "dbip-city-lite.mmdb";
+
+/// Files that are downloaded together.
+struct FileSet {
+  /// How DB-IP names each kind, and its file here.
+  files: &'static [(&'static str, &'static str)],
+  /// File with the month, `YYYY-MM`, of the ones kept.
+  month: &'static str,
+}
+
+/// Where holders count.
+const LOCATIONS: FileSet = FileSet {
+  files: &[("country", COUNTRY_FILE), ("asn", NETWORK_FILE)],
+  month: "month",
+};
+/// Where the map shows them.
+const CITIES: FileSet = FileSet {
+  files: &[("city", CITY_FILE)],
+  month: "city-month",
+};
 /// Seconds between two downloads while the files of this month are not out.
 const EVERY: u64 = 24 * 60 * 60;
 /// Seconds between a download that failed and the next.
 const RETRY: u64 = 60 * 60;
 /// Most bytes a compressed or an uncompressed file may take.
 const LIMIT: u64 = 256 << 20;
-/// How long the download of one file may take.
-const TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long the download of one file may take. The largest has 60 MB.
+const TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// The IP data files the node uses: those the operator names, or else the
-/// downloaded ones while `ip_data.download` is on and they are there.
+/// downloaded ones that are there, of the kinds the options ask for.
 pub(super) fn ip_files(store_folder: &Path, config: &NodeConfig) -> Result<IpDataFiles, NodeError> {
-  let named = config.ip_data_files()?;
-  if named.0.is_some() || named.1.is_some() || !config.ip_data_download()? {
-    return Ok(named);
-  }
+  let mut files = config.ip_data_files()?;
   let folder = store_folder.join(FOLDER);
   let kept = |name: &str| Some(folder.join(name)).filter(|path| path.is_file());
-  Ok((kept(COUNTRY_FILE), kept(NETWORK_FILE)))
+  if downloads(&LOCATIONS, config)? {
+    files.country = kept(COUNTRY_FILE);
+    files.network = kept(NETWORK_FILE);
+  }
+  if downloads(&CITIES, config)? {
+    files.city = kept(CITY_FILE);
+  }
+  Ok(files)
+}
+
+/// Whether the node keeps the files of `set` itself.
+fn downloads(set: &FileSet, config: &NodeConfig) -> Result<bool, NodeError> {
+  let named = config.ip_data_files()?;
+  Ok(if set.month == CITIES.month {
+    config.ip_data_city()? && named.city.is_none()
+  } else {
+    config.ip_data_download()? && named.country.is_none() && named.network.is_none()
+  })
 }
 
 /// The IP data the node uses, with the files it comes from. A named file that
-/// cannot be read is an error of the configuration. A downloaded one is
-/// removed, and the next upkeep round downloads it again.
+/// cannot be read is an error of the configuration. Downloaded ones are
+/// removed, and the next upkeep round downloads them again.
 pub(super) fn open(
   store_folder: &Path,
   config: &NodeConfig,
 ) -> Result<(IpDataFiles, IpData), NodeError> {
-  let files = ip_files(store_folder, config)?;
-  match IpData::open(files.0.as_deref(), files.1.as_deref()) {
-    Ok(opened) => Ok((files, opened)),
-    Err(e) if files == config.ip_data_files()? => Err(e),
-    Err(_) => {
-      for file in [files.0, files.1].into_iter().flatten() {
-        let _ = fs::remove_file(file);
-      }
-      Ok(((None, None), IpData::default()))
+  let mut files = ip_files(store_folder, config)?;
+  let read = |files: &IpDataFiles| {
+    let (country, network) = (files.country.as_deref(), files.network.as_deref());
+    IpData::open(country, network, files.city.as_deref())
+  };
+  loop {
+    let error = match read(&files) {
+      Ok(opened) => return Ok((files, opened)),
+      Err(e) => e,
+    };
+    // The files of one kind may be damaged while the others are not.
+    let mut dropped = false;
+    let locations = IpDataFiles {
+      city: None,
+      ..files.clone()
+    };
+    if downloads(&LOCATIONS, config)? && read(&locations).is_err() {
+      remove(&LOCATIONS, store_folder);
+      (files.country, files.network) = (None, None);
+      dropped = true;
+    }
+    let city = IpDataFiles {
+      city: files.city.clone(),
+      ..IpDataFiles::default()
+    };
+    if downloads(&CITIES, config)? && read(&city).is_err() {
+      remove(&CITIES, store_folder);
+      files.city = None;
+      dropped = true;
+    }
+    if !dropped {
+      return Err(error);
     }
   }
+}
+
+/// Removes the downloaded files of `set`.
+fn remove(set: &FileSet, store_folder: &Path) {
+  let folder = store_folder.join(FOLDER);
+  for (_, name) in set.files {
+    let _ = fs::remove_file(folder.join(name));
+  }
+  let _ = fs::remove_file(folder.join(set.month));
 }
 
 /// The month of `time`, seconds since the Unix epoch, as `YYYY-MM` in UTC.
@@ -111,15 +175,16 @@ fn fetch(http: &HttpSource, base: &str, kind: &str, month: &str) -> Result<Vec<u
   Ok(bytes)
 }
 
-/// Keeps the files of this month, or of the month before while DB-IP has
-/// not published this one yet. Returns whether the files changed.
+/// Keeps the files of `set` of this month, or of the month before while DB-IP
+/// has not published this one yet. Returns whether the files changed.
 fn download(
+  set: &FileSet,
   store_folder: &Path,
   http: &HttpSource,
   base: &str,
   now: u64,
 ) -> Result<bool, NodeError> {
-  let kept = kept_month(store_folder);
+  let kept = kept_month(set, store_folder);
   let this = month_of(now);
   let months = [Some(this.clone()), month_before(&this)];
   let mut failed = None;
@@ -127,14 +192,18 @@ fn download(
     if kept.as_ref() == Some(&month) {
       return Ok(false);
     }
-    let fetched = fetch(http, base, "country", &month)
-      .and_then(|country| Ok((country, fetch(http, base, "asn", &month)?)));
+    let fetched: Result<Vec<_>, NodeError> = set
+      .files
+      .iter()
+      .map(|(kind, name)| Ok((name, fetch(http, base, kind, &month)?)))
+      .collect();
     match fetched {
-      Ok((country, network)) => {
+      Ok(files) => {
         let folder = store_folder.join(FOLDER);
-        replace_file(&folder.join(COUNTRY_FILE), &country)?;
-        replace_file(&folder.join(NETWORK_FILE), &network)?;
-        replace_file(&folder.join(MONTH_FILE), month.as_bytes())?;
+        for (name, bytes) in files {
+          replace_file(&folder.join(name), &bytes)?;
+        }
+        replace_file(&folder.join(set.month), month.as_bytes())?;
         return Ok(true);
       }
       Err(e) => failed = Some(e),
@@ -143,18 +212,29 @@ fn download(
   Err(failed.unwrap_or_else(|| NodeError::Unavailable("no month to download".into())))
 }
 
-/// The month of the files kept, when both are there.
-fn kept_month(store_folder: &Path) -> Option<String> {
+/// The month of the files of `set` kept, when all are there.
+fn kept_month(set: &FileSet, store_folder: &Path) -> Option<String> {
   let folder = store_folder.join(FOLDER);
-  let both = folder.join(COUNTRY_FILE).is_file() && folder.join(NETWORK_FILE).is_file();
-  let month = fs::read_to_string(folder.join(MONTH_FILE)).ok()?;
-  both.then_some(month)
+  let all = set
+    .files
+    .iter()
+    .all(|(_, name)| folder.join(name).is_file());
+  let month = fs::read_to_string(folder.join(set.month)).ok()?;
+  all.then_some(month)
 }
 
-/// The download of IP data, which runs beside the upkeep rounds: on a slow
-/// link it takes minutes, and rounds and the end of the node do not wait.
+/// The downloads of IP data.
 #[derive(Default)]
-pub(super) struct IpDownload {
+pub(super) struct IpDownloads {
+  locations: IpDownload,
+  cities: IpDownload,
+}
+
+/// The download of one set of files, which runs beside the upkeep rounds: on
+/// a slow link it takes minutes, and rounds and the end of the node do not
+/// wait.
+#[derive(Default)]
+struct IpDownload {
   /// The time from which the node may begin the next one.
   next: Mutex<u64>,
   /// How the last one ended, until a round takes it: whether the files
@@ -163,25 +243,42 @@ pub(super) struct IpDownload {
 }
 
 impl Node {
-  /// Uses the IP data of a download that ended, and begins one when the node
-  /// keeps its own and has none of this month yet, once a day, or an
-  /// hour after one failed. The end of a download wakes the next round.
+  /// Keeps the IP data that the options ask for up to date, and removes the
+  /// downloaded cities once the map uses none.
   pub(super) fn refresh_ip_data(&self) -> Result<(), NodeError> {
+    let locations = self.refresh_files(&LOCATIONS, &self.ip_download.locations);
+    let cities = self.refresh_files(&CITIES, &self.ip_download.cities);
+    if !downloads(&CITIES, &self.config())? {
+      remove(&CITIES, &self.folder);
+    }
+    locations.and(cities)
+  }
+
+  /// Uses the files of a download that ended, and begins one when the node
+  /// keeps the files of `set` itself and has none of this month yet, once a
+  /// day, or an hour after one failed. The end of a download wakes the next
+  /// round.
+  fn refresh_files(
+    &self,
+    set: &'static FileSet,
+    ip_download: &IpDownload,
+  ) -> Result<(), NodeError> {
     let config = self.config();
     let now = now();
-    let ended = lock(&self.ip_download.ended).take();
+    let ended = lock(&ip_download.ended).take();
     if matches!(ended, Some(Err(_))) {
-      *lock(&self.ip_download.next) = now + RETRY;
+      *lock(&ip_download.next) = now + RETRY;
     }
     if ended.transpose()? == Some(true) {
       let opened = open(&self.folder, &config)?;
       *self.ip_data.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(opened);
     }
-    let named = config.ip_data_files()?;
-    if named.0.is_some() || named.1.is_some() || !config.ip_data_download()? {
+    if !downloads(set, &config)? {
+      // Turned on again, the files are missing and wanted at once.
+      *lock(&ip_download.next) = 0;
       return Ok(());
     }
-    if kept_month(&self.folder).as_deref() == Some(month_of(now).as_str()) {
+    if kept_month(set, &self.folder).as_deref() == Some(month_of(now).as_str()) {
       return Ok(());
     }
     let hides_address = self.relay_proxy.is_some() || self.wire.is_some();
@@ -192,18 +289,18 @@ impl Node {
       None => HttpSource::new(),
     };
     {
-      let mut next = lock(&self.ip_download.next);
+      let mut next = lock(&ip_download.next);
       if now < *next {
         return Ok(());
       }
       *next = now + EVERY;
     }
     let folder = self.folder.clone();
-    let ended = Arc::clone(&self.ip_download.ended);
+    let ended = Arc::clone(&ip_download.ended);
     let changed = Arc::clone(&self.changed);
     // The runtime waits for its own blocking threads when it stops.
     std::thread::spawn(move || {
-      let result = download(&folder, &http, DB_IP, now);
+      let result = download(set, &folder, &http, DB_IP, now);
       *lock(&ended) = Some(result);
       changed.notify_one();
     });
@@ -243,6 +340,9 @@ mod tests {
           None
         } else if path.contains("country") {
           Some(mmdb::database("Country", &[(at, 24, mmdb::country("DE"))]))
+        } else if path.contains("city") {
+          let berlin = mmdb::city("Berlin", 52.52, 13.405);
+          Some(mmdb::database("City", &[(at, 24, berlin)]))
         } else {
           Some(mmdb::database("ASN", &[(at, 24, mmdb::asn(64496))]))
         };
@@ -274,14 +374,14 @@ mod tests {
     let store = tempfile::tempdir()?;
     let http = HttpSource::new();
     let (base, asked) = db_ip("2026-11")?;
-    assert!(download(store.path(), &http, &base, now)?);
+    assert!(download(&LOCATIONS, store.path(), &http, &base, now)?);
     let (_, data) = open(store.path(), &NodeConfig::parse("")?)?;
     let found = data.locate("192.0.2.7".parse()?);
     assert_eq!(found.country.as_deref(), Some("DE"));
     assert_eq!(found.network.as_deref(), Some("AS64496"));
 
     lock(&asked).clear();
-    assert!(!download(store.path(), &http, &base, now)?);
+    assert!(!download(&LOCATIONS, store.path(), &http, &base, now)?);
     let again: Vec<String> = lock(&asked).clone();
     assert_eq!(
       again,
@@ -290,8 +390,11 @@ mod tests {
     );
 
     let (base, _) = db_ip("2026-12")?;
-    assert!(download(store.path(), &http, &base, now)?);
-    assert_eq!(kept_month(store.path()).as_deref(), Some("2026-12"));
+    assert!(download(&LOCATIONS, store.path(), &http, &base, now)?);
+    assert_eq!(
+      kept_month(&LOCATIONS, store.path()).as_deref(),
+      Some("2026-12")
+    );
     Ok(())
   }
 
@@ -303,10 +406,14 @@ mod tests {
     for name in [COUNTRY_FILE, NETWORK_FILE] {
       fs::write(folder.join(name), "damaged")?;
     }
-    fs::write(folder.join(MONTH_FILE), "2026-12")?;
+    fs::write(folder.join(LOCATIONS.month), "2026-12")?;
     let (files, data) = open(store.path(), &NodeConfig::parse("")?)?;
-    assert!(files == (None, None) && !data.is_some());
-    assert_eq!(kept_month(store.path()), None, "they are downloaded again");
+    assert!(files == IpDataFiles::default() && !data.is_some());
+    assert_eq!(
+      kept_month(&LOCATIONS, store.path()),
+      None,
+      "they are downloaded again"
+    );
 
     let named = store.path().join("named.mmdb");
     fs::write(&named, "damaged")?;
@@ -325,17 +432,51 @@ mod tests {
     let files = |text: &str| -> Result<IpDataFiles, Box<dyn std::error::Error>> {
       Ok(ip_files(store.path(), &NodeConfig::parse(text)?)?)
     };
-    assert_eq!(files("")?, (Some(kept.join(COUNTRY_FILE)), None));
-    assert_eq!(files("[ip_data]\ndownload = false\n")?, (None, None));
+    let only_country = IpDataFiles {
+      country: Some(kept.join(COUNTRY_FILE)),
+      ..IpDataFiles::default()
+    };
+    assert_eq!(files("")?, only_country);
+    let none = IpDataFiles::default();
+    assert_eq!(files("[ip_data]\ndownload = false\n")?, none);
     assert_eq!(
       files("[network]\npublic_network = false\n")?,
-      (None, None),
+      none,
       "a private network downloads nothing unless asked"
     );
+    let only_network = IpDataFiles {
+      network: Some("/data/asn.mmdb".into()),
+      ..IpDataFiles::default()
+    };
     assert_eq!(
       files("[ip_data]\nnetwork_file = \"/data/asn.mmdb\"\n")?,
-      (None, Some("/data/asn.mmdb".into()))
+      only_network
     );
+    Ok(())
+  }
+
+  #[test]
+  fn cities_are_downloaded_on_their_own_and_a_damaged_file_costs_no_other() -> TestResult {
+    let now = 1_798_761_599;
+    let store = tempfile::tempdir()?;
+    let http = HttpSource::new();
+    let (base, _) = db_ip("2026-12")?;
+    let on = NodeConfig::parse("[ip_data]\ncity = true\n")?;
+    let ip = "192.0.2.7".parse()?;
+    assert!(download(&LOCATIONS, store.path(), &http, &base, now)?);
+    assert!(download(&CITIES, store.path(), &http, &base, now)?);
+    let place = open(store.path(), &on)?.1.place(ip).ok_or("no place")?;
+    assert_eq!(place.city.as_deref(), Some("Berlin"));
+    assert_eq!((place.latitude, place.longitude), (52_520, 13_405));
+    // Off, which is the default, the map knows no cities.
+    let off = open(store.path(), &NodeConfig::parse("")?)?.1;
+    assert!(!off.knows_cities() && off.is_some());
+
+    fs::write(store.path().join(FOLDER).join(CITY_FILE), "damaged")?;
+    let data = open(store.path(), &on)?.1;
+    assert!(!data.knows_cities());
+    assert_eq!(data.locate(ip).country.as_deref(), Some("DE"));
+    assert_eq!(kept_month(&CITIES, store.path()), None);
     Ok(())
   }
 

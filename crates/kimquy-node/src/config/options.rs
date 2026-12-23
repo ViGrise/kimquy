@@ -142,6 +142,23 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |config| Value::Flag(config.public_network().unwrap_or(true)),
   },
+  // Cities of IP addresses, for the map of the interface alone.
+  OptionSpec {
+    name: "ip_data.city",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(false),
+  },
+  OptionSpec {
+    name: "ip_data.city_file",
+    applies: Applies::Live,
+    kind: Kind::Path,
+    catalog: false,
+    file: false,
+    default: |_| Value::None,
+  },
   // ContentIDs the node refuses to store or serve, and the blocklist feeds,
   // by CatalogID, whose entries it refuses too.
   OptionSpec {

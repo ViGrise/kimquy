@@ -2,11 +2,13 @@
 //! places them, for a map.
 
 use std::collections::{BTreeSet, HashMap};
+use std::net::IpAddr;
 
 use kimquy_net::Route;
 
 use super::Node;
 use super::file_transfers::{PeerId, PeerRates};
+use crate::locate::Place;
 
 /// Most nodes a map shows: those that move files first.
 const MOST_NODES: usize = 1000;
@@ -20,6 +22,8 @@ pub struct MapNode {
   pub route: Option<Route>,
   /// Where the IP data places its address; `None` behind a relay.
   pub country: Option<String>,
+  /// About where in the country, with `ip_data.city`.
+  pub place: Option<Place>,
   /// Whether it is a contact in the DHT.
   pub contact: bool,
   /// Files that go to or come from it at the moment.
@@ -37,6 +41,8 @@ pub struct MapRelay {
   pub url: String,
   /// Where the IP data places it.
   pub country: Option<String>,
+  /// About where in the country, with `ip_data.city`.
+  pub place: Option<Place>,
 }
 
 /// What a map of the network shows.
@@ -44,6 +50,10 @@ pub struct MapRelay {
 pub struct NetworkMap {
   /// Where this node is; `None` without IP data or a direct address.
   pub country: Option<String>,
+  /// About where in the country, with `ip_data.city`.
+  pub place: Option<Place>,
+  /// Whether the node has the data to tell places by city.
+  pub cities: bool,
   /// The others, the fastest first.
   pub nodes: Vec<MapNode>,
   /// The relays that files move through. The peers behind them have no
@@ -57,18 +67,26 @@ impl Node {
   pub async fn network_map(&self) -> NetworkMap {
     let ip_data = self.ip_data();
     let dht = self.network.dht();
-    let own = dht.own_record();
-    let own = own.map(|record| ip_data.1.locate_any(record.addrs.iter().map(|a| a.ip())));
+    let own: Vec<IpAddr> = dht
+      .own_record()
+      .into_iter()
+      .flat_map(|record| record.addrs)
+      .map(|address| address.ip())
+      .collect();
     let mut moving: HashMap<PeerId, PeerRates> = self.transfer_peers();
     let node = |id, rates: PeerRates, contact| {
-      let country = match &rates.route {
-        Some(Route::Direct(address)) => ip_data.1.locate(*address).country,
-        _ => None,
+      let (country, place) = match &rates.route {
+        Some(Route::Direct(address)) => (
+          ip_data.1.locate(*address).country,
+          ip_data.1.place(*address),
+        ),
+        _ => (None, None),
       };
       MapNode {
         id,
         route: rates.route,
         country,
+        place,
         contact,
         files: rates.files,
         down: rates.down,
@@ -104,11 +122,17 @@ impl Node {
       .collect();
     let mut relays = Vec::new();
     for url in used {
-      let country = self.relay_location(&url).await.country;
-      relays.push(MapRelay { url, country });
+      let seen = self.relay_seen(&url).await;
+      relays.push(MapRelay {
+        url,
+        country: seen.location.country,
+        place: seen.place,
+      });
     }
     NetworkMap {
-      country: own.and_then(|location| location.country),
+      country: ip_data.1.locate_any(own.iter().copied()).country,
+      place: own.iter().find_map(|ip| ip_data.1.place(*ip)),
+      cities: ip_data.1.knows_cities(),
       nodes,
       relays,
     }

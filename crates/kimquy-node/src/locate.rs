@@ -41,16 +41,34 @@ impl Location {
   }
 }
 
+/// About where an IP address is, for a map. A guess: the place may be that of
+/// the network's operator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+  /// The city, when the file names one.
+  pub city: Option<String>,
+  /// Thousandths of a degree north.
+  pub latitude: i32,
+  /// Thousandths of a degree east.
+  pub longitude: i32,
+}
+
 /// Opened IP data files.
 #[derive(Default)]
 pub struct IpData {
   country: Option<Reader<Vec<u8>>>,
   network: Option<Reader<Vec<u8>>>,
+  city: Option<Reader<Vec<u8>>>,
 }
 
 impl IpData {
-  /// Opens a country file and a network (ASN) file, either of which may be absent.
-  pub fn open(country: Option<&Path>, network: Option<&Path>) -> Result<Self, NodeError> {
+  /// Opens a country file, a network (ASN) file and a city file, any of
+  /// which may be absent.
+  pub fn open(
+    country: Option<&Path>,
+    network: Option<&Path>,
+    city: Option<&Path>,
+  ) -> Result<Self, NodeError> {
     let read = |file: &Path| {
       Reader::open_readfile(file)
         .map_err(|e| NodeError::Config(format!("cannot read IP data {}: {e}", file.display())))
@@ -58,10 +76,31 @@ impl IpData {
     Ok(Self {
       country: country.map(read).transpose()?,
       network: network.map(read).transpose()?,
+      city: city.map(read).transpose()?,
     })
   }
 
-  /// Whether any file is open.
+  /// Whether a city file is open.
+  pub fn knows_cities(&self) -> bool {
+    self.city.is_some()
+  }
+
+  /// About where `ip` is, from the city file.
+  pub fn place(&self, ip: IpAddr) -> Option<Place> {
+    let found = self.city.as_ref()?.lookup(ip).ok()?;
+    let degrees = |axis: &str| -> Option<i32> {
+      let value: f64 = found.decode_path(&path!["location", axis]).ok()??;
+      (value.abs() <= 180.0).then(|| (value * 1000.0).round() as i32)
+    };
+    let city: Option<&str> = found.decode_path(&path!["city", "names", "en"]).ok()?;
+    Some(Place {
+      latitude: degrees("latitude").filter(|latitude| latitude.abs() <= 90_000)?,
+      longitude: degrees("longitude")?,
+      city: city.filter(|name| !name.is_empty()).map(String::from),
+    })
+  }
+
+  /// Whether a file that says where holders count is open.
   pub fn is_some(&self) -> bool {
     self.country.is_some() || self.network.is_some()
   }

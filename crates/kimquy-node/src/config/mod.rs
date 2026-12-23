@@ -97,9 +97,13 @@ pub enum SourcePurpose {
   Healing,
 }
 
-/// The country file and the network file of the IP data, either of which
-/// may be absent.
-pub(crate) type IpDataFiles = (Option<std::path::PathBuf>, Option<std::path::PathBuf>);
+/// The files of the IP data, any of which may be absent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct IpDataFiles {
+  pub(crate) country: Option<std::path::PathBuf>,
+  pub(crate) network: Option<std::path::PathBuf>,
+  pub(crate) city: Option<std::path::PathBuf>,
+}
 
 /// A source plugin from `sources.<plugin>.command`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -390,7 +394,14 @@ impl NodeConfig {
     self.flag("ip_data.download", Scope::Global)
   }
 
-  /// `ip_data.country_file` and `ip_data.network_file`.
+  /// `ip_data.city`: whether the map shows the cities of IP addresses, from
+  /// `ip_data.city_file` or the DB-IP Lite file that the node downloads.
+  pub fn ip_data_city(&self) -> Result<bool, NodeError> {
+    self.flag("ip_data.city", Scope::Global)
+  }
+
+  /// `ip_data.country_file`, `ip_data.network_file` and, while
+  /// `ip_data.city` is on, `ip_data.city_file`.
   pub(crate) fn ip_data_files(&self) -> Result<IpDataFiles, NodeError> {
     let path = |name: &str| -> Result<Option<std::path::PathBuf>, NodeError> {
       Ok(match self.get(name, Scope::Global)?.0 {
@@ -398,7 +409,15 @@ impl NodeConfig {
         _ => None,
       })
     };
-    Ok((path("ip_data.country_file")?, path("ip_data.network_file")?))
+    Ok(IpDataFiles {
+      country: path("ip_data.country_file")?,
+      network: path("ip_data.network_file")?,
+      city: if self.ip_data_city()? {
+        path("ip_data.city_file")?
+      } else {
+        None
+      },
+    })
   }
 
   /// Whether the node seeds the torrents of whole files in `scope`.

@@ -6,6 +6,7 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
 
 use super::codec::{decode_route, direct_of, invalid, relay_of};
+use crate::locate::Place;
 use crate::{
   FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, TransferDetails, TransferPeer,
 };
@@ -130,6 +131,29 @@ pub(super) fn decode_details(value: Value) -> Result<TransferDetails, NodeError>
   })
 }
 
+fn encode_place(place: &Place) -> Value {
+  MapBuilder::new()
+    .opt("city", place.city.clone().map(Value::Text))
+    .int("latitude", i64::from(place.latitude))
+    .int("longitude", i64::from(place.longitude))
+    .build()
+}
+
+fn decode_place(fields: &mut Fields) -> Result<Option<Place>, NodeError> {
+  let Some(place) = fields.take_opt("place") else {
+    return Ok(None);
+  };
+  let mut p = Fields::new(place).map_err(cbor)?;
+  let mut degrees = |axis: &str| -> Result<i32, NodeError> {
+    i32::try_from(p.int(axis).map_err(cbor)?).map_err(|_| invalid(format!("wrong {axis}")))
+  };
+  Ok(Some(Place {
+    latitude: degrees("latitude")?,
+    longitude: degrees("longitude")?,
+    city: p.text_opt("city").map_err(cbor)?,
+  }))
+}
+
 pub(super) fn encode_map(map: &NetworkMap) -> Value {
   let text = |text: &Option<String>| text.clone().map(Value::Text);
   let nodes = map.nodes.iter().map(|node| {
@@ -138,6 +162,7 @@ pub(super) fn encode_map(map: &NetworkMap) -> Value {
       .opt("address", direct_of(node.route.as_ref()))
       .opt("relay", relay_of(node.route.as_ref()))
       .opt("country", text(&node.country))
+      .opt("place", node.place.as_ref().map(encode_place))
       .bool("contact", node.contact)
       .uint("files", node.files)
       .uint("down", node.down)
@@ -148,10 +173,13 @@ pub(super) fn encode_map(map: &NetworkMap) -> Value {
     MapBuilder::new()
       .text("url", &relay.url)
       .opt("country", text(&relay.country))
+      .opt("place", relay.place.as_ref().map(encode_place))
       .build()
   });
   MapBuilder::new()
     .opt("country", text(&map.country))
+    .opt("place", map.place.as_ref().map(encode_place))
+    .bool("cities", map.cities)
     .value("nodes", Value::Array(nodes.collect()))
     .value("relays", Value::Array(relays.collect()))
     .build()
@@ -166,6 +194,7 @@ pub(super) fn decode_map(value: Value) -> Result<NetworkMap, NodeError> {
       id: n.text("id").map_err(cbor)?.parse()?,
       route: decode_route(&mut n)?,
       country: n.text_opt("country").map_err(cbor)?,
+      place: decode_place(&mut n)?,
       contact: n.bool_opt("contact").map_err(cbor)? == Some(true),
       files: n.uint("files").map_err(cbor)?,
       down: n.uint("down").map_err(cbor)?,
@@ -178,10 +207,13 @@ pub(super) fn decode_map(value: Value) -> Result<NetworkMap, NodeError> {
     relays.push(MapRelay {
       url: r.text("url").map_err(cbor)?,
       country: r.text_opt("country").map_err(cbor)?,
+      place: decode_place(&mut r)?,
     });
   }
   Ok(NetworkMap {
     country: fields.text_opt("country").map_err(cbor)?,
+    place: decode_place(&mut fields)?,
+    cities: fields.bool_opt("cities").map_err(cbor)? == Some(true),
     nodes,
     relays,
   })

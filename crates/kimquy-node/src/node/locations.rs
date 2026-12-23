@@ -3,7 +3,7 @@
 use kimquy_net::{Peer, Route};
 
 use super::{Node, now};
-use crate::locate::{Location, relay_ips};
+use crate::locate::{Location, Place, relay_ips};
 use crate::lock;
 
 /// How long a relay's looked-up location is reused.
@@ -81,20 +81,44 @@ impl Node {
     lock(&self.seen).get(key).cloned()
   }
 
-  /// The location of the relay at `url`. A node whose relay connections go
-  /// through a pluggable transport looks up no relay, since resolving its
-  /// name outside the transport would show the network a Kimquy relay name.
-  pub(super) async fn relay_location(&self, url: &str) -> Location {
-    if self.wire.is_some() {
-      return Location::default();
-    }
-    if let Some((location, at)) = lock(&self.relays).get(url)
-      && now().saturating_sub(*at) < RELAY_LOCATION_FOR
-    {
-      return location.clone();
-    }
-    let location = self.ip_data().1.locate_any(relay_ips(url).await);
-    lock(&self.relays).insert(url.to_string(), (location.clone(), now()));
-    location
+  /// The location of the relay at `url`.
+  async fn relay_location(&self, url: &str) -> Location {
+    self.relay_seen(url).await.location
   }
+
+  /// Where the relay at `url` is. A node whose relay connections go through a
+  /// pluggable transport looks up no relay, since resolving its name outside
+  /// the transport would show the network a Kimquy relay name.
+  pub(super) async fn relay_seen(&self, url: &str) -> RelaySeen {
+    if self.wire.is_some() {
+      return RelaySeen::default();
+    }
+    let cities = self.ip_data().1.knows_cities();
+    if let Some(seen) = lock(&self.relays).get(url)
+      && now().saturating_sub(seen.at) < RELAY_LOCATION_FOR
+      && seen.cities == cities
+    {
+      return seen.clone();
+    }
+    let ips = relay_ips(url).await;
+    let ip_data = self.ip_data();
+    let seen = RelaySeen {
+      location: ip_data.1.locate_any(ips.iter().copied()),
+      place: ips.iter().find_map(|ip| ip_data.1.place(*ip)),
+      cities,
+      at: now(),
+    };
+    lock(&self.relays).insert(url.to_string(), seen.clone());
+    seen
+  }
+}
+
+/// Where a relay was when it was looked up.
+#[derive(Debug, Clone, Default)]
+pub(super) struct RelaySeen {
+  pub(super) location: Location,
+  pub(super) place: Option<Place>,
+  /// Whether the IP data had cities then.
+  cities: bool,
+  at: u64,
 }

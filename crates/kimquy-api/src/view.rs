@@ -1,5 +1,6 @@
 //! The node's answers as the interface reads them in JSON.
 
+use kimquy_node::locate::Place;
 use kimquy_node::{
   Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
   HolderStanding, Names, Need, NetworkMap, Origin, Overview, Route, StoredFile, TransferDetails,
@@ -86,24 +87,39 @@ fn route(route: &Route) -> Json {
   }
 }
 
+/// About where an address is, in degrees.
+fn place(place: &Place) -> Json {
+  json!({
+    "city": place.city,
+    "latitude": f64::from(place.latitude) / 1000.0,
+    "longitude": f64::from(place.longitude) / 1000.0,
+  })
+}
+
 pub(crate) fn network_map(map: &NetworkMap) -> Json {
   let nodes = map.nodes.iter().map(|node| {
     json!({
       "id": node.id.to_string(),
       "route": node.route.as_ref().map(route),
       "country": node.country,
+      "place": node.place.as_ref().map(place),
       "contact": node.contact,
       "files": node.files,
       "down": node.down,
       "up": node.up,
     })
   });
-  let relays = map
-    .relays
-    .iter()
-    .map(|relay| json!({ "url": relay.url, "country": relay.country }));
+  let relays = map.relays.iter().map(|relay| {
+    json!({
+      "url": relay.url,
+      "country": relay.country,
+      "place": relay.place.as_ref().map(place),
+    })
+  });
   json!({
     "country": map.country,
+    "place": map.place.as_ref().map(place),
+    "cities": map.cities,
     "nodes": nodes.collect::<Vec<_>>(),
     "relays": relays.collect::<Vec<_>>(),
   })
