@@ -381,6 +381,8 @@
   "guest.empty": "Chưa có catalog nào ở đây.",
   "guest.help": "Cùng lưu giữ catalog này",
   "guest.helpText": "Mở Kimquy trên máy tính của bạn, theo dõi catalog bằng ID này và đóng góp một ít dung lượng.",
+  "guest.invite": "Tham gia mạng qua node này",
+  "guest.inviteNote": "Mở Kimquy trên máy tính của bạn và thêm lời mời này.",
   "catalogs.title": "Catalog",
   "catalogs.note": "Các catalog bạn theo dõi và xuất bản. Toàn bộ dữ liệu của node nằm trong {{store}}.",
   "catalogs.held": "Đang lưu trữ {{used}}",

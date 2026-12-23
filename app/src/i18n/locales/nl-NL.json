@@ -410,6 +410,8 @@
   "guest.empty": "Er is hier nog geen catalogus.",
   "guest.help": "Help deze catalogus bewaren",
   "guest.helpText": "Volg de catalogus met deze ID in Kimquy op je eigen computer en stel wat ruimte beschikbaar.",
+  "guest.invite": "Via deze node meedoen met het netwerk",
+  "guest.inviteNote": "Voeg deze uitnodiging toe in Kimquy op je eigen computer.",
   "catalogs.title": "Catalogi",
   "catalogs.note": "De catalogi die je volgt en publiceert. Alles wat je node bewaart, staat in {{store}}.",
   "catalogs.held": "{{used}} in gebruik",

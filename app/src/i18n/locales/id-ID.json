@@ -381,6 +381,8 @@
   "guest.empty": "Belum ada katalog di sini.",
   "guest.help": "Bantu lestarikan katalog ini",
   "guest.helpText": "Ikuti dengan ID ini di Kimquy pada komputer Anda, lalu sediakan sedikit ruang.",
+  "guest.invite": "Gabung ke jaringan lewat node ini",
+  "guest.inviteNote": "Tambahkan undangan ini di Kimquy pada komputer Anda.",
   "catalogs.title": "Katalog",
   "catalogs.note": "Katalog yang Anda ikuti dan kelola. Semua data node tersimpan di {{store}}.",
   "catalogs.held": "{{used}} terpakai",

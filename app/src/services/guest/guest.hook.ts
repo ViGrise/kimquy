@@ -3,6 +3,7 @@ import { useGuestClient } from "@/providers/GuestProvider"
 
 const GUEST_QUERY_KEY = {
   CATALOGS: ["guest", "catalogs"] as const,
+  NODE: ["guest", "node"] as const,
   HEALTH: (catalog: string) => ["guest", "health", catalog] as const,
   FOLDER: (catalog: string, path: string) => ["guest", "folder", catalog, path] as const,
   SEARCH: (text: string) => ["guest", "search", text] as const,
@@ -16,6 +17,14 @@ export function useGuestCatalogs() {
   return useQuery({
     queryKey: GUEST_QUERY_KEY.CATALOGS,
     queryFn: () => client.call("catalogs", undefined),
+  })
+}
+
+export function useGuestNode() {
+  const client = useGuestClient()
+  return useQuery({
+    queryKey: GUEST_QUERY_KEY.NODE,
+    queryFn: () => client.call("node", undefined),
   })
 }
 

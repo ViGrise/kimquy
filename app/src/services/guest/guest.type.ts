@@ -42,9 +42,18 @@ export interface GuestHealth {
   spread: Spread
 }
 
+/** What the operator shows of the node itself; what is not shown is null. */
+export interface GuestNode {
+  about: { publicKey: string; version: string; used: number; contacts: number } | null
+  /** Where the nodes it knows are, by country alone. */
+  map: { country: string | null; countries: Record<string, number> } | null
+  invite: string | null
+}
+
 /** Every call of a guest, with its parameters and its answer. */
 export interface GuestCalls {
   catalogs: [undefined, GuestCatalog[]]
+  node: [undefined, GuestNode]
   health: [{ catalog: string }, GuestHealth | null]
   catalogFolder: [{ catalog: string; path: string; skip: number }, GuestFolderPage]
   search: [{ text: string; catalog?: string }, GuestFile[]]
@@ -54,6 +63,8 @@ export interface GuestCalls {
 export interface GuestClient {
   /** What the node calls itself. */
   name: string | null
+  /** Whether there is a page about the node itself. */
+  showsNode: boolean
   call<M extends keyof GuestCalls>(method: M, params: GuestCalls[M][0]): Promise<GuestCalls[M][1]>
   /** Where a file is downloaded from. */
   address(file: GuestFile): string

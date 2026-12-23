@@ -381,6 +381,8 @@
   "guest.empty": "這裡還沒有目錄。",
   "guest.help": "一起保存這個目錄",
   "guest.helpText": "在自己的電腦上開啟 Kimquy，用這個 ID 追蹤目錄，並提供一些空間。",
+  "guest.invite": "透過這個節點加入網路",
+  "guest.inviteNote": "在自己電腦上的 Kimquy 加入這組邀請碼。",
   "catalogs.title": "目錄",
   "catalogs.note": "你追蹤和發布的目錄。節點保存的所有資料都放在 {{store}}。",
   "catalogs.held": "已用 {{used}}",

@@ -316,6 +316,19 @@ const startingOptions = (): Option[] => [
   option("guest.downloads", "word", "whole", "Which files guests may download.", {
     choices: ["none", "whole", "all"],
   }),
+  option(
+    "guest.show_node",
+    "flag",
+    false,
+    "Whether guests see the ID, space and contacts of this node.",
+  ),
+  option(
+    "guest.show_map",
+    "flag",
+    false,
+    "Whether guests see the countries of the nodes it knows.",
+  ),
+  option("guest.show_invite", "flag", false, "Whether guests see the invite of this node."),
   option("guest.total_rate", "size", 0, "Bytes per second of all downloads of guests together."),
   option("guest.download_rate", "size", 0, "Bytes per second of each download."),
   option("guest.downloads_at_once", "count", 8, "How many downloads may run side by side."),

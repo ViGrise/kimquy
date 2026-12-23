@@ -410,6 +410,8 @@
   "guest.empty": "No catalog is shown here yet.",
   "guest.help": "Help keep this catalog",
   "guest.helpText": "Follow it in Kimquy on your own computer with this ID, and give it some space.",
+  "guest.invite": "Join the network through this node",
+  "guest.inviteNote": "Add this invite in Kimquy on your own computer.",
   "catalogs.title": "Catalogs",
   "catalogs.note": "What you follow and publish. Everything the node holds is in {{store}}.",
   "catalogs.held": "{{used}} held",

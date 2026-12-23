@@ -439,6 +439,8 @@
   "guest.empty": "Aucun catalogue à voir ici pour le moment.",
   "guest.help": "Aidez à préserver ce catalogue",
   "guest.helpText": "Suivez-le avec cet identifiant dans Kimquy, sur votre ordinateur, et réservez-lui un peu d’espace.",
+  "guest.invite": "Rejoindre le réseau par ce nœud",
+  "guest.inviteNote": "Ajoutez cette invitation dans Kimquy, sur votre ordinateur.",
   "catalogs.title": "Catalogues",
   "catalogs.note": "Les catalogues que vous suivez et publiez. Tout ce que le nœud conserve se trouve dans {{store}}.",
   "catalogs.held": "{{used}} utilisés",

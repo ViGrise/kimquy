@@ -577,7 +577,7 @@ test("the icon of a file follows the ending of its name", () => {
 test("a guest looks through a catalog and downloads only what is offered", async () => {
   const sample = sampleGuestClient()
   window.history.replaceState(null, "", "/")
-  render(<GuestApp client={sample} />)
+  render(<GuestApp client={{ ...sample, showsNode: false }} />)
   expect(await screen.findByText("City Library")).toBeTruthy()
   fireEvent.click(await screen.findByRole("link", { name: "World Documentary Archive" }))
   fireEvent.click(await screen.findByRole("button", { name: /^reels/ }))
@@ -587,6 +587,29 @@ test("a guest looks through a catalog and downloads only what is offered", async
   expect((await row(/reel 1/)).getByText("CC-BY-4.0 · Harbour Museum")).toBeTruthy()
   expect((await row(/reel 1/)).getByRole("link", { name: "Download" })).toBeTruthy()
   expect((await row(/reel 2/)).queryByRole("link", { name: "Download" })).toBeNull()
+  expect(screen.queryByRole("navigation")).toBeNull()
+})
+
+test("a guest sees the node by numbers alone, and chooses the theme", async () => {
+  const stop = followAppearance()
+  window.history.replaceState(null, "", "/node")
+  render(<GuestApp client={sampleGuestClient()} />)
+  expect(await screen.findByText("Join the network through this node")).toBeTruthy()
+  expect(screen.getByRole("img", { name: "Network map" }).textContent).toContain(
+    "Germany, 12 nodes",
+  )
+  const theme = () => screen.getByRole("button", { name: /^Theme/ })
+  fireEvent.click(theme())
+  fireEvent.click(theme())
+  expect(theme().getAttribute("aria-label")).toBe("Theme: Dark")
+  expect(document.documentElement.dataset.theme).toBe("dark")
+  act(() => useAppearanceStore.setState(useAppearanceStore.getInitialState()))
+  stop()
+  cleanup()
+
+  window.history.replaceState(null, "", "/node")
+  render(<GuestApp client={{ ...sampleGuestClient(), showsNode: false }} />)
+  expect(await screen.findByRole("heading", { name: "Catalogs", level: 1 })).toBeTruthy()
   expect(screen.queryByRole("navigation")).toBeNull()
 })
 

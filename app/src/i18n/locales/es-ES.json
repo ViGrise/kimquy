@@ -439,6 +439,8 @@
   "guest.empty": "Aquí todavía no hay ningún catálogo.",
   "guest.help": "Ayuda a conservar este catálogo",
   "guest.helpText": "Síguelo con este ID en Kimquy, desde tu propio equipo, y aporta algo de espacio.",
+  "guest.invite": "Únete a la red a través de este nodo",
+  "guest.inviteNote": "Añade esta invitación en Kimquy, en tu propio equipo.",
   "catalogs.title": "Catálogos",
   "catalogs.note": "Los que sigues y los que publicas. Todo lo que guarda el nodo está en {{store}}.",
   "catalogs.held": "{{used}} en uso",

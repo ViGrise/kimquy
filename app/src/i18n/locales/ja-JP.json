@@ -381,6 +381,8 @@
   "guest.empty": "表示できるカタログはまだありません。",
   "guest.help": "このカタログの保存に協力する",
   "guest.helpText": "お使いのコンピューターのKimquyでこのIDのカタログをフォローし、容量を少し提供してください。",
+  "guest.invite": "このノードからネットワークに参加",
+  "guest.inviteNote": "お使いのコンピューターのKimquyで、この招待コードを追加してください。",
   "catalogs.title": "カタログ",
   "catalogs.note": "フォロー中のカタログと、自分で公開しているカタログです。保管しているデータはすべて{{store}}にあります。",
   "catalogs.held": "{{used}}を保管中",

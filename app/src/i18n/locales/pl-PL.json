@@ -468,6 +468,8 @@
   "guest.empty": "Nie ma tu jeszcze żadnego katalogu.",
   "guest.help": "Pomóż zachować ten katalog",
   "guest.helpText": "Obserwuj go w Kimquy na swoim komputerze, używając tego ID, i udostępnij trochę miejsca.",
+  "guest.invite": "Dołącz do sieci przez ten węzeł",
+  "guest.inviteNote": "Dodaj to zaproszenie w Kimquy na swoim komputerze.",
   "catalogs.title": "Katalogi",
   "catalogs.note": "Katalogi, które obserwujesz i publikujesz. Wszystko, co przechowuje węzeł, jest w folderze {{store}}.",
   "catalogs.held": "Zajęte: {{used}}",

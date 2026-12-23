@@ -410,6 +410,8 @@
   "guest.empty": "Hier gibt es noch keinen Katalog.",
   "guest.help": "Hilf mit, diesen Katalog zu bewahren",
   "guest.helpText": "Folge ihm mit dieser ID in Kimquy auf deinem Computer und stell etwas Speicherplatz bereit.",
+  "guest.invite": "Über diesen Knoten ins Netzwerk",
+  "guest.inviteNote": "Füg diese Einladung in Kimquy auf deinem Computer hinzu.",
   "catalogs.title": "Kataloge",
   "catalogs.note": "Kataloge, denen du folgst oder die du veröffentlichst. Alles, was der Knoten speichert, liegt in {{store}}.",
   "catalogs.held": "{{used}} belegt",

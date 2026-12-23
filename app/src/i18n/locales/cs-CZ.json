@@ -468,6 +468,8 @@
   "guest.empty": "Zatím tu není žádný katalog.",
   "guest.help": "Pomozte uchovat tento katalog",
   "guest.helpText": "Sledujte ho pomocí tohoto ID v Kimquy na svém počítači a vyhraďte mu trochu místa.",
+  "guest.invite": "Připojte se k síti přes tento uzel",
+  "guest.inviteNote": "Přidejte tuto pozvánku v Kimquy na svém počítači.",
   "catalogs.title": "Katalogy",
   "catalogs.note": "Co sledujete a publikujete. Všechna data uzlu jsou ve složce {{store}}.",
   "catalogs.held": "Uloženo {{used}}",

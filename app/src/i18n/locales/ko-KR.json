@@ -381,6 +381,8 @@
   "guest.empty": "아직 공개된 카탈로그가 없어요.",
   "guest.help": "이 카탈로그 함께 보존하기",
   "guest.helpText": "내 컴퓨터의 Kimquy에서 이 ID로 카탈로그를 팔로우하고 공간을 조금 제공해 주세요.",
+  "guest.invite": "이 노드로 네트워크 참여하기",
+  "guest.inviteNote": "내 컴퓨터의 Kimquy에 이 초대 코드를 추가하세요.",
   "catalogs.title": "카탈로그",
   "catalogs.note": "팔로우하거나 게시하는 카탈로그예요. 노드가 보관하는 파일은 모두 {{store}}에 있어요.",
   "catalogs.held": "{{used}} 보관 중",

@@ -32,7 +32,7 @@ import {
 } from "../map"
 import { PeerDialog } from "./PeerDialog"
 
-const COUNTRIES = Object.entries(map.countries as Record<string, string>)
+export const COUNTRIES = Object.entries(map.countries as Record<string, string>)
 
 const sum = (nodes: MapNode[], of: "down" | "up") =>
   nodes.reduce((total, node) => total + node[of], 0)
@@ -190,7 +190,7 @@ function dotAt(cluster: Cluster, i: number): Point {
 }
 
 /** The mark for many nodes, beside this node in its own country. */
-const markAt = ({ x, y, home }: Cluster, unit: number): Point => ({
+export const markAt = ({ x, y, home }: Cluster, unit: number): Point => ({
   x: home ? x + 15 * unit : x,
   y,
 })
@@ -535,7 +535,15 @@ export function WorldMap({
 }
 
 /** A dot for one node, a disc with their number for many, or a diamond in a turning ring for a relay. */
-function Mark({ count, relay, active }: { count: number; relay: boolean; active: boolean }) {
+export function Mark({
+  count,
+  relay = false,
+  active = false,
+}: {
+  count: number
+  relay?: boolean
+  active?: boolean
+}) {
   const number = (relay || count > 1) && (
     <text
       y={3.5}

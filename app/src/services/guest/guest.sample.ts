@@ -47,6 +47,14 @@ const count = (files: number, bytes: number) => ({ count: files, bytes })
 export function sampleGuestClient(): GuestClient {
   const answers = {
     catalogs: () => CATALOGS,
+    node: () => ({
+      about: { publicKey: id(99), version: "2.1.0", used: 1.32e11, contacts: 47 },
+      map: {
+        country: "VN",
+        countries: { DE: 12, FR: 9, US: 8, NL: 6, JP: 4, BR: 3, VN: 2, ZA: 1 },
+      },
+      invite: "kimquy1:bGlicmFyeS1zYW1wbGUtaW52aXRl",
+    }),
     health: () => ({
       holders: 21,
       piecesPerGroup: 40,
@@ -69,6 +77,7 @@ export function sampleGuestClient(): GuestClient {
   }
   return {
     name: "City Library",
+    showsNode: true,
     call: async (method, params) => answers[method](params as never) as never,
     address: (file) => `#${file.content}`,
   }

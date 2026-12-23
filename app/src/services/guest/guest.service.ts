@@ -13,10 +13,12 @@ export async function connectAsGuest(): Promise<GuestClient | null> {
   const site = (await response?.json().catch(() => null)) as {
     guest?: boolean
     name?: string | null
+    showsNode?: boolean
   } | null
   if (!site?.guest) return null
   return {
     name: site.name ?? null,
+    showsNode: site.showsNode ?? false,
     call: (method, params) => post("/api/call", { method, params }) as Promise<never>,
     address: (file) => `/api/files/${file.catalog}/${file.content}`,
   }

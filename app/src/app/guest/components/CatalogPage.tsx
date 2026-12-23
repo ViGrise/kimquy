@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { useParams } from "react-router"
 import { CATALOG_ICON } from "@/components/CatalogLabel"
@@ -10,6 +9,7 @@ import { useCopy } from "@/hooks/useCopy"
 import { useGuestCatalogs, useGuestFolder, useGuestHealth } from "@/services/guest/guest.hook"
 import type { GuestCatalog } from "@/services/guest/guest.type"
 import { number, size } from "@/utils/format"
+import { Fact } from "./Fact"
 import { COLUMNS, FileRow, FileTable } from "./FileTable"
 
 /** What a catalog is, how safe its files are, and the files. */
@@ -66,13 +66,6 @@ export function CatalogPage() {
     </Page>
   )
 }
-
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-  <>
-    <dt className='text-muted'>{name}</dt>
-    <dd className='wrap-anywhere'>{children}</dd>
-  </>
-)
 
 /** A link to an address its publisher wrote, which only the web's own schemes make one. */
 const Homepage = ({ address }: { address: string }) =>

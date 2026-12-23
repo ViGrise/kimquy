@@ -410,6 +410,8 @@
   "guest.empty": "Burada henüz katalog yok.",
   "guest.help": "Bu kataloğu korumaya yardım edin",
   "guest.helpText": "Kendi bilgisayarınızdaki Kimquy uygulamasında bu kimlikle kataloğu takip edin ve biraz alan ayırın.",
+  "guest.invite": "Ağa bu düğüm üzerinden katılın",
+  "guest.inviteNote": "Bu davet kodunu kendi bilgisayarınızdaki Kimquy uygulamasına ekleyin.",
   "catalogs.title": "Kataloglar",
   "catalogs.note": "Takip ettiğiniz ve yayınladığınız kataloglar. Düğümün barındırdığı her şey {{store}} klasöründe.",
   "catalogs.held": "{{used}} barındırılıyor",

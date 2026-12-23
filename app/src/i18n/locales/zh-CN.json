@@ -381,6 +381,8 @@
   "guest.empty": "这里还没有目录。",
   "guest.help": "一起保存这个目录",
   "guest.helpText": "在自己的电脑上打开 Kimquy，用此 ID 关注目录，并贡献一些空间。",
+  "guest.invite": "通过此节点加入网络",
+  "guest.inviteNote": "在自己电脑上的 Kimquy 中添加此邀请码。",
   "catalogs.title": "目录",
   "catalogs.note": "你关注和发布的目录。节点保存的所有内容都在 {{store}} 中。",
   "catalogs.held": "已保存 {{used}}",
