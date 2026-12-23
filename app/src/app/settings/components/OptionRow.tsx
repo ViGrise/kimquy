@@ -1,7 +1,7 @@
 import { twMerge } from "tailwind-merge"
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Button, INPUT_CLASS, Pill, Problem, Spinner, Switch } from "@/components/ui"
+import { Button, INPUT_CLASS, Pill, Problem, SelectBox, Spinner, Switch } from "@/components/ui"
 import { useSetOptions } from "@/services/options/options.hook"
 import type { Option, OptionValue } from "@/services/options/options.type"
 import { readValue, written } from "@/utils/options"
@@ -112,19 +112,15 @@ function OptionControl({
   if (option.kind === "word") {
     return (
       <div className='flex items-center gap-2'>
-        <select
+        <SelectBox
           id={id}
+          labelledBy={`${id}-label`}
           value={String(option.value ?? "")}
+          options={option.choices.map((choice): [string, string] => [choice, choice])}
           disabled={busy}
-          onChange={(e) => change(e.target.value)}
-          className={twMerge(INPUT_CLASS, "select min-w-0")}
-        >
-          {option.choices.map((choice) => (
-            <option key={choice} value={choice}>
-              {choice}
-            </option>
-          ))}
-        </select>
+          change={change}
+          className='min-w-0'
+        />
         {busy && <Spinner className='text-muted' />}
         {reset}
       </div>

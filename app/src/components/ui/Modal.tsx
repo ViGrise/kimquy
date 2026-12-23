@@ -20,7 +20,7 @@ export function Modal({
     // showModal focuses the first control, the close button; start at the
     // first field instead, or at the dialog itself when it has none.
     const field = shown?.querySelector<HTMLElement>(
-      'input:not([type="hidden"], [disabled], [readonly]), select:not([disabled]), textarea:not([disabled])',
+      'input:not([type="hidden"], [disabled], [readonly]), [role="combobox"]:not([disabled]), textarea:not([disabled])',
     )
     ;(field ?? shown)?.focus()
     return () => shown?.close?.()

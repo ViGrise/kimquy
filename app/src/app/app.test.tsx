@@ -49,6 +49,12 @@ const show = (client: Client, path = "/") => {
 
 const sent = (asked: Asked[], method: string) => asked.filter(([m]) => m === method).at(-1)?.[1]
 
+/** Opens a choice and picks one of its options. */
+function choose(box: HTMLElement, option: string) {
+  fireEvent.click(box)
+  fireEvent.click(screen.getByRole("option", { name: option, hidden: true }))
+}
+
 afterEach(() => {
   cleanup()
   useTableStore.setState({ views: {} })
@@ -343,7 +349,7 @@ test("the language and the theme change at once and are remembered", async () =>
   show(client, "/settings")
   fireEvent.click(await screen.findByRole("button", { name: "Dark" }))
   expect(document.documentElement.dataset.theme).toBe("dark")
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "vi-VN" } })
+  choose(screen.getByRole("combobox", { name: /^Language/ }), "Tiếng Việt")
   expect(await screen.findByRole("heading", { name: "Cài đặt", level: 1 })).toBeTruthy()
   expect(document.documentElement.lang).toBe("vi-VN")
   expect(size(1.9e9)).toBe("1,9 GB")
@@ -369,6 +375,25 @@ test("every text is translated, with the same values in it", () => {
       values((enUS as Record<string, string>)[key] ?? ""),
     ])
   }
+})
+
+test("a choice is made with the keys, and Escape leaves it as it was", async () => {
+  const [client] = recording()
+  show(client, "/settings")
+  const box = await screen.findByRole("combobox", { name: /^Language/ })
+  const picked = () => useAppearanceStore.getState().language
+  const options = () => screen.queryAllByRole("option", { hidden: true })
+  fireEvent.keyDown(box, { key: "ArrowDown" })
+  expect(options().map((one) => one.textContent)).toEqual(["System", "English", "Tiếng Việt"])
+  fireEvent.keyDown(box, { key: "End" })
+  fireEvent.keyDown(box, { key: "Escape" })
+  expect(options()).toHaveLength(0)
+  expect(picked()).toBe("system")
+  // Letters go to the option that begins with them.
+  fireEvent.keyDown(box, { key: "t" })
+  fireEvent.keyDown(box, { key: "Enter" })
+  expect(picked()).toBe("vi-VN")
+  act(() => useAppearanceStore.setState(useAppearanceStore.getInitialState()))
 })
 
 test("the first language of the system that the app speaks is used", () => {
@@ -540,7 +565,7 @@ test("a file leaves a catalog only after its publisher says why", async () => {
   fireEvent.click(within(files).getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
   expect(sent(asked, "unpublishFile")).toBeUndefined()
   const dialog = within(screen.getByRole("dialog"))
-  fireEvent.change(dialog.getByLabelText("Reason"), { target: { value: "copyright" } })
+  choose(dialog.getByRole("combobox", { name: /^Reason/ }), "Copyright complaint")
   fireEvent.click(dialog.getByRole("button", { name: "Remove the file" }))
   await waitFor(() =>
     expect(sent(asked, "unpublishFile")).toEqual({
