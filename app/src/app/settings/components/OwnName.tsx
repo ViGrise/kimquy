@@ -17,7 +17,7 @@ export function OwnName() {
     set.mutate(
       {
         options: { "network.name": name || null },
-        done: name ? t("network.name.done", { name }) : t("network.name.removed"),
+        done: name ? t("settings.name.done", { name }) : t("settings.name.removed"),
       },
       { onSuccess: () => setTyped(undefined) },
     )
@@ -26,8 +26,8 @@ export function OwnName() {
     <form onSubmit={submit} className='flex flex-col gap-2'>
       <div className='flex items-end gap-2'>
         <Field
-          label={t("network.name.label")}
-          placeholder={t("network.name.placeholder")}
+          label={t("settings.name.label")}
+          placeholder={t("settings.name.placeholder")}
           maxLength={64}
           value={typed ?? current}
           onChange={(event) => setTyped(event.target.value)}
@@ -41,7 +41,7 @@ export function OwnName() {
           {t("common.save")}
         </Button>
       </div>
-      <p className='text-sm text-muted'>{t("network.name.note")}</p>
+      <p className='text-sm text-muted'>{t("settings.name.note")}</p>
       {set.error && <Problem>{set.error.message}</Problem>}
     </form>
   )

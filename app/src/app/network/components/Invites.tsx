@@ -2,7 +2,6 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { JoinForm } from "@/components/JoinForm"
 import { NodeName } from "@/components/NodeName"
-import { OwnName } from "@/components/OwnName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import {
   ActionButton,
@@ -49,13 +48,6 @@ export function Invites() {
           ) : (
             <p className='text-muted'>{t("network.invite.none")}</p>
           )}
-          <div className='mt-3 border-t border-line-soft pt-2.5'>
-            <OwnName />
-          </div>
-          <div className='mt-3 border-t border-line-soft pt-2.5'>
-            <h3 className='text-sm font-semibold'>{t("network.nodeId")}</h3>
-            <code className='block text-sm break-all text-muted'>{overview.publicKey}</code>
-          </div>
         </Panel>
         <Panel className='flex-[1_1_340px]'>
           <PanelTitle note={t("overview.first.joinNote")}>{t("network.join.title")}</PanelTitle>

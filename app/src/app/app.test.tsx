@@ -314,7 +314,7 @@ test("a node is shown by the name it gives itself, never without its key", async
   expect(within(name.closest("tr") as HTMLElement).getByText("676767676767")).toBeTruthy()
 
   cleanup()
-  show(client, "/network/invites")
+  show(client, "/settings")
   const field = await screen.findByLabelText("Name of this node")
   const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement
   fireEvent.change(field, { target: { value: " My node " } })

@@ -9,6 +9,7 @@ import {
   inDesktopApp,
   sentInTheClear,
 } from "@/services/nodes/nodes.service"
+import { optionValue, useOptions } from "@/services/options/options.hook"
 
 const ITEM =
   "flex w-full min-h-control items-center gap-2 px-3 text-left text-sm text-[#d7e4d9] hover:bg-forest-850"
@@ -23,6 +24,7 @@ export function NodeSwitcher() {
   const [adding, setAdding] = useState(false)
   const nodes = useRemoteNodes()
   const remove = useRemoveNode()
+  const own = optionValue(useOptions().data, "network.name")
   const menu = useRef<HTMLDivElement>(null)
   const chosen = chosenNode()
   const current = nodes.data?.find((n) => n.url === chosen)
@@ -55,7 +57,7 @@ export function NodeSwitcher() {
       >
         <span className='min-w-0 truncate'>
           <span className='block text-xs text-[#9eb8a5]'>{t("layout.nodes.label")}</span>
-          {chosen ? (current?.name ?? chosen) : thisNode}
+          {chosen ? (current?.name ?? chosen) : typeof own === "string" ? own : thisNode}
         </span>
         <Icon name='chevron' size={14} />
       </button>

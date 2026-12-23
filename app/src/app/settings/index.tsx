@@ -3,11 +3,14 @@ import { type KeyboardEvent, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { Field, Loading, Page, Panel, Problem, Segmented } from "@/components/ui"
-import { useNode } from "@/services/node/node.hook"
 import { useOptions } from "@/services/options/options.hook"
 import { FileEditor } from "./components/FileEditor"
+import { General } from "./components/General"
 import { OptionRow } from "./components/OptionRow"
 import { GROUPS } from "./settings.constant"
+
+/** The tab before the groups of options. */
+const GENERAL = "general"
 
 const groupOf = (name: string) => name.split(".")[0] ?? ""
 const order = (group: string) => {
@@ -17,14 +20,16 @@ const order = (group: string) => {
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
-  const { state } = useNode()
   const options = useOptions()
   const [words, setWords] = useState("")
   const [mode, setMode] = useState<"options" | "file">("options")
   const all = options.data ?? []
-  const groups = [...new Set(all.map((o) => groupOf(o.name)))].sort((a, b) => order(a) - order(b))
-  const [tab, setTab] = useState<string>("network")
-  const active = groups.includes(tab) ? tab : (groups[0] ?? "")
+  const groups = [
+    GENERAL,
+    ...[...new Set(all.map((o) => groupOf(o.name)))].sort((a, b) => order(a) - order(b)),
+  ]
+  const [tab, setTab] = useState<string>(GENERAL)
+  const active = groups.includes(tab) ? tab : GENERAL
   const query = words.trim().toLowerCase()
   const found = query
     ? all.filter((o) => `${o.name} ${o.about ?? ""}`.toLowerCase().includes(query))
@@ -65,16 +70,6 @@ export default function SettingsPage() {
         </>
       }
     >
-      <Panel>
-        <dl className='grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-0.5'>
-          <dt className='text-muted'>{t("settings.mode.file")}</dt>
-          <dd className='break-all'>{state.config}</dd>
-          <dt className='text-muted'>{t("settings.store")}</dt>
-          <dd className='break-all'>{state.store}</dd>
-          <dt className='text-muted'>{t("settings.version")}</dt>
-          <dd>{state.version}</dd>
-        </dl>
-      </Panel>
       {mode === "file" ? (
         <FileEditor />
       ) : (
@@ -90,7 +85,7 @@ export default function SettingsPage() {
           </div>
           {options.isPending && <Loading text={t("common.loadingSettings")} />}
           {options.error && <Problem>{options.error.message}</Problem>}
-          {!query && groups.length > 0 && (
+          {!query && (
             <div
               role='tablist'
               aria-label={t("settings.groupsLabel")}
@@ -119,13 +114,14 @@ export default function SettingsPage() {
               ))}
             </div>
           )}
-          {options.data && found.length === 0 && (
+          {options.data && query && found.length === 0 && (
             <p className='text-muted'>{t("settings.noMatch", { words })}</p>
           )}
           <div
             id={`${tabsId}-panel`}
             {...(query ? {} : { role: "tabpanel", "aria-labelledby": `${tabsId}-${active}` })}
           >
+            {!query && active === GENERAL && <General />}
             {shownGroups.map((group) => (
               <section key={group} className='mb-4 last:mb-0'>
                 {query && <h3 className='mb-1 font-display font-bold'>{title(group)}</h3>}

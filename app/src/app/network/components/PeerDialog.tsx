@@ -63,7 +63,7 @@ function One({ node }: { node: MapNode }) {
           <>
             {name && (
               <>
-                <dt className='text-muted'>{t("network.name.calls")}</dt>
+                <dt className='text-muted'>{t("network.map.calls")}</dt>
                 <dd>
                   <bdi dir='auto' className='font-semibold wrap-anywhere'>
                     {name}
