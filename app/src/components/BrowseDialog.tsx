@@ -78,7 +78,9 @@ export function BrowseDialog({
                   className={twMerge(ROW, "hover:bg-paper")}
                   onClick={() => open(folder.path)}
                 >
-                  <Icon name='folder' />
+                  <span className='shrink-0 text-accent'>
+                    <Icon name='folder' />
+                  </span>
                   <bdi className='min-w-0 truncate'>{folder.name}</bdi>
                 </button>
               </li>
