@@ -73,6 +73,14 @@ test("a wrong token is told and is not kept, and a right one opens a shell to it
   await screen.findByLabelText("Access token")
 })
 
+test("a shell ends with its page, which the browser may keep to show again", async () => {
+  show("/terminal")
+  await enter("ab".repeat(32))
+  await screen.findByText("/bin/sample")
+  fireEvent(window, new Event("pagehide"))
+  await screen.findByRole("button", { name: "Open another terminal" })
+})
+
 test("only a node that offers a terminal has it in the menu", async () => {
   const { call } = sampleClient()
   show("/terminal", {

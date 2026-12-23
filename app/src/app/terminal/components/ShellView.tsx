@@ -119,7 +119,11 @@ export default function ShellView({
     terminal.current = term
 
     const size = () => ({ columns: term.cols, rows: term.rows })
-    const running = openShell(connect(), token.current, size(), {
+    const socket = connect()
+    // A browser may keep a page that was left, with its connections, to show it again.
+    const hide = () => socket.close()
+    window.addEventListener("pagehide", hide)
+    const running = openShell(socket, token.current, size(), {
       started: (name) => {
         token.current = ""
         setShell(name)
@@ -168,6 +172,7 @@ export default function ShellView({
     return () => {
       stopSize()
       theme.disconnect()
+      window.removeEventListener("pagehide", hide)
       running.close()
       term.dispose()
     }
