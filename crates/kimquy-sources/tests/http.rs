@@ -83,7 +83,7 @@ fn offered_groups(listener: &TcpListener) -> Result<Vec<NamedGroup>, Box<dyn Err
 fn https_offers_the_post_quantum_key_exchange_first() -> TestResult {
   let listener = TcpListener::bind("127.0.0.1:0")?;
   let url = format!("https://{}/file", listener.local_addr()?);
-  let client = std::thread::spawn(move || HttpSource::new().length(&url).is_err());
+  let client = std::thread::spawn(move || HttpSource::with_local_addresses().length(&url).is_err());
   let groups = offered_groups(&listener)?;
   assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
   assert!(groups.contains(&NamedGroup::X25519));
@@ -120,7 +120,7 @@ fn encode(file: &Path, choice: CodecChoice) -> Result<(LayoutRecord, Keep), Box<
 fn shards_from_http_match_the_layout_or_are_refused() -> TestResult {
   let folder = tempfile::tempdir()?;
   let scratch = folder.path().join("scratch");
-  let source = HttpSource::new();
+  let source = HttpSource::with_local_addresses();
 
   // An uncompressed file of two groups: the second group is read by range.
   let noise_path = folder.path().join("noise.bin");
@@ -184,7 +184,7 @@ fn readers_of_one_compressed_file_at_once_each_get_its_shards() -> TestResult {
     let readers: Vec<_> = (0..4)
       .map(|_| {
         scope.spawn(|| {
-          let source = HttpSource::new();
+          let source = HttpSource::with_local_addresses();
           (0..10).try_for_each(|_| group_shards(&source, &url, &layout, 0, &scratch).map(|_| ()))
         })
       })
@@ -259,5 +259,22 @@ fn a_proxied_source_leaves_connections_and_name_lookups_to_the_proxy() -> TestRe
   assert!(!source.exposes_address());
   // A proxy that takes addresses only would leave lookups to the node.
   assert!(HttpSource::through("socks5://127.0.0.1:9050").is_err());
+  Ok(())
+}
+
+#[test]
+fn a_source_on_the_public_network_calls_no_local_address() -> TestResult {
+  let url = serve(b"secret".to_vec())?;
+  let source = HttpSource::new();
+  for local in [url.clone(), url.replace("127.0.0.1", "localhost")] {
+    let refused = source.read(&local, 0..6, &mut Vec::new());
+    assert!(
+      matches!(refused, Err(SourceError::Unavailable(_))),
+      "{local}"
+    );
+  }
+  let mut out = Vec::new();
+  HttpSource::with_local_addresses().read(&url, 0..6, &mut out)?;
+  assert_eq!(out, b"secret");
   Ok(())
 }

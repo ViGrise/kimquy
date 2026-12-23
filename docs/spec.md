@@ -31,7 +31,7 @@ A publisher chooses `zstd-seekable` when it saves at least the catalog's `compre
 
 ### Groups and shards
 
-- The stored stream is cut into groups of `data × block_size` bytes, where `data` is the data shard count; the last group is shorter. The block size is a power of two from 1 MiB to 16 MiB that the publisher chooses for each file and the layout record carries; readers take it from there. How a publisher's node chooses one is no part of the format ([shard size](storage.md#shard-size)). A stream of length 0 has no groups.
+- The stored stream is cut into groups of `data × block_size` bytes, where `data` is the data shard count; the last group is shorter. A full group has at most 1 GiB. The block size is a power of two from 1 MiB to 16 MiB that the publisher chooses for each file and the layout record carries; readers take it from there. How a publisher's node chooses one is no part of the format ([shard size](storage.md#shard-size)). A stream of length 0 has no groups.
 - Each group is coded into `data` data shards and `parity` parity shards. The shard size is `ceil(group length / data)`, at least 2, rounded up to an even number. Data shard `i` is bytes `[i × size, (i + 1) × size)` of the group, zero-padded to the shard size. Parity shards are the recovery shards of the Reed-Solomon code of `reed-solomon-simd` 3 (the Leopard algorithm over GF(2^16)) for those data shards. Any `data` shards rebuild the group.
 - Shards are numbered within a group from 0: data shards first, then parity shards. A shard is named by `(ContentID, group, index)`, with the group a 32-bit and the index a 16-bit number.
 

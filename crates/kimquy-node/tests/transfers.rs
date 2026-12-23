@@ -59,6 +59,10 @@ impl Provider for Slow {
     self.provider.shard(id)
   }
 
+  fn shard_size(&self, id: ShardId) -> Option<usize> {
+    self.provider.shard_size(id)
+  }
+
   fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {
     self.provider.held(content, from)
   }

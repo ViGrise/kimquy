@@ -16,6 +16,9 @@ use crate::{CodingParams, ErasureError, auto_block_size, shard_size};
 /// Version of the layout record format. Bump it with every change to the format.
 pub const LAYOUT_FORMAT: u64 = 1;
 
+/// Bytes the data shards of a full group may take together.
+pub const MAX_GROUP: u64 = 1 << 30;
+
 /// Identifier of a layout record: the BLAKE3 hash of its encoding.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayoutId(pub [u8; HASH_LEN]);
@@ -111,6 +114,14 @@ impl LayoutRecord {
       shard_hashes,
       extensions: Vec::new(),
     };
+    // A node holds a whole group in memory to encode or rebuild it.
+    if block_size.group_size(params.data()) > MAX_GROUP {
+      return Err(ErasureError::Layout(format!(
+        "a group of {} data shards of {} bytes is larger than {MAX_GROUP} bytes",
+        params.data(),
+        block_size.bytes()
+      )));
+    }
     let expected = layout.group_count() * params.total();
     if layout.shard_hashes.len() != expected {
       return Err(ErasureError::Layout(format!(

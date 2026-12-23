@@ -2,16 +2,57 @@
 //! requests. Identifiers are `http://` or `https://` URLs.
 
 use std::io::{self, Write};
+use std::net::IpAddr;
 use std::ops::Range;
 use std::time::Duration;
 
+use ureq::http::Uri;
 use ureq::tls::TlsConfig;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{Agent, Proxy};
 
 use crate::{Source, SourceError};
 
 /// How long a server may take to accept a connection or start answering.
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The slowest a server may send, in bytes a second. A source that sends less
+/// holds up the group it is read for, which others may have.
+const SLOWEST: u64 = 16 * 1024;
+
+/// How long `bytes` of a body may take.
+fn patience(bytes: u64) -> Duration {
+  TIMEOUT + Duration::from_secs(bytes / SLOWEST)
+}
+
+/// Looks host names up and leaves out the addresses of this machine and its
+/// networks. Publishers write the URLs that nodes read, and a redirect may
+/// lead anywhere, so without it a stranger could have a node call its router.
+#[derive(Debug, Default)]
+struct PublicResolver {
+  names: DefaultResolver,
+}
+
+impl Resolver for PublicResolver {
+  fn resolve(
+    &self,
+    uri: &Uri,
+    config: &ureq::config::Config,
+    timeout: NextTimeout,
+  ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+    let found = self.names.resolve(uri, config, timeout)?;
+    let mut public = self.empty();
+    for addr in found.iter().filter(|addr| !is_local(addr.ip())) {
+      public.push(*addr);
+    }
+    if public.is_empty() {
+      let refused = "the address belongs to this machine or its network";
+      return Err(io::Error::new(io::ErrorKind::PermissionDenied, refused).into());
+    }
+    Ok(public)
+  }
+}
 
 /// Fetches files over HTTP and HTTPS.
 pub struct HttpSource {
@@ -32,37 +73,54 @@ fn proxy_of(url: &str) -> Result<Proxy, SourceError> {
 
 impl Default for HttpSource {
   fn default() -> Self {
-    Self::with(None)
+    Self::with(None, false)
   }
 }
 
 impl HttpSource {
   /// A client that verifies servers against the Mozilla root certificates
-  /// with the TLS cryptography of the node's own connections.
+  /// with the TLS cryptography of the node's own connections. It calls no
+  /// address of this machine or its networks.
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// A client that calls servers on this machine and its networks, too, as on
+  /// a private network.
+  pub fn with_local_addresses() -> Self {
+    Self::with(None, true)
   }
 
   /// A client whose every connection and name lookup goes through `proxy`,
   /// a `socks5h://` or `http://` (CONNECT) URL, so servers see the proxy's
   /// address.
   pub fn through(proxy: &str) -> Result<Self, SourceError> {
-    proxy_of(proxy).map(|proxy| Self::with(Some(proxy)))
+    proxy_of(proxy).map(|proxy| Self::with(Some(proxy), true))
   }
 
-  fn with(proxy: Option<Proxy>) -> Self {
+  /// `local` says whether it calls local addresses. A proxy looks the names
+  /// up itself, and its own address may be local.
+  fn with(proxy: Option<Proxy>, local: bool) -> Self {
     let tls = TlsConfig::builder()
       .unversioned_rustls_crypto_provider(iroh::tls::default_provider())
       .build();
     let proxied = proxy.is_some();
-    let agent = Agent::config_builder()
+    let config = Agent::config_builder()
       .proxy(proxy)
       .tls_config(tls)
       .timeout_connect(Some(TIMEOUT))
       .timeout_recv_response(Some(TIMEOUT))
       .http_status_as_error(false)
-      .build()
-      .new_agent();
+      .build();
+    let agent = if local {
+      config.new_agent()
+    } else {
+      Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        PublicResolver::default(),
+      )
+    };
     Self { agent, proxied }
   }
 
@@ -94,6 +152,9 @@ impl HttpSource {
     let response = self
       .agent
       .get(url)
+      .config()
+      .timeout_recv_body(Some(patience(0)))
+      .build()
       .header("User-Agent", concat!("kimquy/", env!("CARGO_PKG_VERSION")))
       .call()
       .map_err(unavailable)?;
@@ -106,6 +167,23 @@ impl HttpSource {
       .limit(limit)
       .read_to_string()
       .map_err(unavailable)
+  }
+}
+
+/// Whether `ip` is reachable only from this machine, its networks, or the
+/// network of its provider's NAT.
+fn is_local(ip: IpAddr) -> bool {
+  match ip.to_canonical() {
+    IpAddr::V4(ip) => {
+      let [a, b, ..] = ip.octets();
+      let carrier_nat = a == 100 && (64..128).contains(&b);
+      let nowhere = a == 0 || ip.is_broadcast() || ip.is_multicast();
+      ip.is_loopback() || ip.is_private() || ip.is_link_local() || carrier_nat || nowhere
+    }
+    IpAddr::V6(ip) => {
+      let nowhere = ip.is_unspecified() || ip.is_multicast();
+      ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local() || nowhere
+    }
   }
 }
 
@@ -167,6 +245,10 @@ impl Source for HttpSource {
     let response = self
       .agent
       .get(url(identifier)?)
+      // A server that ignores Range sends what comes before it, too.
+      .config()
+      .timeout_recv_body(Some(patience(range.end)))
+      .build()
       .header("Range", format!("bytes={}-{}", range.start, range.end - 1))
       .call()
       .map_err(unavailable)?;

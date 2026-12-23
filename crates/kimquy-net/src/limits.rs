@@ -184,30 +184,22 @@ impl Limiter {
     }
   }
 
-  /// When `bytes` for `peer` may go out; `holder` says whether the peer is
-  /// an audited holder.
-  pub(crate) fn book(&self, peer: [u8; 32], holder: bool, bytes: usize) -> Instant {
+  /// When it is the turn of `bytes` for the reader `peer` among the readers.
+  fn reader_turn(&self, peer: [u8; 32], bytes: usize) -> Instant {
     let now = Instant::now();
     let limits = self.limits();
     let mut start = now;
-    if limits.upload_rate > 0 {
-      let mut total = self.total.lock().unwrap_or_else(|p| p.into_inner());
-      start = start.max(total.book(limits.upload_rate, bytes, now));
-    }
-    if holder {
-      return start;
-    }
     if limits.reader_rate > 0 {
       let queued = limits.work_bits > 0 && self.queue(now) >= BUSY;
-      if queued && !self.spend(&peer, bytes) {
-        // Readers without work wait in a queue of their own, so they take no
-        // place from the others.
-        let rate = (limits.reader_rate / UNPAID_PART).max(1);
-        let mut unpaid = self.unpaid.lock().unwrap_or_else(|p| p.into_inner());
-        return start.max(unpaid.book(rate, bytes, now));
-      }
-      let mut readers = self.readers.lock().unwrap_or_else(|p| p.into_inner());
-      start = start.max(readers.book(limits.reader_rate, bytes, now));
+      // Readers without work wait in a queue of their own, so they take no
+      // place from the others.
+      let (rate, readers) = if queued && !self.spend(&peer, bytes) {
+        ((limits.reader_rate / UNPAID_PART).max(1), &self.unpaid)
+      } else {
+        (limits.reader_rate, &self.readers)
+      };
+      let mut readers = readers.lock().unwrap_or_else(|p| p.into_inner());
+      start = start.max(readers.book(rate, bytes, now));
     }
     if limits.peer_rate > 0 {
       let mut peers = self.peers.lock().unwrap_or_else(|p| p.into_inner());
@@ -220,10 +212,26 @@ impl Limiter {
     start
   }
 
-  /// Waits until `bytes` for `peer` may go out.
+  /// When `bytes` may go out at the total rate.
+  fn total_turn(&self, bytes: usize) -> Instant {
+    let now = Instant::now();
+    let rate = self.limits().upload_rate;
+    if rate == 0 {
+      return now;
+    }
+    let mut total = self.total.lock().unwrap_or_else(|p| p.into_inner());
+    total.book(rate, bytes, now)
+  }
+
+  /// Waits until `bytes` for `peer` may go out; `holder` says whether the
+  /// peer is an audited holder. A reader takes its place at the total rate
+  /// once its turn among the readers comes, so readers who wait hold up no
+  /// holder, and one who leaves the queue took nothing.
   pub(crate) async fn wait(&self, peer: [u8; 32], holder: bool, bytes: usize) {
-    let start = self.book(peer, holder, bytes);
-    tokio::time::sleep_until(start.into()).await;
+    if !holder {
+      tokio::time::sleep_until(self.reader_turn(peer, bytes).into()).await;
+    }
+    tokio::time::sleep_until(self.total_turn(bytes).into()).await;
   }
 }
 
@@ -242,26 +250,27 @@ mod tests {
     let start = Instant::now();
     let after = |at: Instant| at.saturating_duration_since(start);
     // One reader at its own rate: the second megabyte waits two seconds.
-    limiter.book([1; 32], false, 1_000_000);
-    assert!(after(limiter.book([1; 32], false, 1_000_000)) >= Duration::from_millis(1900));
+    limiter.reader_turn([1; 32], 1_000_000);
+    assert!(after(limiter.reader_turn([1; 32], 1_000_000)) >= Duration::from_millis(1900));
     // Another reader shares the readers' rate: two megabytes already went.
-    assert!(after(limiter.book([2; 32], false, 1_000)) >= Duration::from_millis(1900));
-    // A holder waits only for the total: 2 MB at 4 MB/s.
-    let holder = after(limiter.book([3; 32], true, 1_000));
-    assert!(holder < Duration::from_millis(600), "{holder:?}");
+    assert!(after(limiter.reader_turn([2; 32], 1_000)) >= Duration::from_millis(1900));
+    // The readers who wait took nothing of the total, so a holder goes at once.
+    let holder = after(limiter.total_turn(1_000));
+    assert!(holder < Duration::from_millis(100), "{holder:?}");
   }
 
   #[test]
   fn work_buys_a_place_once_and_only_while_readers_queue() -> Result<(), &'static str> {
     let limiter = Limiter::new(ServeLimits {
       reader_rate: 1_000_000,
+      peer_rate: 500_000,
       work_bits: 6,
       ..ServeLimits::default()
     });
     let (worker, idler) = ([1; 32], [2; 32]);
     assert_eq!(limiter.offer(&worker, 100), None, "nobody waits");
     // Readers took ten seconds of the rate before anyone queued.
-    limiter.book([9; 32], false, 10_000_000);
+    limiter.reader_turn([9; 32], 10_000_000);
     let offer = limiter
       .offer(&worker, 100)
       .ok_or("a busy node offers work")?;
@@ -287,12 +296,16 @@ mod tests {
     let start = Instant::now();
     let after = |at: Instant| at.saturating_duration_since(start);
     for key in 10..30 {
-      limiter.book([key; 32], false, 1_000_000);
+      limiter.reader_turn([key; 32], 1_000_000);
     }
-    let unpaid = after(limiter.book(idler, false, 1_000));
+    let unpaid = after(limiter.reader_turn(idler, 1_000));
     assert!(unpaid >= Duration::from_secs(79), "{unpaid:?}");
-    let paid = after(limiter.book(worker, false, 1_000));
+    let paid = after(limiter.reader_turn(worker, 1_000));
     assert!(paid < Duration::from_secs(11), "{paid:?}");
+    // The rate of one peer holds for a reader without work, too.
+    limiter.reader_turn([40; 32], 100_000_000);
+    let alone = after(limiter.reader_turn([40; 32], 1_000));
+    assert!(alone >= Duration::from_secs(199), "{alone:?}");
     Ok(())
   }
 }

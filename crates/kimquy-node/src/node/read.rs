@@ -241,8 +241,8 @@ impl Node {
       .write(true)
       .create_new(true)
       .open(partial)?;
-    let mut writer =
-      OriginalWriter::new(layout.codec(), file).map_err(|e| unavailable(e.to_string()))?;
+    let mut writer = OriginalWriter::new(layout.codec(), layout.original_len(), file)
+      .map_err(|e| unavailable(e.to_string()))?;
     let mut decoder = GroupDecoder::new(layout.params());
     let reading = Reading::new(self);
     let ahead = self.config().read_ahead()? / layout.shape().group_size().max(1);

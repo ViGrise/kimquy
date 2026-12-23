@@ -757,6 +757,12 @@ impl NodeConfig {
     }
   }
 
+  /// `sources.http.local_addresses`: whether the HTTP source calls servers on
+  /// this machine and its networks.
+  pub fn http_local(&self) -> Result<bool, NodeError> {
+    self.flag("sources.http.local_addresses", Scope::Global)
+  }
+
   /// Whether the external source `name` may be used for `catalog`:
   /// `sources.<name>.enabled`, or by default whether the node has a public
   /// address.

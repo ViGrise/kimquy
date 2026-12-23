@@ -172,7 +172,10 @@ impl Node {
       let Ok(layout) = LayoutRecord::decode(&bytes) else {
         continue;
       };
-      if layout.content_id() == record.content_id && layout.id().ok() == Some(record.layout_id) {
+      let of_record = layout.content_id() == record.content_id
+        && layout.original_len() == record.size
+        && layout.id().ok() == Some(record.layout_id);
+      if of_record {
         let layout = Arc::new(layout);
         lock(&self.layouts).insert(record.layout_id, Arc::clone(&layout));
         return Ok(Some(layout));

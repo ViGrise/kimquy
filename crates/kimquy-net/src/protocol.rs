@@ -30,7 +30,7 @@ pub const FETCH_ALPN: &[u8] = b"kimquy/fetch/2";
 pub(crate) const MAX_REQUEST: usize = 1024;
 /// Bytes in every part of an object but the last.
 pub const OBJECT_PART: usize = 1024 * 1024;
-const MAX_SHARD: usize = BlockSize::MAX.bytes() + 64;
+pub(crate) const MAX_SHARD: usize = BlockSize::MAX.bytes() + 64;
 const MAX_HEAD: usize = 16 * 1024 * 1024;
 /// Bytes after which a list of held shards goes on in another part.
 const HELD_PART: usize = 1024 * 1024;

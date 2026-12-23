@@ -17,7 +17,7 @@ pub const POW_BITS: u32 = 20;
 const POW_CONTEXT: &str = "kimquy-dht-node-pow-v1";
 const ADDRESS_DOMAIN: &str = "kimquy-dht-address-v1";
 const HOLDER_DOMAIN: &str = "kimquy-dht-holder-v1";
-const MAX_ADDRS: usize = 8;
+pub(super) const MAX_ADDRS: usize = 8;
 const MAX_RELAY: usize = 256;
 const MAX_NETWORK: usize = 64;
 /// Largest encoded address or holder record, in bytes.

@@ -207,6 +207,9 @@ bind = "0.0.0.0:4433"
 #rate = 0
 # A proxy that looks up host names itself. "relay-only" needs one to use HTTP.
 #proxy = "socks5h://127.0.0.1:9050"
+# Whether it calls servers on this machine and its networks. Publishers write
+# the URLs. Left out, it is on only while network.public_network is off.
+#local_addresses = false
 
 # On by default with a public address, off with "relay-only".
 [sources.iroh-blobs]

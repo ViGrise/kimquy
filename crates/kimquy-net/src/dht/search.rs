@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use tokio::task::JoinSet;
 
+use super::store::Origin;
 use super::{AddressRecord, Dht, K, NodeId, PATHS, Query, UNREACHABLE_FOR, ValueKind, lock};
 
 impl Dht {
@@ -14,7 +15,9 @@ impl Dht {
     value: Vec<u8>,
   ) -> usize {
     let (closest, _) = self.lookup(NodeId(key), None).await;
-    let mut stored = usize::from(self.store_local(kind, key, value.clone()).await);
+    let own = *self.inner.secret.public().as_bytes();
+    let kept = self.store_local(own, kind, key, value.clone(), Origin::Trusted);
+    let mut stored = usize::from(kept.await);
     let mut calls = JoinSet::new();
     for record in closest {
       let dht = self.clone();
@@ -34,12 +37,12 @@ impl Dht {
   /// path keeps its own shortlist and no node is queried by two paths, so
   /// nodes that answer with each other's contacts can capture only the paths
   /// that reach them. Returns the [`K`] closest nodes that answered on any
-  /// path and, when `value` is set, every value they returned for it.
+  /// path and, when `value` is set, the values each of them returned for it.
   pub(super) async fn lookup(
     &self,
     target: NodeId,
     value: Option<(ValueKind, [u8; 32])>,
-  ) -> (Vec<AddressRecord>, Vec<Vec<u8>>) {
+  ) -> (Vec<AddressRecord>, Vec<Vec<Vec<u8>>>) {
     type Shortlist = BTreeMap<[u8; 32], AddressRecord>;
     let mut paths: Vec<Shortlist> = vec![Shortlist::new(); PATHS];
     let start = lock(&self.inner.table).closest(&target, K);
@@ -50,7 +53,7 @@ impl Dht {
     let mut answered: Shortlist = BTreeMap::new();
     let mut values = Vec::new();
     if let Some((kind, key)) = value {
-      values.extend(lock(&self.inner.store).values(kind, &key));
+      values.push(lock(&self.inner.store).values(kind, &key));
     }
     let query = match value {
       Some((kind, key)) => Query::FindValue(kind, key),
@@ -90,7 +93,7 @@ impl Dht {
       let distance = record.node_id().distance(&target);
       match result {
         Ok(response) => {
-          values.extend(response.values);
+          values.push(response.values);
           for node in response.nodes {
             if node.node_id() != self.inner.own {
               paths[path]

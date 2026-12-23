@@ -15,10 +15,11 @@ mod search;
 mod store;
 mod table;
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, SecretKey};
@@ -33,6 +34,7 @@ pub use store::ValueKind;
 use crate::peer::is_local;
 use crate::{NetConfig, NetError, Provider};
 use message::MAX_HEAD;
+use records::MAX_ADDRS;
 use store::{RecordStore, is_current};
 use table::RoutingTable;
 
@@ -43,6 +45,12 @@ pub const PATHS: usize = 3;
 /// How long a node that did not answer is left out of lookups, unless it
 /// is heard from first.
 const UNREACHABLE_FOR: Duration = Duration::from_secs(10 * 60);
+/// How long a connection that carries no request stays open.
+const IDLE_FOR: Duration = Duration::from_secs(5 * 60);
+/// Connections kept open for the next request.
+const MAX_CONNECTIONS: usize = 256;
+/// Holders of one catalog that are taken from the answers.
+const MOST_HOLDERS: usize = 512;
 
 /// One node's view of the DHT. Cloning shares it.
 #[derive(Clone)]
@@ -69,9 +77,10 @@ pub(crate) struct Inner {
   provider: Arc<dyn Provider>,
   table: Mutex<RoutingTable>,
   store: Mutex<RecordStore>,
-  connections: Mutex<HashMap<[u8; 32], Connection>>,
+  /// Connections to nodes, and when each was used last.
+  connections: Mutex<HashMap<[u8; 32], (Connection, Instant)>>,
   /// Nodes whose last request failed, and when.
-  unreachable: Mutex<HashMap<NodeId, std::time::Instant>>,
+  unreachable: Mutex<HashMap<NodeId, Instant>>,
 }
 
 impl fmt::Debug for Dht {
@@ -123,7 +132,7 @@ impl Dht {
           config.dht_per_range,
           config.local_addresses,
         )),
-        store: Mutex::new(RecordStore::default()),
+        store: Mutex::new(RecordStore::new(own)),
         connections: Mutex::new(HashMap::new()),
         unreachable: Mutex::new(HashMap::new()),
       }),
@@ -167,9 +176,13 @@ impl Dht {
     let addr = self.inner.endpoint.addr();
     let relay = addr.relay_urls().next().map(|u| u.to_string());
     let mut addrs: Vec<_> = addr.ip_addrs().copied().collect();
+    // A machine may have more addresses than a record takes; the ones that
+    // others can use go first.
+    addrs.sort_by_key(|addr| is_local(addr.ip()));
     if !self.inner.local_addresses {
       addrs.retain(|addr| !is_local(addr.ip()));
     }
+    addrs.truncate(MAX_ADDRS);
     let record =
       AddressRecord::sign(&self.inner.secret, self.inner.nonce, relay, addrs, now()).ok()?;
     record.verify().ok().map(|()| record)
@@ -207,6 +220,7 @@ impl Dht {
     let (_, values) = self.lookup(node, Some((ValueKind::Address, node.0))).await;
     values
       .iter()
+      .flatten()
       .filter_map(|bytes| AddressRecord::decode(bytes).ok())
       .filter(|r| r.public_key == *public_key && is_current(r.time, now()))
       .max_by_key(|r| r.time)
@@ -251,23 +265,41 @@ impl Dht {
     )
   }
 
-  /// Current holder records of `catalog`, the newest per holder.
+  /// Current holder records of `catalog`, the newest per holder. Of more than
+  /// a catalog needs, those that the most nodes list come first, since one
+  /// node may answer with any number of holders that it made up.
   pub async fn holders(&self, catalog: [u8; 32]) -> Vec<HolderRecord> {
     let (_, values) = self
       .lookup(NodeId(catalog), Some((ValueKind::Holder, catalog)))
       .await;
-    let mut newest: HashMap<[u8; 32], HolderRecord> = HashMap::new();
-    for record in values.iter().filter_map(|b| HolderRecord::decode(b).ok()) {
-      if record.catalog == catalog
-        && is_current(record.time, now())
-        && newest
-          .get(&record.public_key)
-          .is_none_or(|r| r.time < record.time)
-      {
-        newest.insert(record.public_key, record);
+    let mut newest: HashMap<[u8; 32], (usize, HolderRecord)> = HashMap::new();
+    for answer in values {
+      let mut listed = HashSet::new();
+      let records = answer
+        .iter()
+        .take(MOST_HOLDERS)
+        .filter_map(|bytes| HolderRecord::decode(bytes).ok())
+        .filter(|record| record.catalog == catalog && is_current(record.time, now()));
+      for record in records {
+        let once = usize::from(listed.insert(record.public_key));
+        match newest.entry(record.public_key) {
+          Entry::Vacant(entry) => {
+            entry.insert((once, record));
+          }
+          Entry::Occupied(mut entry) => {
+            let (nodes, known) = entry.get_mut();
+            *nodes += once;
+            if known.time < record.time {
+              *known = record;
+            }
+          }
+        }
       }
     }
-    newest.into_values().collect()
+    let mut holders: Vec<_> = newest.into_values().collect();
+    holders.sort_by_key(|(nodes, _)| std::cmp::Reverse(*nodes));
+    holders.truncate(MOST_HOLDERS);
+    holders.into_iter().map(|(_, record)| record).collect()
   }
 
   /// Publishes a catalog head. Returns how many nodes kept it.
@@ -288,7 +320,7 @@ impl Dht {
     let provider = Arc::clone(&self.inner.provider);
     tokio::task::spawn_blocking(move || {
       let mut merged: Option<Vec<u8>> = None;
-      for value in values {
+      for value in values.into_iter().flatten() {
         if let Ok(Some(kept)) = provider.merge_head(&catalog, merged.as_deref(), &value) {
           merged = Some(kept);
         }
@@ -299,8 +331,11 @@ impl Dht {
     .map_err(|e| NetError::Stream(e.to_string()))
   }
 
-  /// Drops stored records whose time to live has passed.
+  /// Drops stored records whose time to live has passed, and what it knows
+  /// of nodes it has not needed for a while.
   pub fn expire(&self) {
     lock(&self.inner.store).expire(now());
+    lock(&self.inner.unreachable).retain(|_, at| at.elapsed() < UNREACHABLE_FOR);
+    self.close_idle();
   }
 }

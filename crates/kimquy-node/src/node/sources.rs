@@ -20,6 +20,8 @@ const BITTORRENT_FOLDER: &str = "bittorrent";
 pub(super) struct SourceOptions {
   bittorrent: BitTorrentOptions,
   http_proxy: Option<String>,
+  /// Whether the HTTP source calls local addresses.
+  http_local: bool,
   plugins: Vec<Plugin>,
 }
 
@@ -28,6 +30,7 @@ impl SourceOptions {
     Ok(Self {
       bittorrent: config.bittorrent(&store_folder.join(BITTORRENT_FOLDER))?,
       http_proxy: config.http_proxy()?,
+      http_local: config.http_local()?,
       plugins: config.plugins()?,
     })
   }
@@ -57,6 +60,7 @@ impl Sources {
     let http = match &options.http_proxy {
       Some(proxy) => HttpSource::through(proxy)
         .map_err(|e| NodeError::Config(format!("sources.http.proxy: {e}")))?,
+      None if options.http_local => HttpSource::with_local_addresses(),
       None => HttpSource::new(),
     };
     let mut list: Vec<Arc<dyn Source>> = vec![

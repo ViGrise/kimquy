@@ -93,6 +93,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `sources.<name>.enabled`, `.fetch_for_readers`, `.fetch_for_healing` (`<name>` is `http`, `iroh-blobs`, `bittorrent` or a plugin) | global, catalog, file | `enabled`: `http` and `iroh-blobs` on with a public address, off with `relay-only`; `bittorrent` and plugins off. `fetch_for_*`: on |
 | `sources.<name>.rate` (bytes per second the source delivers), `sources.order` (source names, tried in this order after the catalog's holders; sources it leaves out come after, in the record's order) | global, catalog | no limit; `["iroh-blobs", "bittorrent", "http"]` |
 | `sources.http.proxy` (a `socks5h://` or `http://` proxy for the HTTP source, which relay-only mode needs to use it) | global | none |
+| `sources.http.local_addresses` (let the HTTP source call servers on this machine and its networks; publishers write the URLs) | global | off while `network.public_network` is on, on otherwise |
 | `sources.reader_wait` (seconds), `sources.reader_min_rate` (bytes per second; 0 waits for holders) | global, catalog | 5; 256 KiB |
 | `sources.<plugin>.command`, `sources.<plugin>.exposes_address` (plugins only; `<plugin>` starts with `x-`) | global | none; true |
 

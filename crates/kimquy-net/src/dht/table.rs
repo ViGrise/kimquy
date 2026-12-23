@@ -90,16 +90,18 @@ impl RoutingTable {
     }
   }
 
-  /// Drops a contact that failed to answer and promotes the newest replacement
-  /// that fits the range limit.
+  /// Drops a node that failed to answer. When it was a contact, the newest
+  /// replacement that fits the range limit takes its place.
   pub(crate) fn remove(&mut self, node: &NodeId) {
     let Some(index) = self.own.bucket_of(node) else {
       return;
     };
     let bucket = &mut self.buckets[index];
+    let before = bucket.contacts.len();
     bucket.contacts.retain(|c| c.record.node_id() != *node);
+    let was_contact = bucket.contacts.len() < before;
     bucket.replacements.retain(|c| c.record.node_id() != *node);
-    while let Some(candidate) = bucket.replacements.pop() {
+    while was_contact && let Some(candidate) = bucket.replacements.pop() {
       if bucket.room_for(&candidate.range, self.per_range) {
         bucket.contacts.push(candidate);
         break;
@@ -146,16 +148,23 @@ impl RoutingTable {
   fn range_of(&self, record: &AddressRecord, seen_at: Option<IpAddr>) -> String {
     let listed = record.addrs.first().filter(|_| self.private_network);
     let ip = seen_at.or(listed.map(|addr| addr.ip()));
-    match ip.map(|ip| ip.to_canonical()) {
-      Some(IpAddr::V4(ip)) => {
-        let [a, b, c, _] = ip.octets();
-        format!("v4:{a}.{b}.{c}")
-      }
-      Some(IpAddr::V6(ip)) => {
-        let s = ip.segments();
-        format!("v6:{:x}:{:x}:{:x}", s[0], s[1], s[2])
-      }
+    match ip {
+      Some(ip) => ip_range(ip),
       None => format!("relay:{}", record.relay.as_deref().unwrap_or_default()),
+    }
+  }
+}
+
+/// The range one network usually has: a /24 of IPv4 and a /48 of IPv6.
+pub(super) fn ip_range(ip: IpAddr) -> String {
+  match ip.to_canonical() {
+    IpAddr::V4(ip) => {
+      let [a, b, c, _] = ip.octets();
+      format!("v4:{a}.{b}.{c}")
+    }
+    IpAddr::V6(ip) => {
+      let s = ip.segments();
+      format!("v6:{:x}:{:x}:{:x}", s[0], s[1], s[2])
     }
   }
 }

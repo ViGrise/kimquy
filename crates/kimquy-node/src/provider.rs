@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use kimquy_catalog::tree::{NodeHash, NodeSource};
 use kimquy_catalog::{CatalogHead, CatalogId};
-use kimquy_erasure::{HeldShards, LayoutId, ShardId};
+use kimquy_erasure::{HeldShards, LayoutId, ShardId, shard_size};
 use kimquy_net::{Provider, ServedShard};
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
@@ -155,6 +155,14 @@ impl Provider for NodeProvider {
       }
     }
     Ok(None)
+  }
+
+  fn shard_size(&self, id: ShardId) -> Option<usize> {
+    let shape = self
+      .stores()
+      .find_map(|store| store.shape(id.content_id).ok().flatten())?;
+    let group = shape.group_len(id.group as usize)?;
+    Some(shard_size(group, shape.params))
   }
 
   fn held(&self, content: &[u8; 32], from: u32) -> io::Result<HeldShards> {

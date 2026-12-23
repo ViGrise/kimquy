@@ -1,5 +1,7 @@
 //! Request and response framing on fetch and audit streams.
 
+use std::time::Duration;
+
 use iroh::endpoint::{Connection, SendStream};
 
 use crate::protocol::{ERROR, FOUND, MAX_ERROR, NOT_FOUND};
@@ -28,16 +30,26 @@ pub(crate) async fn exchange(
   }
 }
 
-/// Writes a status byte and payload and waits until the peer has them.
+/// Bytes written at a time, for each of which the peer has [`STALL`].
+const PIECE: usize = 64 * 1024;
+/// How long a peer may take nothing before its answer is given up.
+const STALL: Duration = Duration::from_secs(30);
+
+/// Writes a status byte and payload and waits until the peer has them, unless
+/// it stops reading.
 pub(crate) async fn respond(
   mut send: SendStream,
   status: u8,
   payload: &[u8],
 ) -> Result<(), NetError> {
-  send.write_all(&[status]).await.map_err(stream_error)?;
-  send.write_all(payload).await.map_err(stream_error)?;
+  for piece in std::iter::once(&[status][..]).chain(payload.chunks(PIECE)) {
+    tokio::time::timeout(STALL, send.write_all(piece))
+      .await
+      .map_err(|_| NetError::Stream("the peer stopped reading".into()))?
+      .map_err(stream_error)?;
+  }
   send.finish().map_err(stream_error)?;
   // Waits until the peer has the whole response before the stream is dropped.
-  let _ = send.stopped().await;
+  let _ = tokio::time::timeout(STALL, send.stopped()).await;
   Ok(())
 }

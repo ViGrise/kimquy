@@ -8,6 +8,7 @@ use iroh::{Endpoint, EndpointAddr};
 
 use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use crate::bans::Guard;
+use crate::budget::Budget;
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
 use crate::handler::{AuditHandler, FetchHandler, ProfileHandler, RatingsHandler, WorkHandler};
@@ -60,6 +61,7 @@ impl Network {
       .map_err(|e| NetError::Bind(e.to_string()))?
       .add(DhtLookup::new(&dht));
     let limiter = Arc::new(Limiter::new(config.serve));
+    let budget = Arc::new(Budget::new());
     let guard = Guard::new(
       config.serve.ban_time,
       config.serve.peer_requests,
@@ -94,6 +96,7 @@ impl Network {
         AuditHandler {
           guard: guard.clone(),
           provider: Arc::clone(&provider),
+          budget: Arc::clone(&budget),
         },
       )
       .accept(
@@ -102,6 +105,7 @@ impl Network {
           guard: guard.clone(),
           provider,
           limiter: Arc::clone(&limiter),
+          budget,
         },
       )
       .accept(

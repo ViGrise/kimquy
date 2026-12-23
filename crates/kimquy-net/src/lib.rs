@@ -10,6 +10,7 @@
 pub mod audit;
 mod bans;
 pub mod bootstrap;
+mod budget;
 mod config;
 pub mod dht;
 mod exchange;

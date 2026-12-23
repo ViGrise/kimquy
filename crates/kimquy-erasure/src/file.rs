@@ -134,7 +134,7 @@ pub fn decode_file(
   source: &mut impl ShardSource,
   out: impl Write,
 ) -> Result<(), ErasureError> {
-  let mut writer = OriginalWriter::new(layout.codec(), out)?;
+  let mut writer = OriginalWriter::new(layout.codec(), layout.original_len(), out)?;
   let mut decoder = GroupDecoder::new(layout.params());
   for group in 0..layout.group_count() {
     let group_len = layout.group_len(group).unwrap_or_default();

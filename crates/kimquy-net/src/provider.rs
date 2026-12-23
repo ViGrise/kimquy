@@ -44,6 +44,13 @@ pub trait Provider: Send + Sync + 'static {
   }
   /// A shard of a file.
   fn shard(&self, id: ShardId) -> io::Result<Option<Vec<u8>>>;
+  /// The bytes shard `id` takes, when the node can tell without reading it.
+  /// The network layer keeps room in memory for it, and for the largest shard
+  /// there is when this is `None`.
+  fn shard_size(&self, id: ShardId) -> Option<usize> {
+    let _ = id;
+    None
+  }
   /// What the node knows of a catalog's headers and branch roots.
   fn head(&self, catalog: &[u8; HASH_LEN]) -> io::Result<Option<Vec<u8>>>;
   /// The shards of the file `content` the node can serve of the groups from

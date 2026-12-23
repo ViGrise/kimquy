@@ -62,23 +62,22 @@ impl IrohBlobsSource {
       ticket.hash(),
       ChunkRangesSeq::from_ranges(vec![ChunkRanges::bytes(range.clone())]),
     );
-    let connected = fsm::start(connection, request, Default::default())
-      .next()
-      .await
+    let initial = fsm::start(connection, request, Default::default());
+    let connected = unless_stalled(initial.next()).await?.map_err(unavailable)?;
+    let connected = unless_stalled(connected.next())
+      .await?
       .map_err(unavailable)?;
-    let ConnectedNext::StartRoot(start) = connected.next().await.map_err(unavailable)? else {
+    let ConnectedNext::StartRoot(start) = connected else {
       return Err(unavailable("the provider answered with a collection"));
     };
-    let (mut content, size) = start.next().next().await.map_err(unavailable)?;
+    let content = unless_stalled(start.next().next()).await?;
+    let (mut content, size) = content.map_err(unavailable)?;
     if range.end > size {
       return Err(SourceError::Mismatch);
     }
     let mut position = range.start;
     let end = loop {
-      let next = tokio::time::timeout(STALL, content.next())
-        .await
-        .map_err(|_| unavailable("the provider stalled"))?;
-      match next {
+      match unless_stalled(content.next()).await? {
         BlobContentNext::More((rest, item)) => {
           if let BaoContentItem::Leaf(leaf) = item.map_err(|_| SourceError::Mismatch)? {
             // Leaves arrive in order and cover whole chunks around the range.
@@ -99,13 +98,19 @@ impl IrohBlobsSource {
       }
     };
     if let EndBlobNext::Closing(closing) = end.next() {
-      let _ = closing.next().await;
+      let _ = unless_stalled(closing.next()).await;
     }
     if position != range.end {
       return Err(unavailable("the provider sent less than the range"));
     }
     Ok(())
   }
+}
+
+/// Waits for one step of an answer, for at most [`STALL`].
+async fn unless_stalled<T>(step: impl Future<Output = T>) -> Result<T, SourceError> {
+  let stalled = |_| unavailable("the provider stalled");
+  tokio::time::timeout(STALL, step).await.map_err(stalled)
 }
 
 fn unavailable(e: impl std::fmt::Display) -> SourceError {

@@ -282,6 +282,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::None,
   },
+  // Publishers write the URLs, so on the public network they lead to public
+  // servers alone.
+  OptionSpec {
+    name: "sources.http.local_addresses",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |config| Value::Flag(!config.public_network().unwrap_or(true)),
+  },
   OptionSpec {
     name: "sources.http.fetch_for_readers",
     applies: Applies::Live,

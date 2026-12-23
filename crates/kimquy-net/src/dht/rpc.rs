@@ -1,13 +1,15 @@
 //! Outgoing requests to other nodes and the connections they use.
 
 use std::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::EndpointAddr;
 use iroh::endpoint::Connection;
 
 use super::message::MAX_RESPONSE;
-use super::{DHT_ALPN, Dht, DhtRequest, DhtResponse, NodeId, Query, lock};
+use super::{
+  DHT_ALPN, Dht, DhtRequest, DhtResponse, IDLE_FOR, MAX_CONNECTIONS, NodeId, Query, lock,
+};
 use crate::peer::seen_at;
 use crate::{NetError, stream_error};
 
@@ -48,7 +50,7 @@ impl Dht {
 
   fn unreachable(&self, addr: &EndpointAddr) {
     lock(&self.inner.connections).remove(addr.id.as_bytes());
-    lock(&self.inner.unreachable).insert(NodeId::of(addr.id.as_bytes()), std::time::Instant::now());
+    lock(&self.inner.unreachable).insert(NodeId::of(addr.id.as_bytes()), Instant::now());
   }
 
   /// The answer, and the IP address it came from on a direct path.
@@ -70,11 +72,11 @@ impl Dht {
 
   async fn connection(&self, addr: &EndpointAddr) -> Result<Connection, NetError> {
     let key = *addr.id.as_bytes();
-    let cached = lock(&self.inner.connections).get(&key).cloned();
-    if let Some(connection) = cached
+    if let Some((connection, used)) = lock(&self.inner.connections).get_mut(&key)
       && connection.close_reason().is_none()
     {
-      return Ok(connection);
+      *used = Instant::now();
+      return Ok(connection.clone());
     }
     let connection = self
       .inner
@@ -82,7 +84,28 @@ impl Dht {
       .connect(addr.clone(), DHT_ALPN)
       .await
       .map_err(|e| NetError::Connect(e.to_string()))?;
-    lock(&self.inner.connections).insert(key, connection.clone());
+    lock(&self.inner.connections).insert(key, (connection.clone(), Instant::now()));
+    self.close_idle();
     Ok(connection)
+  }
+
+  /// Closes connections that carried no request for a while, and those used
+  /// longest ago when there are too many. A lookup reaches many nodes once,
+  /// and each connection costs both ends memory and heartbeats.
+  pub(super) fn close_idle(&self) {
+    let mut connections = lock(&self.inner.connections);
+    let mut by_use: Vec<_> = connections
+      .iter()
+      .map(|(key, (_, used))| (*used, *key))
+      .collect();
+    by_use.sort_unstable();
+    let extra = by_use.len().saturating_sub(MAX_CONNECTIONS);
+    for (n, (used, key)) in by_use.into_iter().enumerate() {
+      if (n < extra || used.elapsed() > IDLE_FOR)
+        && let Some((connection, _)) = connections.remove(&key)
+      {
+        connection.close(0u32.into(), b"idle");
+      }
+    }
   }
 }

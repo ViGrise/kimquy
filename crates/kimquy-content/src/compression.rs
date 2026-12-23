@@ -193,13 +193,15 @@ pub struct Decoded {
   pub len: u64,
 }
 
-/// Writes the original bytes that the stored stream encodes to `out`.
+/// Writes the original bytes that the stored stream encodes to `out`, and
+/// fails once they are more than `original_len`.
 pub fn decode_stored_stream(
   codec: &Codec,
+  original_len: u64,
   mut stored: impl Read,
   out: impl Write,
 ) -> Result<Decoded, ContentError> {
-  let mut writer = OriginalWriter::new(codec, out)?;
+  let mut writer = OriginalWriter::new(codec, original_len, out)?;
   io::copy(&mut stored, &mut writer)?;
   writer.finish()
 }
@@ -217,9 +219,12 @@ enum Inner<W: Write> {
 }
 
 impl<W: Write> OriginalWriter<W> {
-  /// Starts decoding a stream stored with `codec` into `out`.
-  pub fn new(codec: &Codec, out: W) -> Result<Self, ContentError> {
+  /// Starts decoding a stream stored with `codec` into `out`. Writing fails
+  /// once the original is longer than `original_len`, since a short stream
+  /// from a stranger may decode to more bytes than any disk has.
+  pub fn new(codec: &Codec, original_len: u64, out: W) -> Result<Self, ContentError> {
     let hashing = HashingWriter {
+      most: original_len,
       inner: out,
       hasher: blake3::Hasher::new(),
       len: 0,
@@ -266,12 +271,19 @@ impl<W: Write> Write for OriginalWriter<W> {
 
 struct HashingWriter<W> {
   inner: W,
+  /// Bytes the original has.
+  most: u64,
   hasher: blake3::Hasher,
   len: u64,
 }
 
 impl<W: Write> Write for HashingWriter<W> {
   fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    if self.len + buf.len() as u64 > self.most {
+      return Err(io::Error::other(
+        "the original is longer than its layout says",
+      ));
+    }
     let n = self.inner.write(buf)?;
     self.hasher.update(&buf[..n]);
     self.len += n as u64;
@@ -296,7 +308,12 @@ mod tests {
 
   fn roundtrip(stream: &StoredStream) -> Result<Vec<u8>, Box<dyn Error>> {
     let mut out = Vec::new();
-    let decoded = decode_stored_stream(&stream.codec, File::open(&stream.path)?, &mut out)?;
+    let decoded = decode_stored_stream(
+      &stream.codec,
+      stream.original_len,
+      File::open(&stream.path)?,
+      &mut out,
+    )?;
     assert_eq!(decoded.content_id, stream.content_id);
     assert_eq!(decoded.len, stream.original_len);
     Ok(out)
@@ -313,6 +330,21 @@ mod tests {
     assert!(stream.len < stream.original_len / 10);
     assert_eq!(stream.content_id, ContentId::of_reader(&text[..])?);
     assert_eq!(roundtrip(&stream)?, text);
+    Ok(())
+  }
+
+  #[test]
+  fn a_stream_that_decodes_to_more_than_it_says_is_cut_off() -> Result<(), Box<dyn Error>> {
+    let bomb = zstd::encode_all(io::repeat(0).take(256 << 20), 19)?;
+    assert!(bomb.len() < 1 << 20);
+    let codec = Codec::ZstdSeekable {
+      library_version: String::new(),
+      level: 19,
+      frame_size: FRAME_SIZE as u32,
+    };
+    let mut out = Vec::new();
+    assert!(decode_stored_stream(&codec, 1000, &bomb[..], &mut out).is_err());
+    assert!(out.len() <= 1000, "{} bytes", out.len());
     Ok(())
   }
 

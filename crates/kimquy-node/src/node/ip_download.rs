@@ -372,7 +372,7 @@ mod tests {
     // 2026-12-31 23:59 UTC, while the server has the files of November.
     let now = 1_798_761_599;
     let store = tempfile::tempdir()?;
-    let http = HttpSource::new();
+    let http = HttpSource::with_local_addresses();
     let (base, asked) = db_ip("2026-11")?;
     assert!(download(&LOCATIONS, store.path(), &http, &base, now)?);
     let (_, data) = open(store.path(), &NodeConfig::parse("")?)?;
@@ -459,7 +459,7 @@ mod tests {
   fn cities_are_downloaded_on_their_own_and_a_damaged_file_costs_no_other() -> TestResult {
     let now = 1_798_761_599;
     let store = tempfile::tempdir()?;
-    let http = HttpSource::new();
+    let http = HttpSource::with_local_addresses();
     let (base, _) = db_ip("2026-12")?;
     let on = NodeConfig::parse("[ip_data]\ncity = true\n")?;
     let ip = "192.0.2.7".parse()?;
