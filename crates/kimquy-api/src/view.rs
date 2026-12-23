@@ -3,8 +3,8 @@
 use kimquy_node::locate::Place;
 use kimquy_node::{
   Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
-  HolderStanding, Names, Need, NetworkMap, Origin, Overview, Route, StoredFile, TransferDetails,
-  Value, Waiting, option_info,
+  HolderStanding, Names, Need, NetworkMap, Origin, Overview, Route, SeedStatus, StoredFile,
+  TransferDetails, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -85,6 +85,22 @@ fn route(route: &Route) -> Json {
     Route::Direct(address) => json!({ "address": address.to_string(), "relay": null }),
     Route::Relay(url) => json!({ "address": null, "relay": url }),
   }
+}
+
+pub(crate) fn seed(seed: &SeedStatus) -> Json {
+  let nodes = seed.nodes.iter().map(|node| {
+    json!({
+      "publicKey": hex(&node.public_key),
+      "route": node.route.as_ref().map(route),
+      "country": node.country,
+      "answered": node.answered,
+    })
+  });
+  json!({
+    "seed": seed.seed,
+    "builtIn": seed.built_in,
+    "nodes": nodes.collect::<Vec<_>>(),
+  })
 }
 
 /// About where an address is, in degrees.

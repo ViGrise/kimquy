@@ -175,6 +175,11 @@ impl Dht {
     answered
   }
 
+  /// Whether the node at `addr` answers.
+  pub async fn ping(&self, addr: &EndpointAddr) -> bool {
+    self.rpc(addr, Query::Ping).await.is_ok()
+  }
+
   /// The [`K`] nodes closest to `target` that answered.
   pub async fn find_node(&self, target: NodeId) -> Vec<AddressRecord> {
     self.lookup(target, None).await.0

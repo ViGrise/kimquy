@@ -487,10 +487,15 @@ impl NodeConfig {
     &self.folders
   }
 
+  /// `network.seeds`.
+  pub(crate) fn own_seeds(&self) -> Result<Vec<String>, NodeError> {
+    self.list("network.seeds")
+  }
+
   /// The seeds the node joins through: `network.seeds`, and the seeds of the
   /// public network while `network.public_network` is on.
   pub(crate) fn seed_invites(&self) -> Result<Vec<String>, NodeError> {
-    let mut seeds = self.list("network.seeds")?;
+    let mut seeds = self.own_seeds()?;
     if self.public_network()? {
       seeds.extend(
         kimquy_net::bootstrap::PUBLIC_SEEDS

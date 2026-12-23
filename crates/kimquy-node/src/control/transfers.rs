@@ -1,4 +1,4 @@
-//! Transfers and the network map on the control channel.
+//! Transfers, the network map and seeds on the control channel.
 
 use ciborium::Value;
 use kimquy_catalog::CatalogId;
@@ -8,7 +8,8 @@ use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
 use super::codec::{decode_route, direct_of, invalid, relay_of};
 use crate::locate::Place;
 use crate::{
-  FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, TransferDetails, TransferPeer,
+  FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, SeedNode, SeedStatus,
+  TransferDetails, TransferPeer,
 };
 
 fn cbor(e: CborError) -> NodeError {
@@ -217,4 +218,49 @@ pub(super) fn decode_map(value: Value) -> Result<NetworkMap, NodeError> {
     nodes,
     relays,
   })
+}
+
+pub(super) fn encode_seeds(seeds: &[SeedStatus]) -> Value {
+  let seeds = seeds.iter().map(|seed| {
+    let nodes = seed.nodes.iter().map(|node| {
+      MapBuilder::new()
+        .bytes("public_key", &node.public_key)
+        .opt("address", direct_of(node.route.as_ref()))
+        .opt("relay", relay_of(node.route.as_ref()))
+        .opt("country", node.country.clone().map(Value::Text))
+        .bool("answered", node.answered)
+        .build()
+    });
+    MapBuilder::new()
+      .text("seed", &seed.seed)
+      .bool("built_in", seed.built_in)
+      .value("nodes", Value::Array(nodes.collect()))
+      .build()
+  });
+  Value::Array(seeds.collect())
+}
+
+pub(super) fn decode_seeds(values: Vec<Value>) -> Result<Vec<SeedStatus>, NodeError> {
+  let node = |value: Value| {
+    let mut n = Fields::new(value).map_err(cbor)?;
+    Ok(SeedNode {
+      public_key: n.hash("public_key").map_err(cbor)?,
+      route: decode_route(&mut n)?,
+      country: n.text_opt("country").map_err(cbor)?,
+      answered: n.bool_opt("answered").map_err(cbor)? == Some(true),
+    })
+  };
+  let seed = |value: Value| {
+    let mut s = Fields::new(value).map_err(cbor)?;
+    let nodes = s.array("nodes").map_err(cbor)?;
+    Ok(SeedStatus {
+      seed: s.text("seed").map_err(cbor)?,
+      built_in: s.bool_opt("built_in").map_err(cbor)? == Some(true),
+      nodes: nodes
+        .into_iter()
+        .map(node)
+        .collect::<Result<_, NodeError>>()?,
+    })
+  };
+  values.into_iter().map(seed).collect()
 }

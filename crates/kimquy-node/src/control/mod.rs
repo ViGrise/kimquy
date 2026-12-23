@@ -161,6 +161,11 @@ async fn answer(
       .map_err(|e| e.to_string())
       .and_then(|overview| overview.map_err(|e| e.to_string()))
       .map(Reply::Overview),
+    Ok(Request::Seeds) => node
+      .seeds()
+      .await
+      .map(Reply::Seeds)
+      .map_err(|e| e.to_string()),
     Ok(Request::NetworkMap) => Ok(Reply::NetworkMap(node.network_map().await)),
     Ok(Request::FileTransfers { with }) => {
       tokio::task::spawn_blocking(move || node.file_transfers(with))

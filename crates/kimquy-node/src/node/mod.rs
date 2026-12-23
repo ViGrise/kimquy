@@ -37,6 +37,7 @@ mod read;
 mod reads;
 mod replicate;
 mod seed;
+mod seeds;
 mod sources;
 mod status;
 mod survey;
@@ -50,6 +51,7 @@ pub(crate) use ratings::SharedRatings;
 pub(crate) use read::FoundFile;
 pub use read::ReadReport;
 pub use replicate::{Audits, Replication};
+pub use seeds::{SeedNode, SeedStatus};
 pub use status::{
   CatalogStatus, FileStatus, Files, HolderStanding, HolderStatus, MAX_LISTED, Spread,
 };

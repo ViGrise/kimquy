@@ -169,6 +169,10 @@ impl Api {
           _ => Err(unexpected()),
         }
       }
+      Call::Seeds => match self.ask(&Request::Seeds)? {
+        Reply::Seeds(seeds) => Ok(seeds.iter().map(view::seed).collect()),
+        _ => Err(unexpected()),
+      },
       Call::NetworkMap => match self.ask(&Request::NetworkMap)? {
         Reply::NetworkMap(map) => Ok(view::network_map(&map)),
         _ => Err(unexpected()),
