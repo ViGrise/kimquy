@@ -26,6 +26,7 @@ fn a_node_joins_the_public_network_unless_its_operator_runs_a_private_one() -> R
   assert_eq!(own.seeds.len(), public_seeds.len() + 1);
   let private = NodeConfig::parse("[network]\npublic_network = false\n")?.net_config([1; 32])?;
   assert!(private.relays.is_empty() && private.seeds.is_empty());
+  assert!(private.local_addresses && !joined.local_addresses);
   Ok(())
 }
 

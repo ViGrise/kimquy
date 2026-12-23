@@ -250,7 +250,7 @@ const option = (
     origin = "default",
     choices = [],
     fallback = value,
-    live = !/^network\.(address|public_network|relays|bind|transport|bridges|transport_command|dht_per_range)$|^web\.|^guest\.listen$/.test(
+    live = !/^network\.(address|public_network|relays|bind|transport|bridges|transport_command|dht_per_range|local_addresses)$|^web\.|^guest\.listen$/.test(
       name,
     ),
   }: {

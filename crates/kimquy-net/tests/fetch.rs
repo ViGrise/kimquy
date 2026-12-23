@@ -14,7 +14,7 @@ use kimquy_erasure::{HeldShards, ShardId};
 use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::{
   AddressMode, DEFAULT_DHT_PER_RANGE, FETCH_ALPN, NetConfig, NetError, Network, OBJECT_PART,
-  Provider,
+  Provider, Route,
 };
 use rustls::NamedGroup;
 use rustls::crypto::CryptoProvider;
@@ -94,6 +94,7 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
     bind,
     pow_nonce: None,
     dht_per_range: DEFAULT_DHT_PER_RANGE,
+    local_addresses: true,
     seeds: vec![],
     proxy: None,
     serve: Default::default(),
@@ -336,6 +337,36 @@ async fn a_holder_proves_chunks_of_the_shard_it_keeps() -> TestResult {
 }
 
 #[tokio::test]
+async fn nodes_on_one_local_network_meet_through_a_relay_and_connect_directly() -> TestResult {
+  let (_relay_map, relay_url, _relay) = iroh::test_utils::run_relay_server().await?;
+  let bind = async |seed| -> Result<Network, NetError> {
+    let mut cfg = config(seed, AddressMode::Public, vec![relay_url.to_string()]);
+    cfg.local_addresses = false;
+    let builder = cfg
+      .endpoint_builder()?
+      .ca_tls_config(CaTlsConfig::insecure_skip_verify());
+    Network::bind_with(&cfg, builder, provider(false)).await
+  };
+  let (server, client) = (bind(41).await?, bind(42).await?);
+  assert!(server.addr().ip_addrs().next().is_some());
+  tokio::time::timeout(Duration::from_secs(20), server.online()).await?;
+  let record = server.dht().own_record().ok_or("no record")?;
+  assert_eq!(record.addrs, vec![], "strangers learn no local address");
+  assert_eq!(record.relay, Some(relay_url.to_string()));
+
+  let peer = client.connect(record.endpoint_addr()?).await?;
+  let direct = async {
+    while !matches!(peer.route(), Some(Route::Direct(_))) {
+      tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+  };
+  tokio::time::timeout(Duration::from_secs(20), direct).await?;
+  client.shutdown().await?;
+  server.shutdown().await?;
+  Ok(())
+}
+
+#[tokio::test]
 async fn a_relay_only_node_serves_without_revealing_its_address() -> TestResult {
   let (_relay_map, relay_url, _relay) = iroh::test_utils::run_relay_server().await?;
   let relays = vec![relay_url.to_string()];
@@ -347,7 +378,8 @@ async fn a_relay_only_node_serves_without_revealing_its_address() -> TestResult 
     )
   };
 
-  let hidden_cfg = config(1, AddressMode::RelayOnly, relays.clone());
+  let mut hidden_cfg = config(1, AddressMode::RelayOnly, relays.clone());
+  hidden_cfg.local_addresses = false;
   let hidden =
     Network::bind_with(&hidden_cfg, trust_test_relay(&hidden_cfg)?, provider(false)).await?;
   let client_cfg = config(2, AddressMode::Public, relays);
@@ -357,6 +389,12 @@ async fn a_relay_only_node_serves_without_revealing_its_address() -> TestResult 
     Arc::new(Fixed::default()),
   )
   .await?;
+  if hidden.addr().relay_urls().next().is_none() {
+    assert!(
+      hidden.invite().is_err(),
+      "nobody can call a node without its relay"
+    );
+  }
   tokio::time::timeout(std::time::Duration::from_secs(20), hidden.online()).await?;
 
   assert!(
@@ -399,6 +437,7 @@ fn relay_only_without_relays_is_refused_when_the_configuration_loads() {
     bind: None,
     pow_nonce: None,
     dht_per_range: DEFAULT_DHT_PER_RANGE,
+    local_addresses: true,
     seeds: vec![],
     proxy: None,
     serve: Default::default(),

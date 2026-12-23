@@ -55,6 +55,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `network.name` (what the node calls itself to the nodes that ask, at most 64 characters; [names](network.md#names)) | global | none |
 | `network.bind` (local address and port for direct connections) | global | any |
 | `network.dht_per_range` (DHT contacts per bucket from one IP range or relay; raise only on a private network) | global | 2 |
+| `network.local_addresses` (list addresses of the local network in the node's [address record](network.md#discovery), which anyone can read on the public network) | global | off while `network.public_network` is on, on otherwise |
 
 ### `ip_data`
 

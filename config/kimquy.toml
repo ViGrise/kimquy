@@ -34,6 +34,9 @@ bind = "0.0.0.0:4433"
 #transport_command = "/usr/bin/lyrebird"
 # DHT contacts per bucket from one IP range or relay. Raise it only on a private network.
 #dht_per_range = 2
+# Whether the node's address record lists addresses of its local network. Left
+# out, it is on only while public_network is off.
+#local_addresses = false
 
 [storage]
 # Space for each followed catalog; 0 holds nothing and keeps it searchable and

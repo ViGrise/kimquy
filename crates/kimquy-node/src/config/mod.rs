@@ -936,6 +936,7 @@ impl NodeConfig {
       pow_nonce: None,
       dht_per_range: usize::try_from(self.number("network.dht_per_range", Scope::Global)?)
         .map_err(|_| config_error("network.dht_per_range is too large".into()))?,
+      local_addresses: self.flag("network.local_addresses", Scope::Global)?,
       seeds: self.seed_invites()?,
       proxy: None,
       serve: ServeLimits {

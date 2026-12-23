@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use iroh::endpoint::{Connection, IncomingAddr, ReadToEndError, RecvStream, SendStream};
 use iroh::protocol::{IncomingFilter, IncomingFilterOutcome};
 
-use crate::peer::route_of;
+use crate::peer::{is_local, route_of, seen_at};
 use crate::{NetError, Provider, Route, stream_error};
 
 /// Malformed messages within the ban time that lead to a ban. Several nodes
@@ -38,19 +38,13 @@ enum Origin {
 /// The address to count a direct peer under. `None` for an address that is
 /// not public: behind a local proxy or NAT it may stand for every peer.
 fn public_origin(ip: IpAddr) -> Option<Origin> {
-  match ip.to_canonical() {
-    IpAddr::V4(ip) => {
-      let [a, b, ..] = ip.octets();
-      let carrier_nat = a == 100 && (64..128).contains(&b);
-      let local = ip.is_loopback() || ip.is_private() || ip.is_link_local() || carrier_nat;
-      (!local).then_some(Origin::Address(IpAddr::V4(ip)))
-    }
-    IpAddr::V6(ip) => {
-      let local = ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local();
-      let network = Ipv6Addr::from_bits(ip.to_bits() & !u128::from(u64::MAX));
-      (!local).then_some(Origin::Address(IpAddr::V6(network)))
-    }
+  if is_local(ip) {
+    return None;
   }
+  Some(Origin::Address(match ip.to_canonical() {
+    IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() & !u128::from(u64::MAX)).into(),
+    ip => ip,
+  }))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -239,15 +233,14 @@ impl Visitor {
     selected.and_then(|path| route_of(path.remote_addr()))
   }
 
+  /// The IP address the peer's packets come from, when it connects directly.
+  pub(crate) fn seen_at(&self) -> Option<IpAddr> {
+    seen_at(&self.connection)
+  }
+
   fn origins(&self) -> Vec<Origin> {
     let mut origins = vec![Origin::Key(self.key())];
-    // A peer may name any address as a path to it. Only the selected path
-    // carries its packets.
-    for path in self.connection.paths().iter().filter(|p| p.is_selected()) {
-      if let iroh::TransportAddr::Ip(addr) = path.remote_addr() {
-        origins.extend(public_origin(addr.ip()));
-      }
-    }
+    origins.extend(self.seen_at().and_then(public_origin));
     origins
   }
 

@@ -26,6 +26,7 @@ fn net_config(n: u8) -> NetConfig {
     bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
     pow_nonce: None,
     dht_per_range: 20,
+    local_addresses: true,
     seeds: vec![],
     proxy: None,
     serve: Default::default(),

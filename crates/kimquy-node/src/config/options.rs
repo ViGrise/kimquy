@@ -195,6 +195,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::Number(kimquy_net::DEFAULT_DHT_PER_RANGE as u64),
   },
+  // On the public network these addresses reach nobody and tell strangers
+  // about the operator's own network.
+  OptionSpec {
+    name: "network.local_addresses",
+    applies: Applies::Restart,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |config| Value::Flag(!config.public_network().unwrap_or(true)),
+  },
   // Nothing is stored for others unless the operator gives space.
   OptionSpec {
     name: "storage.quota",

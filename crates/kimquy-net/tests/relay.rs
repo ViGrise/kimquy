@@ -53,6 +53,7 @@ fn config(seed: u8, address: AddressMode, relays: Vec<String>) -> NetConfig {
     bind,
     pow_nonce: None,
     dht_per_range: DEFAULT_DHT_PER_RANGE,
+    local_addresses: true,
     seeds: vec![],
     proxy: None,
     serve: Default::default(),

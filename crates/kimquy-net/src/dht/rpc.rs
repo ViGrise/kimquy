@@ -1,5 +1,6 @@
 //! Outgoing requests to other nodes and the connections they use.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use iroh::EndpointAddr;
@@ -7,6 +8,7 @@ use iroh::endpoint::Connection;
 
 use super::message::MAX_RESPONSE;
 use super::{DHT_ALPN, Dht, DhtRequest, DhtResponse, NodeId, Query, lock};
+use crate::peer::seen_at;
 use crate::{NetError, stream_error};
 
 /// How long a node may take to answer one request; it allows for one relay hop.
@@ -24,8 +26,8 @@ impl Dht {
       query,
     };
     let result = tokio::time::timeout(RPC_TIMEOUT, self.exchange(addr, &request)).await;
-    let response = match result {
-      Ok(Ok(response)) => response,
+    let (response, seen_at) = match result {
+      Ok(Ok(answered)) => answered,
       Ok(Err(e)) => {
         self.unreachable(addr);
         return Err(e);
@@ -39,7 +41,7 @@ impl Dht {
     if let Some(from) = &response.from
       && from.public_key == *addr.id.as_bytes()
     {
-      lock(&self.inner.table).insert(from.clone());
+      lock(&self.inner.table).insert(from.clone(), seen_at);
     }
     Ok(response)
   }
@@ -49,11 +51,12 @@ impl Dht {
     lock(&self.inner.unreachable).insert(NodeId::of(addr.id.as_bytes()), std::time::Instant::now());
   }
 
+  /// The answer, and the IP address it came from on a direct path.
   async fn exchange(
     &self,
     addr: &EndpointAddr,
     request: &DhtRequest,
-  ) -> Result<DhtResponse, NetError> {
+  ) -> Result<(DhtResponse, Option<IpAddr>), NetError> {
     let connection = self.connection(addr).await?;
     let (mut send, mut recv) = connection.open_bi().await.map_err(stream_error)?;
     send
@@ -62,7 +65,7 @@ impl Dht {
       .map_err(stream_error)?;
     send.finish().map_err(stream_error)?;
     let bytes = recv.read_to_end(MAX_RESPONSE).await.map_err(stream_error)?;
-    DhtResponse::decode(&bytes)
+    Ok((DhtResponse::decode(&bytes)?, seen_at(&connection)))
   }
 
   async fn connection(&self, addr: &EndpointAddr) -> Result<Connection, NetError> {

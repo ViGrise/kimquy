@@ -54,12 +54,7 @@ impl Network {
       .bind()
       .await
       .map_err(|e| NetError::Bind(e.to_string()))?;
-    let dht = Dht::new(
-      endpoint.clone(),
-      nonce,
-      config.dht_per_range,
-      Arc::clone(&provider),
-    )?;
+    let dht = Dht::new(endpoint.clone(), nonce, config, Arc::clone(&provider))?;
     endpoint
       .address_lookup()
       .map_err(|e| NetError::Bind(e.to_string()))?

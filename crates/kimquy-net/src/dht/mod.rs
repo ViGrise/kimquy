@@ -30,7 +30,8 @@ pub use records::{AddressRecord, HolderRecord, NodeId, POW_BITS, find_pow, pow_v
 pub(crate) use records::{check, closed, leading_zero_bits, signature, signed, verify};
 pub use store::ValueKind;
 
-use crate::{NetError, Provider};
+use crate::peer::is_local;
+use crate::{NetConfig, NetError, Provider};
 use message::MAX_HEAD;
 use store::{RecordStore, is_current};
 use table::RoutingTable;
@@ -63,6 +64,7 @@ pub(crate) struct Inner {
   endpoint: Endpoint,
   secret: SecretKey,
   nonce: u64,
+  local_addresses: bool,
   own: NodeId,
   provider: Arc<dyn Provider>,
   table: Mutex<RoutingTable>,
@@ -97,7 +99,7 @@ impl Dht {
   pub(crate) fn new(
     endpoint: Endpoint,
     nonce: u64,
-    per_range: usize,
+    config: &NetConfig,
     provider: Arc<dyn Provider>,
   ) -> Result<Self, NetError> {
     let secret = endpoint.secret_key().clone();
@@ -113,9 +115,14 @@ impl Dht {
         endpoint,
         secret,
         nonce,
+        local_addresses: config.local_addresses,
         own,
         provider,
-        table: Mutex::new(RoutingTable::new(own, per_range)),
+        table: Mutex::new(RoutingTable::new(
+          own,
+          config.dht_per_range,
+          config.local_addresses,
+        )),
         store: Mutex::new(RecordStore::default()),
         connections: Mutex::new(HashMap::new()),
         unreachable: Mutex::new(HashMap::new()),
@@ -153,11 +160,16 @@ impl Dht {
   }
 
   /// This node's signed address record, from the endpoint's current
-  /// addresses. `None` until the node has a relay or a direct address.
+  /// addresses. `None` until the node has a relay or a direct address that the
+  /// record may list. It lists local addresses only when the operator wants
+  /// that.
   pub fn own_record(&self) -> Option<AddressRecord> {
     let addr = self.inner.endpoint.addr();
     let relay = addr.relay_urls().next().map(|u| u.to_string());
-    let addrs = addr.ip_addrs().copied().collect();
+    let mut addrs: Vec<_> = addr.ip_addrs().copied().collect();
+    if !self.inner.local_addresses {
+      addrs.retain(|addr| !is_local(addr.ip()));
+    }
     let record =
       AddressRecord::sign(&self.inner.secret, self.inner.nonce, relay, addrs, now()).ok()?;
     record.verify().ok().map(|()| record)

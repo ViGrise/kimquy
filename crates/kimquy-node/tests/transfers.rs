@@ -174,6 +174,7 @@ async fn library(
     bind: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
     pow_nonce: None,
     dht_per_range: 20,
+    local_addresses: true,
     seeds: vec![seed],
     proxy: None,
     serve: Default::default(),

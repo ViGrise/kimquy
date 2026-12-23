@@ -8,34 +8,54 @@ use crate::lock;
 
 /// How long a relay's looked-up location is reused.
 const RELAY_LOCATION_FOR: u64 = 60 * 60;
+/// How long a holder counts where it was seen on a direct path while it is
+/// reached through a relay alone, as long as a holder record lasts.
+const DIRECT_FOR: u64 = 24 * 60 * 60;
+
+/// Where a holder was seen.
+#[derive(Debug, Clone)]
+pub(super) struct Seen {
+  location: Location,
+  /// Whether its packets came from there, and not from its relay.
+  direct: bool,
+  at: u64,
+}
+
+impl Seen {
+  /// Whether the holder itself was seen lately, which a sighting through a
+  /// relay leaves as it is.
+  fn is_near(&self) -> bool {
+    self.direct && now().saturating_sub(self.at) < DIRECT_FOR
+  }
+}
 
 impl Node {
   /// The location this node declares in its holder records: that of its
-  /// first direct address the IP data knows, or for a node without direct
-  /// addresses, that of its home relay, which is where peers see it.
+  /// first direct address the IP data knows, or for a relay-only node, that of
+  /// its home relay, which is where peers see it.
   pub(crate) async fn own_location(&self) -> Location {
     if !self.ip_data().1.is_some() {
       return Location::default();
     }
-    let Some(record) = self.network.dht().own_record() else {
-      return Location::default();
-    };
-    if !record.addrs.is_empty() {
-      return self
-        .ip_data()
-        .1
-        .locate_any(record.addrs.iter().map(|a| a.ip()));
+    let addr = self.network.addr();
+    if !self.is_relay_only() {
+      return self.ip_data().1.locate_any(addr.ip_addrs().map(|a| a.ip()));
     }
-    match &record.relay {
-      Some(relay) => self.relay_location(relay).await,
+    match addr.relay_urls().next() {
+      Some(relay) => self.relay_location(relay.as_str()).await,
       None => Location::default(),
     }
+  }
+
+  /// Whether every connection of this node goes through a relay.
+  fn is_relay_only(&self) -> bool {
+    self.relay_proxy.is_some() || self.wire.is_some()
   }
 
   /// Whether this node's relay rules let it call `key`: a relay-only node
   /// calls peers through the relays its operator named alone.
   pub(super) async fn may_call(&self, key: &[u8; 32]) -> bool {
-    if self.relay_proxy.is_none() && self.wire.is_none() {
+    if !self.is_relay_only() {
       return true;
     }
     let Some(addr) = self.network.dht().resolve(key).await else {
@@ -49,13 +69,18 @@ impl Node {
 
   /// Records where the holder `key` is, from the route `peer` takes. A
   /// relay route counts only for a holder whose address record lists no
-  /// direct address, because a holder with one may be reached through its
-  /// relay before a direct path opens.
+  /// direct address and that was not seen directly for a day, because a holder may be
+  /// reached through its relay before a direct path opens.
   pub(super) async fn observe(&self, key: [u8; 32], peer: &Peer) {
     if !self.ip_data().1.is_some() {
       return;
     }
-    let location = match peer.route() {
+    let route = peer.route();
+    let direct = matches!(route, Some(Route::Direct(_)));
+    if !direct && lock(&self.seen).get(&key).is_some_and(Seen::is_near) {
+      return;
+    }
+    let location = match route {
       Some(Route::Direct(ip)) => self.ip_data().1.locate(ip),
       Some(Route::Relay(url)) => {
         let relay_fronted = self
@@ -72,13 +97,25 @@ impl Node {
       None => return,
     };
     if location != Location::default() {
-      lock(&self.seen).insert(key, location);
+      lock(&self.seen).insert(
+        key,
+        Seen {
+          location,
+          direct,
+          at: now(),
+        },
+      );
     }
   }
 
-  /// Where this node saw the holder `key`, if anywhere.
-  pub(super) fn seen(&self, key: &[u8; 32]) -> Option<Location> {
-    lock(&self.seen).get(key).cloned()
+  /// Where the holder `key` counts, which says it is at `declared`: where
+  /// this node saw it, if anywhere. A holder that declares nothing and was
+  /// seen through its relay alone counts nowhere, because it may be behind a
+  /// NAT and far from the relay.
+  pub(super) fn located(&self, key: &[u8; 32], declared: Location) -> Location {
+    let seen = lock(&self.seen).get(key).cloned();
+    let known = seen.filter(|seen| seen.direct || declared != Location::default());
+    Location::checked(declared, known.map(|seen| seen.location).as_ref())
   }
 
   /// The location of the relay at `url`.

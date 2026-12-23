@@ -38,6 +38,11 @@ pub struct NetConfig {
   /// IP range (/24, /48) or behind one relay. Raise it only on a private
   /// network where many nodes share a range.
   pub dht_per_range: usize,
+  /// `network.local_addresses`: whether the address record lists addresses
+  /// that only nodes on the same local network can use. Without them such
+  /// nodes meet through a relay, and tell each other these addresses over
+  /// their encrypted connection.
+  pub local_addresses: bool,
   /// `network.seeds`: invite strings of nodes to join through.
   pub seeds: Vec<String>,
   /// HTTP CONNECT proxy that relay connections go through, such as the one
@@ -57,6 +62,7 @@ impl std::fmt::Debug for NetConfig {
       .field("relays", &self.relays)
       .field("bind", &self.bind)
       .field("dht_per_range", &self.dht_per_range)
+      .field("local_addresses", &self.local_addresses)
       .field("seeds", &self.seeds)
       .field("proxy", &self.proxy)
       .finish_non_exhaustive()

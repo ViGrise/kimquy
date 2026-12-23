@@ -62,7 +62,7 @@ pub use status::{
 use crate::config::IpDataFiles;
 use crate::control::ControlServer;
 use crate::folder::FolderWatch;
-use crate::locate::{IpData, Location};
+use crate::locate::IpData;
 use crate::mount::Mounts;
 use crate::updates::Updates;
 use crate::{
@@ -219,7 +219,7 @@ pub struct Node {
   /// `sources.<name>.rate`.
   source_pace: Mutex<HashMap<String, std::time::Instant>>,
   /// Where this node saw each holder, from the addresses it was reached at.
-  seen: Mutex<HashMap<[u8; 32], Location>>,
+  seen: Mutex<HashMap<[u8; 32], locations::Seen>>,
   /// Locations of relays by URL, with when they were looked up.
   relays: Mutex<HashMap<String, locations::RelaySeen>>,
   /// What answers guests while the node runs, when it has a page for them.

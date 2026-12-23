@@ -92,7 +92,24 @@ kimquy bridge --command /usr/bin/lyrebird --listen 0.0.0.0:443 \
   --public 192.0.2.3:443 --relay https://relay.example.org
 ```
 
-It prints the bridge line. Give the line to readers directly, never in a public list: a censor who finds it blocks the address. A bridge holds no data and needs no node beside it.
+It prints the bridge line, which a reader names together with the relay it leads to:
+
+```toml
+[network]
+address = "relay-only"
+relays = ["https://relay.example.org"]
+transport = "obfs4"
+transport_command = "/usr/bin/lyrebird"
+bridges = ["obfs4 192.0.2.3:443 https://relay.example.org cert=... iat-mode=0"]
+```
+
+Give the line to readers directly, never in a public list: a censor who finds it blocks the address. A bridge holds no data and needs no node beside it.
+
+Snowflake works with [a network of its own](network.md#pluggable-transports). Its bridge line names the broker, the fingerprint under which the broker lists the server, and a STUN server; the address in it is not used:
+
+```text
+snowflake 192.0.2.3:80 https://relay.example.org url=https://broker.example.org/ fingerprint=<40 hexadecimal digits> ice=stun:stun.example.org:3478
+```
 
 ## Running a relay
 

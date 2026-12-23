@@ -117,7 +117,7 @@ impl Node {
         country: record.country,
         network: record.network,
       };
-      let location = Location::checked(declared, self.seen(&record.public_key).as_ref());
+      let location = self.located(&record.public_key, declared);
       let holder = Holder {
         node: NodeId::of(&record.public_key).0,
         capacity: record.capacity,

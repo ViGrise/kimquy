@@ -1,5 +1,6 @@
 //! Incoming DHT requests: the protocol handler and the checks on stored values.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -13,12 +14,18 @@ use crate::bans::{Guard, Visitor};
 use crate::{NetError, stream_error};
 
 impl Dht {
-  /// Answers one request from the peer with `peer_key`.
-  pub(super) async fn answer(&self, peer_key: [u8; 32], request: DhtRequest) -> DhtResponse {
+  /// Answers one request from the peer with `peer_key`, whose packets come
+  /// from `seen_at` when it connects directly.
+  pub(super) async fn answer(
+    &self,
+    peer_key: [u8; 32],
+    seen_at: Option<IpAddr>,
+    request: DhtRequest,
+  ) -> DhtResponse {
     // Only a record that belongs to the connected peer enters the table.
     if let Some(from) = request.from.filter(|r| r.public_key == peer_key) {
       lock(&self.inner.unreachable).remove(&from.node_id());
-      lock(&self.inner.table).insert(from);
+      lock(&self.inner.table).insert(from, seen_at);
     }
     let mut response = DhtResponse {
       from: self.own_record(),
@@ -108,7 +115,7 @@ async fn serve(
 ) -> Result<(), NetError> {
   let bytes = visitor.read(&mut recv, MAX_REQUEST).await?;
   let request = DhtRequest::decode(&bytes).inspect_err(|_| visitor.malformed())?;
-  let response = dht.answer(visitor.key(), request).await;
+  let response = dht.answer(visitor.key(), visitor.seen_at(), request).await;
   send
     .write_all(&response.encode()?)
     .await

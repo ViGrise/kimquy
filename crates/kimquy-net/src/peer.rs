@@ -1,5 +1,6 @@
 //! [`Peer`]: a connection to one peer, and the [`Route`] it takes.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use iroh::endpoint::Connection;
@@ -25,9 +26,33 @@ pub struct Peer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
   /// A direct path from the peer's IP address.
-  Direct(std::net::IpAddr),
+  Direct(IpAddr),
   /// Through the relay at this URL.
   Relay(String),
+}
+
+/// Whether `ip` is reachable only from this machine, its local network or the
+/// network of its provider's NAT.
+pub(crate) fn is_local(ip: IpAddr) -> bool {
+  match ip.to_canonical() {
+    IpAddr::V4(ip) => {
+      let [a, b, ..] = ip.octets();
+      let carrier_nat = a == 100 && (64..128).contains(&b);
+      ip.is_loopback() || ip.is_private() || ip.is_link_local() || carrier_nat
+    }
+    IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+  }
+}
+
+/// The IP address a connection's packets come from, when it is direct. A peer
+/// may name any address as a path that is not selected.
+pub(crate) fn seen_at(connection: &Connection) -> Option<IpAddr> {
+  let paths = connection.paths();
+  let selected = paths.iter().find(|path| path.is_selected())?;
+  match route_of(selected.remote_addr()) {
+    Some(Route::Direct(ip)) => Some(ip),
+    _ => None,
+  }
 }
 
 /// The route a path to `address` takes.
@@ -40,19 +65,17 @@ pub(crate) fn route_of(address: &iroh::TransportAddr) -> Option<Route> {
 }
 
 impl Peer {
-  /// How the connection reaches the peer: a direct path when one is open,
-  /// since its address is the one the peer's packets come from, otherwise
-  /// the relay. `None` while no path is open.
+  /// How the peer's packets reach this node: the path in use, or a relay
+  /// before one was chosen. A peer may name any address as another path.
+  /// `None` while no path is open.
   pub fn route(&self) -> Option<Route> {
-    let mut relay = None;
-    for path in self.connection.paths().iter() {
-      match route_of(path.remote_addr()) {
-        Some(Route::Relay(url)) => relay = Some(Route::Relay(url)),
-        Some(direct) => return Some(direct),
-        None => {}
-      }
-    }
-    relay
+    let paths = self.connection.paths();
+    let mut routes = paths.iter().filter(|path| path.is_selected());
+    let selected = routes.find_map(|path| route_of(path.remote_addr()));
+    selected.or_else(|| {
+      let mut all = paths.iter().filter_map(|path| route_of(path.remote_addr()));
+      all.find(|route| matches!(route, Route::Relay(_)))
+    })
   }
 
   /// The peer's public key, authenticated by the connection handshake.
