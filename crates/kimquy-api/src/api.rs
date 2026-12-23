@@ -2,7 +2,7 @@
 //! configuration file.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, Declared,
+  Arrived, CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, Declared,
   FileInfo, FileSettings, Flow, Given, ListingInfo, NODE_KEY_FILE, NewRecovery, NodeConfig,
   NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value, parse_license,
 };
@@ -23,11 +23,9 @@ use serde::Serialize;
 use serde_json::{Value as Json, json};
 
 use crate::browse::browse;
-use crate::call::{Arrivals, ArrivedFile, Destination, GivenFile};
+use crate::call::{Arrivals, ArrivedFile, Destination, FileOnItsWay, GivenFile};
 use crate::error::refused;
-#[cfg(feature = "http")]
-use crate::uploads::NotTaken;
-use crate::uploads::Uploads;
+use crate::uploads::{NotTaken, Uploads};
 use crate::{ApiError, Call, LicenseClaim, NewCatalog, NewFile, SearchFor, view};
 
 /// How long a call waits for a node that starts.
@@ -35,6 +33,9 @@ const START_WAIT: Duration = Duration::from_secs(30);
 
 /// Files per page of [`Call::Files`].
 const PAGE: usize = 200;
+
+/// Most files of one [`Call::CheckArrivals`].
+const MOST_CHECKED: usize = 1000;
 
 /// Most files of one [`Call::FinishUploads`], whose names fit in one request
 /// to the node.
@@ -211,9 +212,9 @@ impl Api {
     }
   }
 
-  /// Adds a piece to a file on its way; see [`Uploads::add`].
-  #[cfg(feature = "http")]
-  pub(crate) fn add_piece(&self, id: &str, at: u64, piece: &[u8]) -> Result<u64, NotTaken> {
+  /// Adds `piece` to the file `id`, which [`Call::OpenUpload`] began and of
+  /// which `at` bytes must be here, and returns how many are here then.
+  pub fn add_piece(&self, id: &str, at: u64, piece: &[u8]) -> Result<u64, NotTaken> {
     self.uploads.add(id, at, piece)
   }
 
@@ -329,6 +330,7 @@ impl Api {
       Call::Unfollow { catalog } => self.change(&[ConfigEdit::Unfollow(catalog_id(&catalog)?)]),
       Call::CreateCatalog(new) => self.create_catalog(new),
       Call::PublishFile(new) => self.publish_file(new),
+      Call::CheckArrivals { to, files } => self.check_arrivals(to, &files),
       Call::OpenUpload { key, size } => self.uploads.open(&key, size),
       Call::DropUpload { id } => {
         self.uploads.discard(&id)?;
@@ -850,6 +852,63 @@ impl Api {
     Ok(view::declared(&changed))
   }
 
+  /// What is at the path of each file already: `same` for a file of the same
+  /// size, `other` for any other, and `free` for none.
+  fn check_arrivals(&self, to: Destination, files: &[FileOnItsWay]) -> Result<Json, ApiError> {
+    if files.len() > MOST_CHECKED {
+      return Err(refused(format!(
+        "at most {MOST_CHECKED} files are checked at once"
+      )));
+    }
+    let answer = |there: Option<u64>, size: u64| match there {
+      None => "free",
+      Some(there) if there == size => "same",
+      Some(_) => "other",
+    };
+    match to {
+      Destination::Catalog { id, folder } => {
+        let catalogs = Catalogs::open(&self.places.store)?;
+        let mut sizes: BTreeMap<String, u64> = BTreeMap::new();
+        if let Some((_, view)) = catalogs.view::<Record>(&catalog_id(&id)?)? {
+          for (_, visible) in view.iter() {
+            sizes.insert(visible.entry.path.clone(), visible.entry.size);
+          }
+        }
+        let there = |file: &FileOnItsWay| sizes.get(&into(&folder, &file.name)).copied();
+        Ok(
+          files
+            .iter()
+            .map(|f| Json::from(answer(there(f), f.size)))
+            .collect(),
+        )
+      }
+      Destination::PublishFolder { path: to, folder } => {
+        let root = path(&to)?;
+        let there = |file: &FileOnItsWay| {
+          let name = into(&folder, &file.name);
+          let plain = Path::new(&name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+          let there = std::fs::symlink_metadata(root.join(&name)).ok();
+          there.filter(|_| plain).map(|there| {
+            if there.is_file() {
+              there.len()
+            } else {
+              // A folder of that name is no file of any size.
+              u64::MAX
+            }
+          })
+        };
+        Ok(
+          files
+            .iter()
+            .map(|f| Json::from(answer(there(f), f.size)))
+            .collect(),
+        )
+      }
+    }
+  }
+
   /// Has the node take in files that arrived, while the caller asks for the
   /// answer now and then.
   fn finish_uploads(&self, arrivals: Arrivals) -> Result<Json, ApiError> {
@@ -864,7 +923,7 @@ impl Api {
       std::thread::spawn(move || {
         let count = arrivals.files.len();
         let answer = api.take_arrivals(arrivals).unwrap_or_else(|e| {
-          let error = json!({ "content": null, "error": e.to_string() });
+          let error = json!({ "error": e.to_string() });
           vec![error; count].into()
         });
         api.uploads.end(&job, answer);
@@ -877,10 +936,6 @@ impl Api {
   /// answers what became of each.
   fn take_arrivals(&self, arrivals: Arrivals) -> Result<Json, ApiError> {
     let settings = arrivals.claim.map(claimed).transpose()?;
-    let into = |folder: &str, name: &str| match folder.trim_matches('/') {
-      "" => name.to_string(),
-      folder => format!("{folder}/{name}"),
-    };
     // A file that did not arrive whole leaves the others alone.
     let mut answers = Vec::with_capacity(arrivals.files.len());
     let mut whole = Vec::new();
@@ -912,6 +967,7 @@ impl Api {
         };
         Request::PublishArrived {
           catalog: catalog_id(&id)?,
+          replace: arrivals.replace,
           files: whole
             .into_iter()
             .map(|(path, file)| (path, info(file)))
@@ -939,8 +995,10 @@ impl Api {
           .unwrap_or_else(|| Err("the node did not tell".into())),
       };
       match one {
-        Ok(content) => json!({ "content": content.map(|c| c.to_string()), "error": null }),
-        Err(error) => json!({ "content": null, "error": error }),
+        Ok(Arrived::Published(content)) => json!({ "content": content.to_string() }),
+        Ok(Arrived::Placed) => json!({}),
+        Ok(Arrived::There(path)) => json!({ "there": path }),
+        Err(error) => json!({ "error": error }),
       }
     });
     Ok(answers.collect())
@@ -973,6 +1031,14 @@ impl Api {
       Reply::Content(content) => Ok(json!({ "content": content.to_string() })),
       _ => Err(unexpected()),
     }
+  }
+}
+
+/// The path of `name` in the folder `folder` of a destination.
+fn into(folder: &str, name: &str) -> String {
+  match folder.trim_matches('/') {
+    "" => name.to_string(),
+    folder => format!("{folder}/{name}"),
   }
 }
 

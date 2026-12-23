@@ -8,7 +8,7 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{CborError, Fields, MapBuilder};
 
 use super::codec::{absolute, invalid, path_text};
-use crate::{FileInfo, NodeError};
+use crate::{Arrived, FileInfo, NodeError};
 
 fn cbor(e: CborError) -> NodeError {
   invalid(e.0)
@@ -94,31 +94,35 @@ pub(super) fn decode_files<T>(
   files.into_iter().map(file).collect()
 }
 
-pub(super) fn encode_arrived(arrived: &[Result<Option<ContentId>, String>]) -> Value {
-  let one = |one: &Result<Option<ContentId>, String>| {
-    let (content, error) = match one {
-      Ok(content) => (*content, None),
-      Err(error) => (None, Some(error.clone())),
-    };
-    MapBuilder::new()
-      .opt("content", content.map(|c| Value::Bytes(c.0.to_vec())))
-      .opt("error", error.map(Value::Text))
-      .build()
+pub(super) fn encode_arrived(arrived: &[Result<Arrived, String>]) -> Value {
+  let one = |one: &Result<Arrived, String>| {
+    let map = MapBuilder::new();
+    match one {
+      Ok(Arrived::Published(content)) => map.bytes("content", &content.0),
+      Ok(Arrived::Placed) => map,
+      Ok(Arrived::There(path)) => map.text("there", path),
+      Err(error) => map.text("error", error),
+    }
+    .build()
   };
   Value::Array(arrived.iter().map(one).collect())
 }
 
 pub(super) fn decode_arrived(
   arrived: Vec<Value>,
-) -> Result<Vec<Result<Option<ContentId>, String>>, NodeError> {
+) -> Result<Vec<Result<Arrived, String>>, NodeError> {
   let one = |one| {
     let mut fields = Fields::new(one).map_err(cbor)?;
+    if let Some(error) = fields.text_opt("error").map_err(cbor)? {
+      return Ok(Err(error));
+    }
+    if let Some(path) = fields.text_opt("there").map_err(cbor)? {
+      return Ok(Ok(Arrived::There(path)));
+    }
     let content = fields.hash_opt("content").map_err(cbor)?;
-    let error = fields.text_opt("error").map_err(cbor)?;
-    Ok(match error {
-      Some(error) => Err(error),
-      None => Ok(content.map(ContentId)),
-    })
+    Ok(Ok(content.map_or(Arrived::Placed, |c| {
+      Arrived::Published(ContentId(c))
+    })))
   };
   arrived.into_iter().map(one).collect()
 }

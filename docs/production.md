@@ -250,12 +250,13 @@ A browser names files and folders by their path on the node's machine, sends its
 
 ### Publishing from another computer
 
-"Publish a file" in the web interface, and in a desktop app that shows a remote node, takes files and whole folders of the computer in front of the person, chosen or dropped. The button "Add files" beside a publish folder sends them into that folder.
+"Publish a file" in the desktop app and the web interface takes files and whole folders of the computer in front of the person, chosen or dropped. The web interface, and a desktop app that shows a remote node, also publish a file by its path on the node's machine. The button "Add files" beside a publish folder sends them into that folder.
 
 - **Into a catalog:** the node keeps each file in the store and publishes it under its path in the chosen folder, below the folder of the catalog that the person names. All files of one go get the same license. A file that changes on the computer later is not published again; a publish folder on the node's machine is for files that change.
 - **Into a publish folder:** the node puts the files into the folder and publishes them as any other in it, under a license given with them or the folder's own. It never replaces a file that is there, and the folder must be writable for the node's account.
+- **Files that are there already:** the page asks the node first and does not send a file whose path the destination has with the same size, so choosing a folder again sends only what is missing. A file that was edited to the same size counts as the same. A different file at the path stays, and the page names it; in a catalog the person can put the new one in its place, which signs a tombstone for the old one, and "Send files again that are there already" does so for all of them from the start. The node compares the content of what arrives: a file that the catalog or the publish folder has at another path stays there and is not listed twice.
 - **In pieces:** a file goes in pieces of 8 MiB, each a request of its own, so the size limits of proxies and of services such as Cloudflare do not stop large files. When a proxy refuses a piece as too large, or the connection breaks, the pieces get smaller, down to 256 KiB. The node publishes in the background, so no request waits long.
-- **Broken connections:** sending goes on by itself where it stopped. After the page was closed, choosing the same files again goes on with those that are half there; files that were published already are sent again. The node removes what the person cancels at once, and what nobody goes on sending after a week.
+- **Broken connections:** sending goes on by itself where it stopped. After the page was closed, choosing the same files again goes on with those that are half there. The node removes what the person cancels at once, and what nobody goes on sending after a week.
 - **Space:** the node refuses a file for which its drive has too little space, keeping 256 MiB free.
 
 Hidden files, whose names start with `.`, are left out. Only a browser with the access token can send files; the [page for guests](#page-for-guests) takes none.

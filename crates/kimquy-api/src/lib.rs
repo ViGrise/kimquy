@@ -19,6 +19,8 @@ mod view;
 
 pub use api::{Api, Host, NodeState, Places, Restart};
 pub use call::{
-  Arrivals, ArrivedFile, Call, Destination, GivenFile, LicenseClaim, NewCatalog, NewFile, SearchFor,
+  Arrivals, ArrivedFile, Call, Destination, FileOnItsWay, GivenFile, LicenseClaim, NewCatalog,
+  NewFile, SearchFor,
 };
 pub use error::ApiError;
+pub use uploads::NotTaken;

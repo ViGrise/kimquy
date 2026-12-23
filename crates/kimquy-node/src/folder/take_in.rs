@@ -9,20 +9,21 @@ use kimquy_content::ContentId;
 
 use super::declare::{declaration, inside};
 use super::declared::Declaration;
-use super::{FileSettings, PublishFolder, PublishFolders, SIDECAR_SUFFIX, stamp};
-use crate::{NodeError, lock};
+use super::{FileSettings, PublishFolder, PublishFolders, SIDECAR_SUFFIX, relative_name, stamp};
+use crate::{Arrived, NodeError, lock};
 
 impl PublishFolders {
   /// Moves each of `files` to its path inside the publish folder at `path`,
   /// with `/` between names. With `settings`, that is what they are published
   /// under; it is declared before the files appear, so no scan finds them
-  /// without it. What keeps one file out leaves the others alone.
+  /// without it. A file whose content the folder has already is left out, and
+  /// what keeps one file out leaves the others alone.
   pub fn take_in(
     &self,
     path: &Path,
     files: &[(PathBuf, String)],
     settings: Option<&FileSettings>,
-  ) -> Result<Vec<Result<(), NodeError>>, NodeError> {
+  ) -> Result<Vec<Result<Arrived, NodeError>>, NodeError> {
     let (folder, root) = self.folder_at(path)?;
     let declared = settings.map(declaration).transpose()?;
     Ok(
@@ -40,7 +41,7 @@ impl PublishFolders {
     from: &Path,
     name: &str,
     declared: Option<&Declaration>,
-  ) -> Result<(), NodeError> {
+  ) -> Result<Arrived, NodeError> {
     self.publisher.check_running()?;
     let to = inside(root, name)?;
     if name.is_empty() || name.split('/').any(|part| part.starts_with('.')) {
@@ -55,7 +56,12 @@ impl PublishFolders {
       if !to.is_file() || ContentId::of_file(&to)? != content {
         return Err(taken(name));
       }
-      return Ok(fs::remove_file(from)?);
+      fs::remove_file(from)?;
+      return Ok(Arrived::There(name.into()));
+    }
+    if let Some(there) = self.place_of(root, content)? {
+      fs::remove_file(from)?;
+      return Ok(Arrived::There(there));
     }
     if let Some(declared) = declared.filter(|_| !name.ends_with(SIDECAR_SUFFIX)) {
       let size = fs::metadata(from)?.len();
@@ -70,7 +76,27 @@ impl PublishFolders {
     // The next scan and listings know the file without reading it again.
     let at = stamp(&to)?;
     lock(&self.hashes).insert(to, (at, content));
-    Ok(())
+    Ok(Arrived::Placed)
+  }
+
+  /// Where the publish folder `root` has a file with this content, as far as
+  /// the node read it.
+  fn place_of(&self, root: &Path, content: ContentId) -> Result<Option<String>, NodeError> {
+    let linked = self.linked()?.into_iter();
+    let linked = linked
+      .filter(|link| link.content == content)
+      .map(|link| (link.path, (link.size, link.mtime)));
+    let hashed: Vec<_> = lock(&self.hashes)
+      .iter()
+      .filter(|(_, (_, known))| *known == content)
+      .map(|(path, (at, _))| (path.clone(), *at))
+      .collect();
+    Ok(
+      linked
+        .chain(hashed)
+        .find(|(path, at)| path.starts_with(root) && stamp(path).is_ok_and(|now| now == *at))
+        .map(|(path, _)| relative_name(root, &path)),
+    )
   }
 }
 

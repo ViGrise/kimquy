@@ -258,6 +258,14 @@ pub enum Call {
   },
   /// Publishes one file.
   PublishFile(NewFile),
+  /// Which files a sender need not send, since the destination has them: at
+  /// most 1000 in one call.
+  CheckArrivals {
+    /// Where they would go.
+    to: Destination,
+    /// Their paths below it and their sizes.
+    files: Vec<FileOnItsWay>,
+  },
   /// Begins to take a file from another computer, or goes on with it. Its
   /// pieces go to `/api/uploads/{id}/{bytes that are here}`.
   OpenUpload {
@@ -437,6 +445,15 @@ pub struct LicenseClaim {
   pub attribution: Option<String>,
 }
 
+/// A file that a sender has.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FileOnItsWay {
+  /// Its path below the destination, with `/` between names.
+  pub name: String,
+  /// Its size in bytes.
+  pub size: u64,
+}
+
 /// Files that arrived, and where they go.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Arrivals {
@@ -446,6 +463,10 @@ pub struct Arrivals {
   pub claim: Option<LicenseClaim>,
   /// The files.
   pub files: Vec<ArrivedFile>,
+  /// Whether they take the place of other files at their paths in a catalog.
+  /// Files in a publish folder are never replaced.
+  #[serde(default)]
+  pub replace: bool,
   /// What the sender calls this try, such as a random word. The same try sent
   /// twice, after an answer was lost, is one job.
   pub attempt: String,

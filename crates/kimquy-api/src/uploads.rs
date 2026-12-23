@@ -3,12 +3,9 @@
 //! where it stopped when the connection broke or the node was restarted. What
 //! arrived waits in the store folder until the node publishes it.
 
-#[cfg(feature = "http")]
 use std::collections::HashSet;
 use std::fs;
-use std::io;
-#[cfg(feature = "http")]
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -28,24 +25,23 @@ const RESERVE: u64 = 256 << 20;
 /// How many ended jobs are remembered, for an answer that was lost.
 const JOBS: usize = 100;
 
-/// Why a piece was not taken.
-#[cfg(feature = "http")]
-pub(crate) enum NotTaken {
-  /// The file goes on at another place.
+/// Why [`crate::Api::add_piece`] took no piece.
+#[derive(Debug)]
+pub enum NotTaken {
+  /// The file goes on at another place: this many bytes of it are here.
   Elsewhere(u64),
   /// An earlier piece is still being written; the sender tries again.
   Busy,
+  /// It cannot be taken.
   Refused(ApiError),
 }
 
-#[cfg(feature = "http")]
 impl From<ApiError> for NotTaken {
   fn from(e: ApiError) -> Self {
     Self::Refused(e)
   }
 }
 
-#[cfg(feature = "http")]
 impl From<io::Error> for NotTaken {
   fn from(e: io::Error) -> Self {
     Self::Refused(e.into())
@@ -56,7 +52,6 @@ impl From<io::Error> for NotTaken {
 pub(crate) struct Uploads {
   folder: PathBuf,
   /// The files a piece is written to right now.
-  #[cfg(feature = "http")]
   writing: Mutex<HashSet<String>>,
   /// The jobs, oldest first; `None` while one works.
   jobs: Mutex<Vec<(String, Option<Json>)>>,
@@ -70,7 +65,6 @@ impl Uploads {
   pub fn new(store: &Path) -> Self {
     Self {
       folder: store.join(FOLDER),
-      #[cfg(feature = "http")]
       writing: Mutex::default(),
       jobs: Mutex::default(),
     }
@@ -108,7 +102,6 @@ impl Uploads {
 
   /// Adds `piece` to a file, of which `at` bytes must be here, and returns
   /// how many are here then.
-  #[cfg(feature = "http")]
   pub fn add(&self, id: &str, at: u64, piece: &[u8]) -> Result<u64, NotTaken> {
     let path = self.path(id)?;
     let _writing = self.writing(id).ok_or(NotTaken::Busy)?;
@@ -187,7 +180,6 @@ impl Uploads {
     Ok(self.folder.join(format!("{id}.part")))
   }
 
-  #[cfg(feature = "http")]
   fn writing(&self, id: &str) -> Option<Writing<'_>> {
     let id = id.to_ascii_lowercase();
     locked(&self.writing)
@@ -212,13 +204,11 @@ impl Uploads {
 }
 
 /// Marks a file that a piece is written to.
-#[cfg(feature = "http")]
 struct Writing<'a> {
   uploads: &'a Uploads,
   id: String,
 }
 
-#[cfg(feature = "http")]
 impl Drop for Writing<'_> {
   fn drop(&mut self) {
     locked(&self.uploads.writing).remove(&self.id);

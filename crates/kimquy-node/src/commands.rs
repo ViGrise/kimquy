@@ -9,8 +9,8 @@ use kimquy_store::{Store, StoreError};
 use crate::updates::Updates;
 
 use crate::{
-  Blocklist, Catalogs, Importer, NewFile, NodeConfig, NodeError, Placing, PublishFolders,
-  Publisher, Reply, Request, ownership,
+  Arrived, Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply,
+  Request, ownership,
 };
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
@@ -192,43 +192,21 @@ impl Commands {
       } => publisher
         .publish_file(catalog, &file, info)
         .map(Reply::Content),
-      Request::PublishArrived { catalog, files } => {
-        let arrived = files.iter().map(|(file, info)| NewFile {
-          file: file.clone(),
-          content: None,
-          info: info.clone(),
-          placing: Placing {
-            adopt: true,
-            ..Placing::default()
-          },
-        });
-        let published = publisher.publish_all(catalog, arrived.collect())?;
-        for ((file, _), published) in files.iter().zip(&published) {
-          if published.is_ok() {
-            // One that stays is removed with the other old arrivals.
-            let _ = std::fs::remove_file(file);
-          }
-        }
-        let published = published.into_iter();
-        Ok(Reply::Arrived(
-          published
-            .map(|one| one.map(Some).map_err(|e| e.to_string()))
-            .collect(),
-        ))
-      }
+      Request::PublishArrived {
+        catalog,
+        files,
+        replace,
+      } => publisher
+        .publish_arrived(catalog, files, replace)
+        .map(arrived),
       Request::TakeIn {
         folder,
         files,
         settings,
-      } => {
-        let taken = self.folders.take_in(&folder, &files, settings.as_ref())?;
-        let taken = taken.into_iter();
-        Ok(Reply::Arrived(
-          taken
-            .map(|one| one.map(|()| None).map_err(|e| e.to_string()))
-            .collect(),
-        ))
-      }
+      } => self
+        .folders
+        .take_in(&folder, &files, settings.as_ref())
+        .map(arrived),
       Request::Unpublish {
         catalog,
         content,
@@ -291,4 +269,10 @@ impl Commands {
       )),
     }
   }
+}
+
+/// The answer about files that arrived, of which each has its own.
+fn arrived(files: Vec<Result<Arrived, NodeError>>) -> Reply {
+  let files = files.into_iter();
+  Reply::Arrived(files.map(|one| one.map_err(|e| e.to_string())).collect())
 }

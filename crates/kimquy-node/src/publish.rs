@@ -212,13 +212,15 @@ pub enum Request {
     /// Its name, title and license.
     info: FileInfo,
   },
-  /// Publishes files that arrived for this, and removes each that is
-  /// published; see [`Publisher::publish_all`].
+  /// Publishes files that arrived for this; see
+  /// [`Publisher::publish_arrived`].
   PublishArrived {
     /// The catalog.
     catalog: CatalogId,
     /// Each file with what it is called and how it may be used.
     files: Vec<(PathBuf, FileInfo)>,
+    /// Whether they take the place of other files at their paths.
+    replace: bool,
   },
   /// Puts files that arrived into a publish folder; see
   /// [`crate::PublishFolders::take_in`].
@@ -402,9 +404,8 @@ pub enum Reply {
   Requested(KeyId, Vec<u8>),
   /// The published file.
   Content(ContentId),
-  /// What became of each file: its ContentID, where it is known, or what
-  /// kept it out.
-  Arrived(Vec<Result<Option<ContentId>, String>>),
+  /// What became of each file, or what kept it out.
+  Arrived(Vec<Result<crate::Arrived, String>>),
   /// The file was removed.
   Removed,
   /// The folder was mounted or unmounted.

@@ -93,19 +93,23 @@ fn check_uploads(
     Ok((id, opened["here"].as_u64().ok_or("no length")?))
   };
   let tries = std::cell::Cell::new(0);
-  let finish = |to: Value, claim: Value, files: Value| -> Result<Value, Box<dyn Error>> {
-    let attempt = tries.replace(tries.get() + 1).to_string();
-    let params = json!({ "to": to, "claim": claim, "files": files, "attempt": attempt });
-    let job = run("finishUploads", params)?;
-    for _ in 0..600 {
-      let answer = run("uploadJob", job.clone())?;
-      if !answer["files"].is_null() {
-        return Ok(answer["files"].clone());
+  let finish_as =
+    |to: Value, claim: Value, files: Value, replace: bool| -> Result<Value, Box<dyn Error>> {
+      let attempt = tries.replace(tries.get() + 1).to_string();
+      let params = json!({
+        "to": to, "claim": claim, "files": files, "attempt": attempt, "replace": replace
+      });
+      let job = run("finishUploads", params)?;
+      for _ in 0..600 {
+        let answer = run("uploadJob", job.clone())?;
+        if !answer["files"].is_null() {
+          return Ok(answer["files"].clone());
+        }
+        std::thread::sleep(Duration::from_millis(50));
       }
-      std::thread::sleep(Duration::from_millis(50));
-    }
-    Err("the job did not end".into())
-  };
+      Err("the job did not end".into())
+    };
+  let finish = |to, claim, files| finish_as(to, claim, files, false);
 
   let song = "Gió đưa cành trúc la đà\n".repeat(500).into_bytes();
   let (id, here) = open("song", &song)?;
@@ -144,6 +148,36 @@ fn check_uploads(
   let listed = run("catalogFolder", inside)?;
   assert_eq!(listed["files"][0]["path"], "north/old/song.txt");
   assert_eq!(listed["files"][0]["held"], "whole");
+
+  // A path names one file, and a file that is listed stays where it is.
+  let to = json!({ "catalog": { "id": catalog, "folder": "north" } });
+  let send = |name: &str, text: &[u8], replace: bool| -> Result<Value, Box<dyn Error>> {
+    let (id, _) = open(&format!("{name} {}", tries.get()), text)?;
+    assert_eq!(put(&id, 0, text, session)?.0, 200);
+    let files = json!([file(&id, name, text)]);
+    Ok(finish_as(to.clone(), claim.clone(), files, replace)?[0].clone())
+  };
+  let sizes = json!([
+    { "name": "old/song.txt", "size": song.len() },
+    { "name": "old/song.txt", "size": 1 },
+    { "name": "new.txt", "size": 1 },
+  ]);
+  let checked = run("checkArrivals", json!({ "to": to, "files": sizes }))?;
+  assert_eq!(checked, json!(["same", "other", "free"]));
+  for replace in [false, true] {
+    let moved = send("copy.txt", &song, replace)?;
+    assert_eq!(moved, json!({ "there": "north/old/song.txt" }));
+  }
+  assert!(send("old/song.txt", b"new words", false)?["error"].is_string());
+  let next = send("old/song.txt", b"new words", true)?;
+  let inside = json!({ "catalog": catalog, "path": "north/old" });
+  let listed = run("catalogFolder", inside)?;
+  assert_eq!(
+    listed["files"].as_array().map(Vec::len),
+    Some(1),
+    "{listed}"
+  );
+  assert_eq!(listed["files"][0]["content"], next["content"]);
 
   // Into a publish folder, where nothing is replaced.
   let to = json!({ "publishFolder": { "path": shared, "folder": "new" } });

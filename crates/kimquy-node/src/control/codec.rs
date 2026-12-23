@@ -235,13 +235,18 @@ pub(super) fn encode_request(
       .bytes("catalog", &catalog.0)
       .text("file", path_text(file)?)
       .value("info", arrivals::encode_info(info)?),
-    Request::PublishArrived { catalog, files } => map
+    Request::PublishArrived {
+      catalog,
+      files,
+      replace,
+    } => map
       .text("op", "publish_arrived")
       .bytes("catalog", &catalog.0)
       .value(
         "files",
         arrivals::encode_files(files, arrivals::encode_info)?,
-      ),
+      )
+      .bool("replace", *replace),
     Request::TakeIn {
       folder,
       files,
@@ -444,6 +449,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     "publish_arrived" => Request::PublishArrived {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
       files: arrivals::decode_files(fields.array("files").map_err(cbor)?, arrivals::decode_info)?,
+      replace: fields.bool_opt("replace").map_err(cbor)? == Some(true),
     },
     "take_in" => Request::TakeIn {
       folder: absolute(fields.text("folder").map_err(cbor)?)?,

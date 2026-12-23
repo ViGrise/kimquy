@@ -4,6 +4,7 @@
 //! syncs catalogs, serves and fetches shards, and runs replication. See
 //! `docs/architecture.md`.
 
+mod arrivals;
 mod blocklist;
 mod catalogs;
 mod commands;
@@ -29,6 +30,7 @@ mod publish;
 mod sync;
 mod updates;
 
+pub use arrivals::Arrived;
 pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
