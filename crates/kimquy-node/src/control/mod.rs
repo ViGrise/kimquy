@@ -22,6 +22,7 @@ use crate::mount::Mounts;
 use crate::ownership::write_secret;
 use crate::{Node, NodeConfig, NodeError, Reply, Request};
 
+mod arrivals;
 mod codec;
 mod folders;
 mod transfers;
@@ -199,7 +200,9 @@ async fn answer(
       let node = Arc::clone(&node);
       move || {
         let publishes = match &request {
-          Request::Publish { catalog, .. } => Some(*catalog),
+          Request::Publish { catalog, .. } | Request::PublishArrived { catalog, .. } => {
+            Some(*catalog)
+          }
           _ => None,
         };
         let reply = commands.apply(request)?;

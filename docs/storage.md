@@ -64,6 +64,7 @@ store/
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only); a key about to replace it waits in `owner-next.key`
   keys/<CatalogID>/recovery  KeyID of the recovery key of a catalog this node publishes, where the node wrote it, and when a copy was checked; never the key
   declared/<CatalogID>/  licenses declared for files, by ContentID, and for folders inside publish folders, by path
+  uploads/<id>.part      files on their way from a browser, removed once they are published or a week after the last piece
   shared/                shards of files this node read, a store folder of its own
   standing               what this node's audits found of other holders
   ratings/<public key>   signed ratings of the nodes the operator trusts

@@ -17,6 +17,7 @@ kimquy-node.workspace = true
 kimquy-catalog.workspace = true
 kimquy-content.workspace = true
 kimquy-search.workspace = true
+fs4.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

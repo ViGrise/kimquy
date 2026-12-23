@@ -9,8 +9,8 @@ use kimquy_store::{Store, StoreError};
 use crate::updates::Updates;
 
 use crate::{
-  Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request,
-  ownership,
+  Blocklist, Catalogs, Importer, NewFile, NodeConfig, NodeError, Placing, PublishFolders,
+  Publisher, Reply, Request, ownership,
 };
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
@@ -192,6 +192,43 @@ impl Commands {
       } => publisher
         .publish_file(catalog, &file, info)
         .map(Reply::Content),
+      Request::PublishArrived { catalog, files } => {
+        let arrived = files.iter().map(|(file, info)| NewFile {
+          file: file.clone(),
+          content: None,
+          info: info.clone(),
+          placing: Placing {
+            adopt: true,
+            ..Placing::default()
+          },
+        });
+        let published = publisher.publish_all(catalog, arrived.collect())?;
+        for ((file, _), published) in files.iter().zip(&published) {
+          if published.is_ok() {
+            // One that stays is removed with the other old arrivals.
+            let _ = std::fs::remove_file(file);
+          }
+        }
+        let published = published.into_iter();
+        Ok(Reply::Arrived(
+          published
+            .map(|one| one.map(Some).map_err(|e| e.to_string()))
+            .collect(),
+        ))
+      }
+      Request::TakeIn {
+        folder,
+        files,
+        settings,
+      } => {
+        let taken = self.folders.take_in(&folder, &files, settings.as_ref())?;
+        let taken = taken.into_iter();
+        Ok(Reply::Arrived(
+          taken
+            .map(|one| one.map(|()| None).map_err(|e| e.to_string()))
+            .collect(),
+        ))
+      }
       Request::Unpublish {
         catalog,
         content,

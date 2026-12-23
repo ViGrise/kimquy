@@ -62,6 +62,113 @@ fn send(
   ))
 }
 
+type Run<'a> = &'a dyn Fn(&str, Value) -> Result<Value, Box<dyn Error>>;
+
+/// Files from another computer: they arrive in pieces, go on where they
+/// stopped, and enter a catalog or a publish folder under their paths.
+fn check_uploads(
+  base: &str,
+  session: &str,
+  run: Run<'_>,
+  catalog: &str,
+  shared: &str,
+) -> TestResult {
+  let put = |id: &str, at: usize, piece: &[u8], cookie: &str| -> Result<_, Box<dyn Error>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+      .http_status_as_error(false)
+      .build()
+      .into();
+    let mut answer = agent
+      .put(format!("{base}/api/uploads/{id}/{at}"))
+      .header("Cookie", cookie)
+      .send(piece)?;
+    let body: Value =
+      serde_json::from_str(&answer.body_mut().read_to_string()?).unwrap_or_default();
+    Ok((answer.status().as_u16(), body["here"].as_u64()))
+  };
+  let open = |key: &str, text: &[u8]| -> Result<(String, u64), Box<dyn Error>> {
+    let params = json!({ "key": key, "size": text.len() });
+    let opened = run("openUpload", params)?;
+    let id = opened["id"].as_str().ok_or("no id")?.to_string();
+    Ok((id, opened["here"].as_u64().ok_or("no length")?))
+  };
+  let tries = std::cell::Cell::new(0);
+  let finish = |to: Value, claim: Value, files: Value| -> Result<Value, Box<dyn Error>> {
+    let attempt = tries.replace(tries.get() + 1).to_string();
+    let params = json!({ "to": to, "claim": claim, "files": files, "attempt": attempt });
+    let job = run("finishUploads", params)?;
+    for _ in 0..600 {
+      let answer = run("uploadJob", job.clone())?;
+      if !answer["files"].is_null() {
+        return Ok(answer["files"].clone());
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    Err("the job did not end".into())
+  };
+
+  let song = "Gió đưa cành trúc la đà\n".repeat(500).into_bytes();
+  let (id, here) = open("song", &song)?;
+  assert_eq!(here, 0);
+  assert_eq!(put(&id, 0, &song[..5000], "none")?.0, 401);
+  assert_eq!(put(&id, 0, &song[..5000], session)?, (200, Some(5000)));
+  // A piece that was taken, though its answer was lost, is sent again.
+  assert_eq!(put(&id, 0, &song[..5000], session)?, (409, Some(5000)));
+  assert_eq!(put("..%2F..%2Fnode", 0, b"x", session)?.0, 422);
+  assert_eq!(put("node.key", 0, b"x", session)?.0, 422);
+  let claim = json!({ "license": "CC0-1.0" });
+  let file =
+    |id: &str, name: &str, text: &[u8]| json!({ "id": id, "name": name, "size": text.len() });
+  let to = json!({ "catalog": { "id": catalog, "folder": "north" } });
+  let half = finish(
+    to.clone(),
+    claim.clone(),
+    json!([file(&id, "old/song.txt", &song)]),
+  )?;
+  assert!(half[0]["error"].is_string(), "{half}");
+
+  // The page was loaded again, and the person chose the same file.
+  assert_eq!(open("song", &song)?, (id.clone(), 5000));
+  assert_eq!(put(&id, 5000, &song[5000..], session)?.0, 200);
+  let other = b"another song".to_vec();
+  let (other_id, _) = open("other", &other)?;
+  assert_eq!(put(&other_id, 0, &other, session)?.0, 200);
+  let files = json!([
+    file(&id, "old/song.txt", &song),
+    file(&other_id, "../out.txt", &other)
+  ]);
+  let done = finish(to, claim.clone(), files)?;
+  assert!(done[0]["content"].is_string(), "{done}");
+  assert!(done[1]["error"].is_string(), "{done}");
+  let inside = json!({ "catalog": catalog, "path": "north/old" });
+  let listed = run("catalogFolder", inside)?;
+  assert_eq!(listed["files"][0]["path"], "north/old/song.txt");
+  assert_eq!(listed["files"][0]["held"], "whole");
+
+  // Into a publish folder, where nothing is replaced.
+  let to = json!({ "publishFolder": { "path": shared, "folder": "new" } });
+  let sent = |name: &str| -> Result<Value, Box<dyn Error>> {
+    let (id, here) = open(name, &other)?;
+    if here == 0 {
+      assert_eq!(put(&id, 0, &other, session)?.0, 200);
+    }
+    finish(to.clone(), claim.clone(), json!([file(&id, name, &other)]))
+  };
+  assert_eq!(sent("deep/other.txt")?[0]["error"], Value::Null);
+  let there = Path::new(shared).join("new/deep/other.txt");
+  assert_eq!(fs::read(&there)?, other);
+  let held = run(
+    "folderInside",
+    json!({ "folder": shared, "path": "new/deep" }),
+  )?;
+  assert_eq!(held["files"][0]["license"], "CC0-1.0");
+  fs::write(&there, "the publisher's own words")?;
+  assert!(sent("deep/other.txt")?[0]["error"].is_string());
+  assert!(sent(".hidden")?[0]["error"].is_string());
+  assert_eq!(fs::read(&there)?, b"the publisher's own words");
+  Ok(())
+}
+
 fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str) -> TestResult {
   // A page's address is a path of the interface, so loading it again works.
   let page = format!("{base}/catalog/{}", "0".repeat(64));
@@ -296,6 +403,9 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   assert_eq!(held["license"], "CC-BY-SA-4.0");
   assert_eq!(held["files"][0]["license"], "CC-BY-4.0");
   assert_eq!(held["folders"][0]["license"], "CC-BY-4.0");
+
+  let shared_folder = shared.to_str().ok_or("a path")?;
+  check_uploads(base, session, &run, catalog, shared_folder)?;
 
   // A setting the node would refuse changes nothing.
   let options = |value: Value| json!({ "method": "setOptions", "params": { "options": value } });

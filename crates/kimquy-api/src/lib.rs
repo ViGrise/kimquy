@@ -14,8 +14,11 @@ mod error;
 pub mod guest;
 #[cfg(feature = "http")]
 pub mod http;
+mod uploads;
 mod view;
 
 pub use api::{Api, Host, NodeState, Places, Restart};
-pub use call::{Call, GivenFile, LicenseClaim, NewCatalog, NewFile, SearchFor};
+pub use call::{
+  Arrivals, ArrivedFile, Call, Destination, GivenFile, LicenseClaim, NewCatalog, NewFile, SearchFor,
+};
 pub use error::ApiError;

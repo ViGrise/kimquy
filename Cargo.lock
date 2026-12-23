@@ -2899,6 +2899,7 @@ dependencies = [
  "axum",
  "blake3",
  "data-encoding",
+ "fs4",
  "getrandom 0.4.4",
  "kimquy-catalog",
  "kimquy-content",

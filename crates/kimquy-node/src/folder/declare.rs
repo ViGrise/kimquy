@@ -87,21 +87,7 @@ impl PublishFolders {
   ) -> Result<Declared, NodeError> {
     let refused = |message: String| NodeError::Refused(message);
     let (folder, root) = self.folder_at(path)?;
-    let declared = match settings {
-      Some(settings) => {
-        if settings.license()?.is_none() {
-          return Err(refused("a declaration needs a license".into()));
-        }
-        settings.sources()?;
-        if settings.encoding != PublisherParams::default() {
-          return Err(refused(
-            "coding, compression and healing are set in the [[folder]] table or a sidecar".into(),
-          ));
-        }
-        Some(Declaration::read(settings.description())?)
-      }
-      None => None,
-    };
+    let declared = settings.map(declaration).transpose()?;
     let (mut folders, mut files) = (Vec::new(), Vec::new());
     for name in names {
       let at = inside(&root, name)?;
@@ -292,7 +278,7 @@ impl PublishFolders {
   }
 
   /// The publish folder at `path`, with the path the system knows it by.
-  fn folder_at(&self, path: &Path) -> Result<(PublishFolder, PathBuf), NodeError> {
+  pub(super) fn folder_at(&self, path: &Path) -> Result<(PublishFolder, PathBuf), NodeError> {
     let folder = self
       .folders()
       .into_iter()
@@ -305,8 +291,21 @@ impl PublishFolders {
   }
 }
 
+/// The declaration that says what `settings` do.
+pub(super) fn declaration(settings: &FileSettings) -> Result<Declaration, NodeError> {
+  let refused = |message: &str| Err(NodeError::Refused(message.into()));
+  if settings.license()?.is_none() {
+    return refused("a declaration needs a license");
+  }
+  settings.sources()?;
+  if settings.encoding != PublisherParams::default() {
+    return refused("coding, compression and healing are set in the [[folder]] table or a sidecar");
+  }
+  Declaration::read(settings.description())
+}
+
 /// The path of `name`, a path with `/` between names, inside `root`.
-fn inside(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
+pub(super) fn inside(root: &Path, name: &str) -> Result<PathBuf, NodeError> {
   let plain = Path::new(name)
     .components()
     .all(|part| matches!(part, Component::Normal(_)));

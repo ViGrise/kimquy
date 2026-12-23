@@ -9,7 +9,7 @@ This page covers what an operator or publisher does on a machine: publishing, re
 | Publish folder (e.g. `~/kimquy/data`) | The user's own files to share | The user: files go into a catalog they sign |
 | Store folder (e.g. `~/kimquy/store`) | Shards and whole files of subscribed catalogs ([store folder](storage.md#store-folder)) | The node, within the quota the user sets |
 
-Files enter a catalog through a publish folder, or one at a time through the publish API (`kimquy publish`), which needs a license, keeps one whole copy in the store and signs a new branch version. They leave it through `kimquy unpublish`, which signs a tombstone. `kimquy import <folder>` takes the files a catalog lists from a folder or drive without the network.
+Files enter a catalog through a publish folder, or through the publish API (`kimquy publish`, or files sent [from another computer](#publishing-from-another-computer)), which needs a license, keeps one whole copy in the store and signs a new branch version. They leave it through `kimquy unpublish`, which signs a tombstone. `kimquy import <folder>` takes the files a catalog lists from a folder or drive without the network.
 
 ### Publish folders
 
@@ -246,7 +246,19 @@ The node menu at the top of the sidebar switches to another node by the address 
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
-A browser names files and folders by their path on the node's machine, and downloads what it reads. An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, and `GET /api/files/<content-id>` downloads a file. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads. An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file, and `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+
+### Publishing from another computer
+
+"Publish a file" in the web interface, and in a desktop app that shows a remote node, takes files and whole folders of the computer in front of the person, chosen or dropped. The button "Add files" beside a publish folder sends them into that folder.
+
+- **Into a catalog:** the node keeps each file in the store and publishes it under its path in the chosen folder, below the folder of the catalog that the person names. All files of one go get the same license. A file that changes on the computer later is not published again; a publish folder on the node's machine is for files that change.
+- **Into a publish folder:** the node puts the files into the folder and publishes them as any other in it, under a license given with them or the folder's own. It never replaces a file that is there, and the folder must be writable for the node's account.
+- **In pieces:** a file goes in pieces of 8 MiB, each a request of its own, so the size limits of proxies and of services such as Cloudflare do not stop large files. When a proxy refuses a piece as too large, or the connection breaks, the pieces get smaller, down to 256 KiB. The node publishes in the background, so no request waits long.
+- **Broken connections:** sending goes on by itself where it stopped. After the page was closed, choosing the same files again goes on with those that are half there; files that were published already are sent again. The node removes what the person cancels at once, and what nobody goes on sending after a week.
+- **Space:** the node refuses a file for which its drive has too little space, keeping 256 MiB free.
+
+Hidden files, whose names start with `.`, are left out. Only a browser with the access token can send files; the [page for guests](#page-for-guests) takes none.
 
 ### Page for guests
 

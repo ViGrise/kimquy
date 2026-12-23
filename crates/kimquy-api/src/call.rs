@@ -258,6 +258,28 @@ pub enum Call {
   },
   /// Publishes one file.
   PublishFile(NewFile),
+  /// Begins to take a file from another computer, or goes on with it. Its
+  /// pieces go to `/api/uploads/{id}/{bytes that are here}`.
+  OpenUpload {
+    /// What the sender knows the file by: the same key goes on with the same
+    /// file.
+    key: String,
+    /// Its size in bytes.
+    size: u64,
+  },
+  /// Forgets a file that is not sent to its end.
+  DropUpload {
+    /// Its id.
+    id: String,
+  },
+  /// Publishes files that arrived. It takes as long as the files are large,
+  /// so it answers the id of a job at once.
+  FinishUploads(Arrivals),
+  /// What became of the files of a job.
+  UploadJob {
+    /// The job.
+    job: String,
+  },
   /// Removes a file from a catalog this node signs.
   UnpublishFile {
     /// The catalog.
@@ -413,6 +435,55 @@ pub struct LicenseClaim {
   pub jurisdictions: Vec<String>,
   /// Credit the license asks for.
   pub attribution: Option<String>,
+}
+
+/// Files that arrived, and where they go.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Arrivals {
+  /// Where they go.
+  pub to: Destination,
+  /// Their license; a publish folder has one for files without.
+  pub claim: Option<LicenseClaim>,
+  /// The files.
+  pub files: Vec<ArrivedFile>,
+  /// What the sender calls this try, such as a random word. The same try sent
+  /// twice, after an answer was lost, is one job.
+  pub attempt: String,
+}
+
+/// Where files from another computer go.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Destination {
+  /// A catalog that this node signs, which keeps a copy in the store.
+  Catalog {
+    /// The catalog.
+    id: String,
+    /// The folder in it; empty for the top folder.
+    #[serde(default)]
+    folder: String,
+  },
+  /// A publish folder on the node's machine.
+  PublishFolder {
+    /// The publish folder.
+    path: String,
+    /// The folder inside it; empty for the publish folder.
+    #[serde(default)]
+    folder: String,
+  },
+}
+
+/// One file that arrived.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArrivedFile {
+  /// Its id.
+  pub id: String,
+  /// Its path below the destination, with `/` between names.
+  pub name: String,
+  /// Its size in bytes.
+  pub size: u64,
+  /// Its title; the file name when left out.
+  pub title: Option<String>,
 }
 
 /// A file to publish.

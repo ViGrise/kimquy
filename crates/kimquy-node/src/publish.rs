@@ -37,6 +37,9 @@ pub struct Placing {
   /// Serve the file from where it is, such as a publish folder, instead of
   /// keeping a copy in the store.
   pub link: bool,
+  /// Take the file into the store instead of copying it, where the drive
+  /// allows it; the publisher removes it once it is published.
+  pub adopt: bool,
   /// The earlier version of the file, which the record names.
   pub replaces: Option<ContentId>,
   /// Whether a tombstone also removes the earlier version from the catalog.
@@ -209,6 +212,24 @@ pub enum Request {
     /// Its name, title and license.
     info: FileInfo,
   },
+  /// Publishes files that arrived for this, and removes each that is
+  /// published; see [`Publisher::publish_all`].
+  PublishArrived {
+    /// The catalog.
+    catalog: CatalogId,
+    /// Each file with what it is called and how it may be used.
+    files: Vec<(PathBuf, FileInfo)>,
+  },
+  /// Puts files that arrived into a publish folder; see
+  /// [`crate::PublishFolders::take_in`].
+  TakeIn {
+    /// The publish folder.
+    folder: PathBuf,
+    /// Each file with its path in the folder, with `/` between names.
+    files: Vec<(PathBuf, String)>,
+    /// What they are published under; `None` leaves it to the folder.
+    settings: Option<crate::FileSettings>,
+  },
   /// Removes a file; see [`Publisher::unpublish_file`].
   Unpublish {
     /// The catalog.
@@ -361,6 +382,8 @@ impl Request {
       Self::Unblock { blocklist, .. } => ("unblock a file", Some(*blocklist)),
       Self::Approve { catalog, .. } => ("approve files", Some(*catalog)),
       Self::Publish { catalog, .. } => ("publish a file", Some(*catalog)),
+      Self::PublishArrived { catalog, .. } => ("publish files", Some(*catalog)),
+      Self::TakeIn { .. } => ("take files into a publish folder", None),
       Self::Unpublish { catalog, .. } => ("remove a file", Some(*catalog)),
       Self::Declare { .. } => ("declare a license", None),
       _ => return None,
@@ -379,6 +402,9 @@ pub enum Reply {
   Requested(KeyId, Vec<u8>),
   /// The published file.
   Content(ContentId),
+  /// What became of each file: its ContentID, where it is known, or what
+  /// kept it out.
+  Arrived(Vec<Result<Option<ContentId>, String>>),
   /// The file was removed.
   Removed,
   /// The folder was mounted or unmounted.
@@ -828,10 +854,13 @@ impl Publisher {
         .link_whole_file(owner, content_id, file)
         .map_err(store_error)?;
     } else {
-      self
-        .store
-        .pin_whole_file(owner, content_id, file, Path::new(&info.path))
-        .map_err(store_error)?;
+      let path = Path::new(&info.path);
+      let kept = if placing.adopt {
+        self.store.adopt_whole_file(owner, content_id, file, path)
+      } else {
+        self.store.pin_whole_file(owner, content_id, file, path)
+      };
+      kept.map_err(store_error)?;
     }
     let mut sources = info.sources;
     if params.create_torrent.unwrap_or(true) {

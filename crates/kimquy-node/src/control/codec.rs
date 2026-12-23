@@ -5,25 +5,23 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ciborium::Value;
-use kimquy_catalog::{
-  CatalogId, CatalogKind, KeyId, License, PublisherParams, RemovalReason, SourceRef,
-};
+use kimquy_catalog::{CatalogId, CatalogKind, KeyId, PublisherParams, RemovalReason};
 use kimquy_content::ContentId;
 use kimquy_content::cbor::{
   CborError, Fields, MapBuilder, as_text, canonical_bytes, decode_canonical,
 };
 
-use super::folders;
 use super::transfers::{
   decode_details, decode_flow, decode_map, decode_names_of, decode_seeds, decode_transfers,
   encode_details, encode_map, encode_names_of, encode_seeds, encode_transfers,
 };
+use super::{arrivals, folders};
 use crate::locate::Location;
 use crate::{
-  Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileInfo,
-  FileStatus, Files, Given, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Need,
-  NewRecovery, NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder,
-  Waiting, WaitingFile,
+  Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileStatus, Files,
+  Given, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Need, NewRecovery,
+  NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder, Waiting,
+  WaitingFile,
 };
 use kimquy_net::Route;
 use kimquy_store::ReindexReport;
@@ -37,7 +35,7 @@ pub(super) fn invalid(message: impl Into<String>) -> NodeError {
   NodeError::Control(message.into())
 }
 
-fn path_text(path: &Path) -> Result<&str, NodeError> {
+pub(super) fn path_text(path: &Path) -> Result<&str, NodeError> {
   path
     .to_str()
     .ok_or_else(|| invalid(format!("{} is not valid UTF-8", path.display())))
@@ -45,7 +43,7 @@ fn path_text(path: &Path) -> Result<&str, NodeError> {
 
 /// Paths in a request are read and written by the node, whose working folder
 /// differs from the command's, so only absolute paths are accepted.
-fn absolute(text: String) -> Result<PathBuf, NodeError> {
+pub(super) fn absolute(text: String) -> Result<PathBuf, NodeError> {
   let path = PathBuf::from(text);
   if !path.is_absolute() {
     return Err(invalid(format!(
@@ -236,25 +234,26 @@ pub(super) fn encode_request(
       .text("op", "publish")
       .bytes("catalog", &catalog.0)
       .text("file", path_text(file)?)
-      .text("path", &info.path)
-      .text("title", &info.title)
-      .opt("media_type", info.media_type.clone().map(Value::Text))
+      .value("info", arrivals::encode_info(info)?),
+    Request::PublishArrived { catalog, files } => map
+      .text("op", "publish_arrived")
+      .bytes("catalog", &catalog.0)
       .value(
-        "sources",
-        Value::Array(
-          info
-            .sources
-            .iter()
-            .map(|s| {
-              Value::Array(vec![
-                Value::Text(s.scheme.clone()),
-                Value::Text(s.id.clone()),
-              ])
-            })
-            .collect(),
-        ),
+        "files",
+        arrivals::encode_files(files, arrivals::encode_info)?,
+      ),
+    Request::TakeIn {
+      folder,
+      files,
+      settings,
+    } => map
+      .text("op", "take_in")
+      .text("folder", path_text(folder)?)
+      .value(
+        "files",
+        arrivals::encode_files(files, |name| Ok(Value::Text(name.clone())))?,
       )
-      .value("license", info.license.encode(info.attribution.as_deref())?),
+      .opt("settings", settings.as_ref().map(folders::encode_settings)),
     Request::Read { content, out } => map
       .text("op", "read")
       .bytes("content", &content.0)
@@ -437,38 +436,25 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       recovery: read_given(fields.take("recovery").map_err(cbor)?)?,
       next_recovery: read_new_recovery(fields.take("next_recovery").map_err(cbor)?)?,
     },
-    "publish" => {
-      let catalog = CatalogId(fields.hash("catalog").map_err(cbor)?);
-      let file = absolute(fields.text("file").map_err(cbor)?)?;
-      let path = fields.text("path").map_err(cbor)?;
-      let title = fields.text("title").map_err(cbor)?;
-      let media_type = fields.text_opt("media_type").map_err(cbor)?;
-      let sources = fields
-        .array("sources")
-        .map_err(cbor)?
-        .into_iter()
-        .map(|pair| match pair {
-          Value::Array(pair) => match <[Value; 2]>::try_from(pair) {
-            Ok([Value::Text(scheme), Value::Text(id)]) => Ok(SourceRef { scheme, id }),
-            _ => Err(invalid("a source is a scheme and an identifier")),
-          },
-          _ => Err(invalid("a source is a scheme and an identifier")),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-      let (license, attribution) = License::decode(fields.take("license").map_err(cbor)?)?;
-      Request::Publish {
-        catalog,
-        file,
-        info: FileInfo {
-          path,
-          title,
-          media_type,
-          license,
-          attribution,
-          sources,
-        },
-      }
-    }
+    "publish" => Request::Publish {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      file: absolute(fields.text("file").map_err(cbor)?)?,
+      info: arrivals::decode_info(fields.take("info").map_err(cbor)?)?,
+    },
+    "publish_arrived" => Request::PublishArrived {
+      catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
+      files: arrivals::decode_files(fields.array("files").map_err(cbor)?, arrivals::decode_info)?,
+    },
+    "take_in" => Request::TakeIn {
+      folder: absolute(fields.text("folder").map_err(cbor)?)?,
+      files: arrivals::decode_files(fields.array("files").map_err(cbor)?, |name| {
+        as_text(name, "a file name").map_err(cbor)
+      })?,
+      settings: fields
+        .take_opt("settings")
+        .map(folders::decode_settings)
+        .transpose()?,
+    },
     "unpublish" => Request::Unpublish {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
       content: ContentId(fields.hash("content").map_err(cbor)?),
@@ -700,6 +686,9 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::FolderInside(inside)) => {
       MapBuilder::new().value("inside", folders::encode_inside(inside))
     }
+    Ok(Reply::Arrived(arrived)) => {
+      MapBuilder::new().value("arrived", arrivals::encode_arrived(arrived))
+    }
     Ok(Reply::Declared(declared)) => {
       MapBuilder::new().value("declared", folders::encode_declared(declared))
     }
@@ -756,6 +745,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(inside) = fields.take_opt("inside") {
     return Ok(Reply::FolderInside(folders::decode_inside(inside)?));
+  }
+  if let Some(arrived) = fields.array_opt("arrived").map_err(cbor)? {
+    return Ok(Reply::Arrived(arrivals::decode_arrived(arrived)?));
   }
   if let Some(declared) = fields.take_opt("declared") {
     return Ok(Reply::Declared(folders::decode_declared(declared)?));

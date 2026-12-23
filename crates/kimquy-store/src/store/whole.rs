@@ -32,29 +32,59 @@ impl Store {
     source: &Path,
     path: &Path,
   ) -> Result<PathBuf, StoreError> {
+    self.keep_whole(owner, content, path, |tmp| copy_hashing(source, tmp))
+  }
+
+  /// Keeps a file as [`Store::pin_whole_file`] does, without a second copy
+  /// where the drive allows it: `source` and the store's file are then one,
+  /// so whoever calls this removes `source` and never writes to it again.
+  pub fn adopt_whole_file(
+    &self,
+    owner: Owner,
+    content: ContentId,
+    source: &Path,
+    path: &Path,
+  ) -> Result<PathBuf, StoreError> {
+    self.keep_whole(owner, content, path, |tmp| {
+      if fs::hard_link(source, tmp).is_ok() {
+        Ok(ContentId::of_file(tmp)?)
+      } else {
+        copy_hashing(source, tmp)
+      }
+    })
+  }
+
+  /// Keeps the file that `bring` puts at the path it is given.
+  fn keep_whole(
+    &self,
+    owner: Owner,
+    content: ContentId,
+    path: &Path,
+    bring: impl FnOnce(&Path) -> Result<ContentId, StoreError>,
+  ) -> Result<PathBuf, StoreError> {
     let relative = safe_relative(path)?;
     let layout = self.layout(content)?.ok_or(StoreError::NoLayout(content))?;
     let scratch = self.root.join("tmp");
     fs::create_dir_all(&scratch)?;
     let tmp = temporary_in(&scratch);
-    let kept = self.keep_copy(owner, &layout, source, &tmp, &relative);
+    let kept = self.keep_brought(owner, &layout, bring, &tmp, &relative);
     if kept.is_err() {
       remove_if_present(&tmp)?;
     }
     kept
   }
 
-  /// Copies `source` to `tmp`, checks it and gives it its place.
-  fn keep_copy(
+  /// Has `bring` put the file at `tmp`, checks it and gives it its place.
+  fn keep_brought(
     &self,
     owner: Owner,
     layout: &LayoutRecord,
-    source: &Path,
+    bring: impl FnOnce(&Path) -> Result<ContentId, StoreError>,
     tmp: &Path,
     relative: &Path,
   ) -> Result<PathBuf, StoreError> {
     let content = layout.content_id();
-    if copy_hashing(source, tmp)? != content {
+    if bring(tmp)? != content {
       return Err(StoreError::WholeFileMismatch(content));
     }
     let frames = frame_table(tmp, layout, &tmp.with_extension("kimquy-frames"))?;

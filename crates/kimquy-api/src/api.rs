@@ -23,8 +23,11 @@ use serde::Serialize;
 use serde_json::{Value as Json, json};
 
 use crate::browse::browse;
-use crate::call::GivenFile;
+use crate::call::{Arrivals, ArrivedFile, Destination, GivenFile};
 use crate::error::refused;
+#[cfg(feature = "http")]
+use crate::uploads::NotTaken;
+use crate::uploads::Uploads;
 use crate::{ApiError, Call, LicenseClaim, NewCatalog, NewFile, SearchFor, view};
 
 /// How long a call waits for a node that starts.
@@ -32,6 +35,10 @@ const START_WAIT: Duration = Duration::from_secs(30);
 
 /// Files per page of [`Call::Files`].
 const PAGE: usize = 200;
+
+/// Most files of one [`Call::FinishUploads`], whose names fit in one request
+/// to the node.
+const MOST_ARRIVALS: usize = 100;
 
 /// Most entries [`Call::Entries`] shows.
 const ENTRIES: usize = 500;
@@ -93,6 +100,7 @@ pub trait Host: Send + Sync {
 pub struct Api {
   places: Places,
   host: Arc<dyn Host>,
+  uploads: Arc<Uploads>,
 }
 
 /// An identifier the interface wrote in hexadecimal.
@@ -195,7 +203,18 @@ fn verdict(refused: Option<ApiError>) -> Json {
 impl Api {
   /// An interface to the node `host` runs at `places`.
   pub fn new(places: Places, host: Arc<dyn Host>) -> Self {
-    Self { places, host }
+    let uploads = Arc::new(Uploads::new(&places.store));
+    Self {
+      places,
+      host,
+      uploads,
+    }
+  }
+
+  /// Adds a piece to a file on its way; see [`Uploads::add`].
+  #[cfg(feature = "http")]
+  pub(crate) fn add_piece(&self, id: &str, at: u64, piece: &[u8]) -> Result<u64, NotTaken> {
+    self.uploads.add(id, at, piece)
   }
 
   /// Where the node keeps its files.
@@ -310,6 +329,13 @@ impl Api {
       Call::Unfollow { catalog } => self.change(&[ConfigEdit::Unfollow(catalog_id(&catalog)?)]),
       Call::CreateCatalog(new) => self.create_catalog(new),
       Call::PublishFile(new) => self.publish_file(new),
+      Call::OpenUpload { key, size } => self.uploads.open(&key, size),
+      Call::DropUpload { id } => {
+        self.uploads.discard(&id)?;
+        Ok(json!({}))
+      }
+      Call::FinishUploads(arrivals) => self.finish_uploads(arrivals),
+      Call::UploadJob { job } => self.uploads.job(&job),
       Call::Details { catalog } => {
         let details = CatalogDetails::read(&self.places.store, catalog_id(&catalog)?)?
           .ok_or_else(|| refused("no node that has the catalog answered yet"))?;
@@ -822,6 +848,102 @@ impl Api {
       ask(names, settings, replace)?;
     }
     Ok(view::declared(&changed))
+  }
+
+  /// Has the node take in files that arrived, while the caller asks for the
+  /// answer now and then.
+  fn finish_uploads(&self, arrivals: Arrivals) -> Result<Json, ApiError> {
+    if arrivals.files.len() > MOST_ARRIVALS {
+      return Err(refused(format!(
+        "at most {MOST_ARRIVALS} files are published at once"
+      )));
+    }
+    let job = ContentId::of_reader(format!("{arrivals:?}").as_bytes())?.to_string();
+    if self.uploads.begin(&job) {
+      let (api, job) = (self.clone(), job.clone());
+      std::thread::spawn(move || {
+        let count = arrivals.files.len();
+        let answer = api.take_arrivals(arrivals).unwrap_or_else(|e| {
+          let error = json!({ "content": null, "error": e.to_string() });
+          vec![error; count].into()
+        });
+        api.uploads.end(&job, answer);
+      });
+    }
+    Ok(json!({ "job": job }))
+  }
+
+  /// Publishes files that arrived, or puts them into a publish folder, and
+  /// answers what became of each.
+  fn take_arrivals(&self, arrivals: Arrivals) -> Result<Json, ApiError> {
+    let settings = arrivals.claim.map(claimed).transpose()?;
+    let into = |folder: &str, name: &str| match folder.trim_matches('/') {
+      "" => name.to_string(),
+      folder => format!("{folder}/{name}"),
+    };
+    // A file that did not arrive whole leaves the others alone.
+    let mut answers = Vec::with_capacity(arrivals.files.len());
+    let mut whole = Vec::new();
+    for file in arrivals.files {
+      match self.uploads.arrived(&file.id, file.size) {
+        Ok(path) => {
+          whole.push((path, file));
+          answers.push(None);
+        }
+        Err(e) => answers.push(Some(e.to_string())),
+      }
+    }
+    let request = match arrivals.to {
+      Destination::Catalog { id, folder } => {
+        let settings = settings.ok_or_else(|| refused("files need a license"))?;
+        let license = settings
+          .license()?
+          .ok_or_else(|| refused("files need a license"))?;
+        let info = |file: ArrivedFile| {
+          let own_name = file.name.rsplit('/').next().unwrap_or_default().to_string();
+          FileInfo {
+            path: into(&folder, &file.name),
+            title: file.title.unwrap_or(own_name),
+            media_type: None,
+            license: license.clone(),
+            attribution: settings.attribution.clone(),
+            sources: vec![],
+          }
+        };
+        Request::PublishArrived {
+          catalog: catalog_id(&id)?,
+          files: whole
+            .into_iter()
+            .map(|(path, file)| (path, info(file)))
+            .collect(),
+        }
+      }
+      Destination::PublishFolder { path: to, folder } => Request::TakeIn {
+        folder: path(&to)?,
+        files: whole
+          .into_iter()
+          .map(|(path, file)| (path, into(&folder, &file.name)))
+          .collect(),
+        settings,
+      },
+    };
+    let Reply::Arrived(arrived) = self.ask(&request)? else {
+      return Err(unexpected());
+    };
+    let mut arrived = arrived.into_iter();
+    let answers = answers.into_iter().map(|missing| {
+      let one = match missing {
+        Some(error) => Err(error),
+        None => arrived
+          .next()
+          .unwrap_or_else(|| Err("the node did not tell".into())),
+      };
+      match one {
+        Ok(content) => json!({ "content": content.map(|c| c.to_string()), "error": null }),
+        Err(error) => json!({ "content": null, "error": error }),
+      }
+    });
+    Ok(answers.collect())
   }
 
   fn publish_file(&self, new: NewFile) -> Result<Json, ApiError> {

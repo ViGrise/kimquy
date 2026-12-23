@@ -12,18 +12,19 @@ use std::path::{Path, PathBuf};
 
 use axum::Json;
 pub use axum::Router;
-use axum::body::Body;
-use axum::extract::{Path as UrlPath, Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use serde::Deserialize;
 use serde_json::json;
 use tokio_util::io::ReaderStream;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::uploads::NotTaken;
 use crate::{Api, ApiError, Call};
 
 /// File in the store folder that keeps the access token.
@@ -31,6 +32,10 @@ pub const TOKEN_FILE: &str = "web-token";
 
 /// Cookie of a browser that gave the token.
 const COOKIE: &str = "kimquy-session";
+
+/// Most bytes in one piece of a file that a browser sends. Senders choose
+/// smaller ones where a proxy on the way takes less.
+const MOST_PIECE: usize = 32 << 20;
 
 const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -84,7 +89,7 @@ impl Server {
 }
 
 /// The routes: `/api/site`, `/api/session`, `/api/call`,
-/// `/api/files/{content}`, and the interface in the folder `files`, when it is given.
+/// `/api/files/{content}`, `/api/uploads/{id}/{at}`, and the interface in the folder `files`, when it is given.
 pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
   let server = Server {
     api,
@@ -97,6 +102,10 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
   let guarded = Router::new()
     .route("/api/call", post(call))
     .route("/api/files/{content}", get(download))
+    .route(
+      "/api/uploads/{id}/{at}",
+      put(upload).layer(DefaultBodyLimit::max(MOST_PIECE)),
+    )
     .route_layer(from_fn_with_state(server.clone(), admit));
   let router = Router::new()
     .route("/api/session", post(session))
@@ -168,6 +177,27 @@ async fn call(State(server): State<Server>, Json(call): Json<Call>) -> Response 
     // An answer may carry a key made for the person who asked.
     Ok(Ok(answer)) => ([(header::CACHE_CONTROL, "no-store")], Json(answer)).into_response(),
     Ok(Err(e)) => failure(StatusCode::UNPROCESSABLE_ENTITY, e),
+    Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
+  }
+}
+
+/// Takes a piece of a file, of which `at` bytes are here. A sender that is
+/// wrong about that learns where the file goes on.
+async fn upload(
+  State(server): State<Server>,
+  UrlPath((id, at)): UrlPath<(String, u64)>,
+  piece: Bytes,
+) -> Response {
+  match tokio::task::spawn_blocking(move || server.api.add_piece(&id, at, &piece)).await {
+    Ok(Ok(here)) => Json(json!({ "here": here })).into_response(),
+    Ok(Err(NotTaken::Elsewhere(here))) => {
+      (StatusCode::CONFLICT, Json(json!({ "here": here }))).into_response()
+    }
+    Ok(Err(NotTaken::Busy)) => failure(
+      StatusCode::SERVICE_UNAVAILABLE,
+      "an earlier piece of this file is being written",
+    ),
+    Ok(Err(NotTaken::Refused(e))) => failure(StatusCode::UNPROCESSABLE_ENTITY, e),
     Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
   }
 }

@@ -7,6 +7,7 @@ mod declare;
 mod declared;
 pub(crate) mod settings;
 mod settled;
+mod take_in;
 mod walk;
 mod watch;
 
@@ -544,6 +545,7 @@ impl PublishFolders {
         placing: Placing {
           encoding: candidate.encoding,
           link: true,
+          adopt: false,
           replaces,
           unpublish_replaced: folder.on_change == Retire::Unpublish,
         },
