@@ -11,6 +11,9 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   chevron: "M6 9l6 6 6-6",
   tick: "M5 12.5l4.5 4.5L19 7",
+  up: "M12 20V5M6 11l6-6 6 6",
+  down: "M12 4v15M6 13l6 6 6-6",
+  columns: "M4 5h16v14H4zM9.5 5v14M14.5 5v14",
   restart: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
 } as const
 

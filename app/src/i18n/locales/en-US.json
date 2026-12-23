@@ -35,8 +35,8 @@
       "healthy": "Healthy"
     },
     "pieces": {
-      "bar": "{{live}} of {{all}} pieces live, {{target}} to keep",
-      "grid": "{{live}} of {{all}} pieces live"
+      "grid": "{{live}} of {{all}} pieces live",
+      "bar": "{{live}} of {{all}} pieces live, {{target}} to keep"
     },
     "file": {
       "download": "Download",
@@ -58,6 +58,10 @@
       "submit": "Follow",
       "done": "Following. Its files appear once another node has sent them. Files added later wait for you."
     },
+    "table": {
+      "columns": "Choose columns",
+      "reset": "Reset columns"
+    },
     "sharing": {
       "readsOn": "Files you read are shared.",
       "readsOff": "Your reads stay private."
@@ -69,10 +73,10 @@
       "label": "Main",
       "overview": "Overview",
       "explore": "Explore",
-      "storage": "Storage",
       "publishing": "Publishing",
       "network": "Network",
-      "settings": "Settings"
+      "settings": "Settings",
+      "storage": "Storage"
     },
     "state": {
       "looking": "Looking for the node",
@@ -150,14 +154,8 @@
       "checking": "still checking",
       "belowNote": "with too few live pieces"
     },
-    "health": {
-      "title": "Catalog health",
-      "note": "Live pieces of the weakest file. The line marks how many to keep.",
-      "live": "{{live}} of {{all}}"
-    },
     "attention": {
       "title": "Needs attention",
-      "none": "Nothing. Every catalog checked is healthy.",
       "open": "Open the catalog",
       "lostTitle_one": "{{name}}: {{count, number}} file cannot be rebuilt from the network",
       "lostTitle_other": "{{name}}: {{count, number}} files cannot be rebuilt from the network",
@@ -167,7 +165,8 @@
       "lostText": "They come back when a holder returns, or from a source their publisher named.",
       "shareText": "Share the catalog ID or this node’s invite, so others can give it space.",
       "holdersText": "Files still rebuild from any {{needed}} pieces. Give it more space, or tell others about it.",
-      "rebuildingText": "Holders are restoring the pieces they lost. Nothing to do."
+      "rebuildingText": "Holders are restoring the pieces they lost. Nothing to do.",
+      "none": "Nothing. Every catalog checked is healthy."
     },
     "activity": {
       "title": "Recent activity",
@@ -199,6 +198,11 @@
       "followTitle": "Follow a catalog, or publish your own",
       "followText": "A catalog lists files with their licenses. Following one lets you search and read it, and the space you give it helps keep it.",
       "create": "Create a catalog"
+    },
+    "health": {
+      "title": "Catalog health",
+      "note": "Live pieces of the weakest file. The line marks how many to keep.",
+      "live": "{{live}} of {{all}}"
     }
   },
   "explore": {
@@ -210,15 +214,14 @@
     "show": "Show",
     "catalogs": "Catalogs",
     "files": "Files",
-    "following": "Following",
     "loadingCatalogs": "Loading the catalogs",
     "searching": "Searching",
     "about": {
+      "listedBy": "Listed by {{directory}}",
       "published": "Published by this node",
       "directory": "A directory of catalogs",
       "blocklist": "A list of blocked files",
-      "waiting": "Waiting for another node to send it",
-      "listedBy": "Listed by {{directory}}"
+      "waiting": "Waiting for another node to send it"
     },
     "noCatalogMatch": "No catalog matches",
     "noCatalogMatchText": "Try other words, or look for files.",
@@ -232,13 +235,14 @@
     "found_other": "{{count, number}} files, the best matches first",
     "column": {
       "catalog": "Catalog",
-      "entries": "Entries",
       "follow": "Follow",
       "file": "File",
       "license": "License",
       "size": "Size",
-      "read": "Read"
-    }
+      "read": "Read",
+      "entries": "Entries"
+    },
+    "following": "Following"
   },
   "catalog": {
     "notFollowed": "Not followed",
@@ -444,35 +448,6 @@
         "remove": "Lift the block",
         "removed": "The block is lifted."
       }
-    }
-  },
-  "storage": {
-    "title": "Storage",
-    "note": "Everything the node holds is in {{store}}.",
-    "held": "{{used}} held",
-    "free": "{{free}} of the {{given}} you give is free",
-    "empty": "Nothing is held yet",
-    "bar_one": "{{used}} held in {{count, number}} catalog",
-    "bar_other": "{{used}} held in {{count, number}} catalogs",
-    "ownFiles": "Your own files",
-    "change": "Change",
-    "open": "Open",
-    "column": {
-      "held": "Held",
-      "given": "You give",
-      "space": "Space"
-    },
-    "sharing": {
-      "title": "Sharing",
-      "readsNote": "Uses up to {{cache}}. Others can see which files.",
-      "healing": "Rebuild lost pieces",
-      "healingNote": "Puts back pieces whose holders went away",
-      "healingOn": "The node rebuilds lost pieces.",
-      "healingOff": "The node leaves rebuilding to others.",
-      "bittorrent": "Use BitTorrent",
-      "bittorrentNote": "Reads from swarms and seeds what you hold. A swarm shows this computer’s IP address to everyone in it.",
-      "bittorrentOn": "The node joins swarms.",
-      "bittorrentOff": "The node leaves every swarm."
     }
   },
   "publishing": {
@@ -692,6 +667,35 @@
       "refused": "The node would refuse this file",
       "saved": "The settings file is saved.",
       "discard": "Discard changes"
+    }
+  },
+  "storage": {
+    "title": "Storage",
+    "note": "Everything the node holds is in {{store}}.",
+    "held": "{{used}} held",
+    "free": "{{free}} of the {{given}} you give is free",
+    "empty": "Nothing is held yet",
+    "bar_one": "{{used}} held in {{count, number}} catalog",
+    "bar_other": "{{used}} held in {{count, number}} catalogs",
+    "ownFiles": "Your own files",
+    "change": "Change",
+    "open": "Open",
+    "column": {
+      "held": "Held",
+      "given": "You give",
+      "space": "Space"
+    },
+    "sharing": {
+      "title": "Sharing",
+      "readsNote": "Uses up to {{cache}}. Others can see which files.",
+      "healing": "Rebuild lost pieces",
+      "healingNote": "Puts back pieces whose holders went away",
+      "healingOn": "The node rebuilds lost pieces.",
+      "healingOff": "The node leaves rebuilding to others.",
+      "bittorrent": "Use BitTorrent",
+      "bittorrentNote": "Reads from swarms and seeds what you hold. A swarm shows this computer’s IP address to everyone in it.",
+      "bittorrentOn": "The node joins swarms.",
+      "bittorrentOff": "The node leaves every swarm."
     }
   }
 }

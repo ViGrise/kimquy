@@ -1,5 +1,7 @@
 export { ActionButton, Button, buttonClassName, Problem } from "./Button"
 export type { Look } from "./Button"
+export { DataTable } from "./DataTable"
+export type { Column } from "./DataTable"
 export { Field, INPUT_CLASS } from "./Field"
 export { Icon, Mark } from "./Icon"
 export type { IconName } from "./Icon"

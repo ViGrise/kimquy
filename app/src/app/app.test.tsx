@@ -8,6 +8,7 @@ import type { Overview, Status } from "@/services/node/node.type"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
+import { compare } from "@/utils/sort"
 import { App } from "."
 
 type Asked = [method: string, params: unknown]
@@ -117,6 +118,12 @@ test("only files that show something offer to open", async () => {
     within((await screen.findByRole("rowheader", { name })).closest("tr") as HTMLElement)
   expect((await row(/reel 1\.mp4/)).getByRole("button", { name: "Open" })).toBeTruthy()
   expect((await row(/reel-viewer\.zip/)).queryByRole("button", { name: "Open" })).toBeNull()
+})
+
+test("a missing value sorts last in both directions", () => {
+  const sorted = (down: boolean) => [null, 2, 10].sort((a, b) => compare(a, b, down))
+  expect(sorted(false)).toEqual([2, 10, null])
+  expect(sorted(true)).toEqual([10, 2, null])
 })
 
 test("a browser without a session is told how to get one", async () => {
