@@ -27,6 +27,8 @@ pub struct OptionInfo {
   pub about: Option<&'static str>,
   /// When a changed value takes effect.
   pub applies: super::Applies,
+  /// Whether it is changed on the node's machine alone.
+  pub on_machine: bool,
 }
 
 /// The kind and description of the option `name`, which may name a plugin.
@@ -50,6 +52,7 @@ pub fn option_info(name: &str) -> Option<OptionInfo> {
     choices,
     about: ABOUT.get(spec.name).map(String::as_str),
     applies: spec.applies,
+    on_machine: spec.on_machine(),
   })
 }
 

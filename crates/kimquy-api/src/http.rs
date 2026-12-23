@@ -24,6 +24,7 @@ use tokio_util::io::ReaderStream;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::terminal::{self, Terminals};
 use crate::uploads::NotTaken;
 use crate::{Api, ApiError, Call};
 
@@ -60,8 +61,9 @@ pub fn access_token(store: &Path) -> Result<String, ApiError> {
 }
 
 #[derive(Clone)]
-struct Server {
-  api: Api,
+pub(crate) struct Server {
+  pub api: Api,
+  pub terminals: Terminals,
   /// The hash of what a request proves itself with: the token, or the
   /// session cookie made from it. Hashes compare in constant time.
   token: blake3::Hash,
@@ -69,6 +71,10 @@ struct Server {
 }
 
 impl Server {
+  pub fn is_token(&self, token: &str) -> bool {
+    blake3::hash(token.as_bytes()) == self.token
+  }
+
   fn admits(&self, headers: &HeaderMap) -> bool {
     let text = |name| {
       headers
@@ -77,7 +83,7 @@ impl Server {
     };
     let bearer = text(header::AUTHORIZATION)
       .and_then(|value| value.strip_prefix("Bearer "))
-      .is_some_and(|token| blake3::hash(token.as_bytes()) == self.token);
+      .is_some_and(|token| self.is_token(token));
     let session = blake3::hash(self.session.as_bytes());
     let cookie = text(header::COOKIE)
       .into_iter()
@@ -88,12 +94,29 @@ impl Server {
   }
 }
 
+/// Routes, and the terminals opened through them, which end when serving does.
+pub struct Site {
+  router: Router,
+  terminals: Option<Terminals>,
+}
+
+impl From<Router> for Site {
+  fn from(router: Router) -> Self {
+    Self {
+      router,
+      terminals: None,
+    }
+  }
+}
+
 /// The routes: `/api/site`, `/api/session`, `/api/call`,
-/// `/api/files/{content}`, `/api/folder-files`, `/api/uploads/{id}/{at}`, and
-/// the interface in the folder `files`, when it is given.
-pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
+/// `/api/files/{content}`, `/api/folder-files`, `/api/uploads/{id}/{at}`,
+/// `/api/terminal`, and the interface in the folder `files`, when it is given.
+pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Site {
+  let terminals = Terminals::default();
   let server = Server {
-    api,
+    api: api.over_http(),
+    terminals: terminals.clone(),
     token: blake3::hash(token.as_bytes()),
     session: blake3::derive_key("kimquy web session v1", token.as_bytes())
       .iter()
@@ -108,13 +131,17 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
       "/api/uploads/{id}/{at}",
       put(upload).layer(DefaultBodyLimit::max(MOST_PIECE)),
     )
+    .route("/api/terminal", get(terminal::open))
     .route_layer(from_fn_with_state(server.clone(), admit));
   let router = Router::new()
     .route("/api/session", post(session))
     .route("/api/site", get(async || Json(json!({ "guest": false }))))
     .merge(guarded)
     .with_state(server);
-  with_interface(router, files)
+  Site {
+    router: with_interface(router, files),
+    terminals: Some(terminals),
+  }
 }
 
 /// Adds the interface in the folder `files`, when it is given, and the
@@ -132,15 +159,28 @@ pub(crate) fn with_interface(mut router: Router, files: Option<PathBuf>) -> Rout
     .layer(fixed(header::REFERRER_POLICY, "no-referrer"))
 }
 
-/// Serves `router` on `listener` until `stop` completes.
+/// Serves `site` on `listener` until `stop` completes, and then ends its
+/// terminals.
 pub async fn serve(
   listener: tokio::net::TcpListener,
-  router: Router,
+  site: impl Into<Site>,
   stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-  axum::serve(listener, router)
+  let Site { router, terminals } = site.into();
+  let ending = terminals.clone();
+  let stop = async move {
+    stop.await;
+    if let Some(terminals) = ending {
+      terminals.stop();
+    }
+  };
+  let served = axum::serve(listener, router)
     .with_graceful_shutdown(stop)
-    .await
+    .await;
+  if let Some(terminals) = terminals {
+    terminals.stopped().await;
+  }
+  served
 }
 
 pub(crate) fn failure(status: StatusCode, message: impl std::fmt::Display) -> Response {
@@ -164,7 +204,7 @@ struct Login {
 }
 
 async fn session(State(server): State<Server>, Json(login): Json<Login>) -> Response {
-  if blake3::hash(login.token.as_bytes()) != server.token {
+  if !server.is_token(&login.token) {
     return failure(StatusCode::UNAUTHORIZED, "wrong access token");
   }
   let cookie = format!(

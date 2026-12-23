@@ -240,13 +240,33 @@ The node logs `Open the web interface at http://127.0.0.1:8433/#<token>` on the 
 The node serves plain HTTP, so keep it on the loopback address and reach it from another machine in one of these ways:
 
 - **SSH tunnel:** `ssh -L 8433:127.0.0.1:8433 <machine>`, then open the logged address on your own machine.
-- **Proxy with HTTPS:** a web server on the node's machine that forwards a host name of its own to `web.listen`, all paths included.
+- **Proxy with HTTPS:** a web server on the node's machine that forwards a host name of its own to `web.listen`, all paths included. The [terminal](#terminal) needs a proxy that forwards WebSockets and passes on the header `Host` as the browser sent it.
 
 The node menu at the top of the sidebar switches to another node by the address the node logged, token included. The desktop app keeps each address and token in `nodes.json` in its configuration folder, readable by its owner only, and makes the calls itself, so the page never holds a token. A browser keeps the addresses for the page's own address and opens the other node's own web interface.
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
-A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads and what is in the folders of the [Files page](#files-of-the-nodes-machine). An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file of a catalog, `GET /api/folder-files?root=<folder>&path=<path>` one of a folder on the node's machine, and `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began. The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads and what is in the folders of the [Files page](#files-of-the-nodes-machine). An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file of a catalog, `GET /api/folder-files?root=<folder>&path=<path>` one of a folder on the node's machine, `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began, and `GET /api/terminal` is the WebSocket of a [terminal](#terminal). The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+
+### Terminal
+
+The web interface can open a shell of the node's machine, for work that the pages do not cover. It is off until the configuration file on that machine turns it on:
+
+```toml
+[web]
+terminal = true
+```
+
+The node reads the option each time a terminal opens, so no restart is needed, and turning it off ends the open ones within half a minute. The web interface refuses to change this option, whether as a setting or in the text of the file; edit the file on the machine, or use the settings of a desktop app that runs there.
+
+- **What it gives:** a login shell of the account that runs the node, as strong as SSH to that account. Whoever has it reads and changes every file of the account, the catalog keys in the store folder among them, and runs any program. Turn it on only where the web interface is reached through an SSH tunnel or a proxy with HTTPS, and run the node under an account of its own.
+- **Who gets it:** a browser that is signed in, on the node's own pages, whose person types the access token again. A session left open is not enough, and guests never reach it. A desktop app that shows a remote node opens that node's terminal in the browser.
+- **What the access token gives without it:** far-reaching control all the same. It changes every other option, some of which name programs that the node runs (`sources.<plugin>.command`, `network.transport_command`), and it adds folders of the machine whose files it then publishes, reads, changes and deletes. Keep the token as safe as a password of the account, with the terminal on or off.
+- **The shell:** the one in `$SHELL`, else the one of the account, or `bash` or `sh` where that lets nobody in, as for the account of a service; PowerShell on Windows. It starts in the home folder, and the `kimquy` commands in it find the node.
+- **How it ends:** closing the page ends the shell and every program it started, also those in the background; `tmux` and other programs that begin a session of their own go on. A browser that does not answer for 90 seconds counts as closed, and stopping `kimquy run` ends all of them. At most 8 are open at once.
+- **Logs:** the [logs](#logs) tell when a terminal opened, ended or was refused for a wrong token, never what was typed or shown.
+- **In a container:** the shell sees the container alone, with its read-only system and few programs. Run the container with an init process (`init: true` in Compose, `--init` with Docker), which clears away what a shell leaves behind, as the [Compose example](../deploy/README.md#docker-compose) does.
+- **As a systemd service:** the limits of the unit hold for the shell too. With the installed one it writes to `/var/lib/kimquy` alone, `sudo` does not work, and programs of the shell count toward the limits of the service.
 
 ### Publishing from another computer
 

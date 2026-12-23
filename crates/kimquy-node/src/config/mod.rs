@@ -321,6 +321,11 @@ impl NodeConfig {
     })
   }
 
+  /// `web.terminal`: whether the web interface opens a shell of this machine.
+  pub fn web_terminal(&self) -> Result<bool, NodeError> {
+    Ok(self.get("web.terminal", Scope::Global)?.0 == Value::Flag(true))
+  }
+
   /// `log.level`, `log.folder` and `log.keep`: the least important events the
   /// program that runs the node on `store` writes, the folder of the daily
   /// files, and how many of them stay, which is none without `log.files`.
@@ -974,6 +979,19 @@ impl NodeConfig {
       }
     }
     Ok(changed.into_iter().collect())
+  }
+
+  /// The options that only a person on the node's machine may change and that
+  /// `new` sets to another value.
+  pub fn on_machine_changes(&self, new: &Self) -> Result<Vec<&'static str>, NodeError> {
+    let mut changed = Vec::new();
+    for option in OPTIONS.iter().filter(|o| o.on_machine()) {
+      let value = |config: &Self| Ok::<_, NodeError>(config.get(option.name, Scope::Global)?.0);
+      if value(self)? != value(new)? {
+        changed.push(option.name);
+      }
+    }
+    Ok(changed)
   }
 
   /// `new` with the PDF reader of this configuration, which the program

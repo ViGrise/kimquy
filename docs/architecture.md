@@ -30,7 +30,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-wire` | Pluggable transport processes; custom Wire if needed | custom Wire: `snow`, `quinn`, `rustls` |
 | `kimquy-replicate` | Placement, diversity limits, audits, self-healing | |
 | `kimquy-node` / `kimquy-cli` | Daemon and command line | `tokio`, `clap`, `maxminddb` |
-| `kimquy-api` | What the interfaces ask of a node, in process and over HTTP | `serde_json`, `axum` |
+| `kimquy-api` | What the interfaces ask of a node, in process and over HTTP | `serde_json`, `axum`, `portable-pty` |
 | `kimquy-telemetry` | Logs of the programs that run a node: the terminal and daily files | `tracing-subscriber`, `tracing-appender` |
 | `kimquy-app` (in `app/`, outside the workspace) | Desktop app | `tauri` |
 

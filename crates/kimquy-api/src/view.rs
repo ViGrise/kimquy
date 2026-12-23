@@ -355,6 +355,7 @@ pub(crate) fn option(
     "choices": info.as_ref().map_or(&[][..], |i| i.choices),
     "about": info.as_ref().and_then(|i| i.about),
     "live": info.as_ref().is_none_or(|i| i.applies == Applies::Live),
+    "onMachine": info.as_ref().is_some_and(|i| i.on_machine),
     "default": default.map_or(Json::Null, value),
     "blocked": blocked,
   })

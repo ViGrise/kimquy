@@ -152,14 +152,19 @@ struct Server {
 const LAST_ANSWERS: Duration = Duration::from_secs(5);
 
 impl Server {
-  /// Serves `router` on `listener`; `name` is what a message calls it.
-  fn start(listener: tokio::net::TcpListener, router: http::Router, name: &'static str) -> Self {
+  /// Serves `site` on `listener`; `name` is what a message calls it.
+  fn start(
+    listener: tokio::net::TcpListener,
+    site: impl Into<http::Site>,
+    name: &'static str,
+  ) -> Self {
+    let site = site.into();
     let (stop, mut stopped) = watch::channel(false);
     let task = tokio::spawn(async move {
       let stop = async move {
         let _ = stopped.wait_for(|stopped| *stopped).await;
       };
-      if let Err(e) = http::serve(listener, router, stop).await {
+      if let Err(e) = http::serve(listener, site, stop).await {
         tracing::error!(server = name, error = %e, "A server stopped");
       }
     });
@@ -235,8 +240,8 @@ async fn serve_web(api: Api, listen: SocketAddr, files: Option<PathBuf>) -> Resu
       "web.listen reaches beyond this machine without encryption; anyone on the way can read the access token"
     );
   }
-  let router = http::router(api, &token, files);
-  Ok(Server::start(listener, router, "the web interface"))
+  let site = http::router(api, &token, files);
+  Ok(Server::start(listener, site, "the web interface"))
 }
 
 /// Runs the node with the configuration file as it is now, until `until`

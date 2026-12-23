@@ -220,6 +220,9 @@ pub enum Call {
     #[serde(default)]
     path: Option<String>,
   },
+  /// Whether the web interface opens a shell of the node's machine, and the
+  /// configuration file that says so.
+  Terminal,
   /// Lists a catalog in a directory this node signs.
   ListCatalog {
     /// The directory.

@@ -19,6 +19,8 @@ services:
       - no-new-privileges:true
     pids_limit: 512
     stop_grace_period: 45s
+    # Clears away processes whose shell in the web interface ended.
+    init: true
     logging:
       driver: json-file
       options:

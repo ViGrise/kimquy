@@ -43,6 +43,18 @@ pub struct OptionSpec {
   pub(super) default: fn(&NodeConfig) -> Value,
 }
 
+/// Options that only a person on the node's machine may change, in the
+/// configuration file. Whoever has the access token of the web interface
+/// changes every other one, so these hold what the token alone must not give.
+const ON_MACHINE: &[&str] = &["web.terminal"];
+
+impl OptionSpec {
+  /// Whether the option is changed on the node's machine alone.
+  pub fn on_machine(&self) -> bool {
+    ON_MACHINE.contains(&self.name)
+  }
+}
+
 /// Every operator option this node understands.
 pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
@@ -682,6 +694,16 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: false,
     file: false,
     default: |_| Value::List(vec![]),
+  },
+  // Whether the web interface opens a shell of the node's machine, under the
+  // node's account.
+  OptionSpec {
+    name: "web.terminal",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(false),
   },
   // Where `kimquy run` serves a page for guests, who need no access token
   // and can only look, nowhere when unset.

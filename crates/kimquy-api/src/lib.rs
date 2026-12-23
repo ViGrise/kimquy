@@ -15,6 +15,10 @@ mod files;
 pub mod guest;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "http")]
+mod shell;
+#[cfg(feature = "http")]
+mod terminal;
 mod uploads;
 mod view;
 

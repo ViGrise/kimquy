@@ -78,10 +78,10 @@ impl NodeConfig {
     Self::replace(path, &edited(path, edits)?)
   }
 
-  /// Whether the node would accept the file at `path` with `edits` made,
-  /// which leaves the file as it is.
-  pub fn check_edits(path: &Path, edits: &[ConfigEdit]) -> Result<(), NodeError> {
-    Self::parse(&edited(path, edits)?).map(|_| ())
+  /// What the file at `path` would hold with `edits` made, when the node
+  /// would accept it. The file stays as it is.
+  pub fn check_edits(path: &Path, edits: &[ConfigEdit]) -> Result<Self, NodeError> {
+    Self::parse(&edited(path, edits)?)
   }
 
   /// Writes a first configuration file, which shows every option and sets

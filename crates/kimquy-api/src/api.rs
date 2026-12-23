@@ -102,6 +102,8 @@ pub struct Api {
   pub(crate) places: Places,
   host: Arc<dyn Host>,
   pub(crate) uploads: Arc<Uploads>,
+  /// Whether calls come over HTTP, which may be from anywhere.
+  elsewhere: bool,
 }
 
 /// An identifier the interface wrote in hexadecimal.
@@ -209,7 +211,24 @@ impl Api {
       places,
       host,
       uploads,
+      elsewhere: false,
     }
+  }
+
+  /// The same interface for calls that come over HTTP. They cannot change the
+  /// options that only a person on the node's machine may change.
+  #[cfg(feature = "http")]
+  pub(crate) fn over_http(self) -> Self {
+    Self {
+      elsewhere: true,
+      ..self
+    }
+  }
+
+  /// Whether the configuration file lets the web interface open a shell of
+  /// this machine, as the file is now.
+  pub(crate) fn terminal(&self) -> Result<bool, ApiError> {
+    Ok(self.config()?.web_terminal()?)
   }
 
   /// Adds `piece` to the file `id`, which [`Call::OpenUpload`] began and of
@@ -308,8 +327,8 @@ impl Api {
       }
       Call::Restart => self.restart(),
       Call::CheckOptions { catalog, options } => {
-        let checked = option_edits(catalog.as_deref(), &options)
-          .and_then(|edits| Ok(NodeConfig::check_edits(&self.places.config, &edits)?));
+        let checked =
+          option_edits(catalog.as_deref(), &options).and_then(|edits| self.check_edits(&edits));
         Ok(verdict(checked.err()))
       }
       Call::SetOptions { catalog, options } => {
@@ -319,8 +338,9 @@ impl Api {
         "path": self.places.config.to_string_lossy(),
         "text": NodeConfig::text(&self.places.config)?,
       })),
-      Call::CheckConfig { text } => Ok(verdict(NodeConfig::parse(&text).err().map(Into::into))),
+      Call::CheckConfig { text } => Ok(verdict(self.check_text(&text).err())),
       Call::WriteConfig { text } => {
+        self.check_text(&text)?;
         NodeConfig::replace(&self.places.config, &text)?;
         self.apply()
       }
@@ -466,6 +486,10 @@ impl Api {
         let at = at.filter(|at| !at.trim().is_empty());
         browse(at.as_deref().map(path).transpose()?)
       }
+      Call::Terminal => Ok(json!({
+        "enabled": self.terminal()?,
+        "config": self.places.config.to_string_lossy(),
+      })),
       Call::ListCatalog {
         directory,
         catalog,
@@ -614,7 +638,37 @@ impl Api {
     NodeConfig::load(&self.places.config)
   }
 
+  /// Whether the configuration file may get `edits`.
+  fn check_edits(&self, edits: &[ConfigEdit]) -> Result<(), ApiError> {
+    self.may_become(&NodeConfig::check_edits(&self.places.config, edits)?)
+  }
+
+  /// Whether the configuration file may be replaced with `text`.
+  fn check_text(&self, text: &str) -> Result<(), ApiError> {
+    self.may_become(&NodeConfig::parse(text)?)
+  }
+
+  /// Refuses a configuration that changes, from elsewhere, what only a person
+  /// on this machine may change. It compares what the files mean, so it does
+  /// not matter how they are written.
+  fn may_become(&self, new: &NodeConfig) -> Result<(), ApiError> {
+    if !self.elsewhere {
+      return Ok(());
+    }
+    // A file that cannot be read sets nothing, and may be put right from here.
+    let changed = self.config().unwrap_or_default().on_machine_changes(new)?;
+    if changed.is_empty() {
+      return Ok(());
+    }
+    Err(refused(format!(
+      "{} is changed on the node's machine alone, in {}",
+      changed.join(", "),
+      self.places.config.display()
+    )))
+  }
+
   fn change(&self, edits: &[ConfigEdit]) -> Result<Json, ApiError> {
+    self.check_edits(edits)?;
     NodeConfig::edit(&self.places.config, edits)?;
     self.apply()
   }
@@ -660,9 +714,7 @@ impl Api {
       return None;
     };
     let switched = ConfigEdit::Set(catalog, name.to_string(), Value::Flag(!on));
-    NodeConfig::check_edits(&self.places.config, &[switched])
-      .err()
-      .map(|e| e.to_string())
+    self.check_edits(&[switched]).err().map(|e| e.to_string())
   }
 
   /// Stops the node and starts it again: the host restarts a node it runs,

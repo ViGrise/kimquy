@@ -87,6 +87,10 @@ bind = "0.0.0.0:4433"
 # The folder with the files of the web interface. Without it, the node uses the
 # ones installed with the program.
 #files = "/usr/share/kimquy/web"
+# Whether the web interface opens a terminal: a shell of this machine, under the
+# account that runs the node, for whoever has the access token. The web
+# interface cannot turn it on or off; only this file does.
+#terminal = false
 
 [files]
 # Folders of this machine whose files the Files page shows, moves, deletes and
