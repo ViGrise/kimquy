@@ -1,7 +1,9 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
+import { CatalogFolderField } from "@/components/CatalogFolderField"
 import { GivenFileField, MadeFilesDialog, NewKeyField, isGiven } from "@/components/KeyFiles"
+import { LicenseFields, claimOf, useLicenseDraft } from "@/components/LicenseFields"
 import { PathField } from "@/components/PathField"
 import { ActionButton, Field, Modal, Note, Segmented, Select } from "@/components/ui"
 import { catalogPath } from "@/config/router"
@@ -11,15 +13,9 @@ import { CONTACT_EXAMPLE, KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
 import type { CatalogKind, GivenFile } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
-import { DEFAULT_LICENSE, LICENSES } from "@/services/publishing/publishing.constant"
+import { DEFAULT_LICENSE } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePublishFile } from "@/services/publishing/publishing.hook"
 import { catalogName } from "@/utils/catalog"
-import { codesIn } from "@/utils/format"
-
-function useLicenseChoices(): [string, string][] {
-  const { t } = useTranslation()
-  return LICENSES.map((id) => [id, t(`publishing.licenses.${id}`)])
-}
 
 /** Creates a catalog, then opens its page. */
 export function CatalogDialog({
@@ -166,19 +162,24 @@ const CatalogChoice = (props: {
   )
 }
 
-export function FileDialog({ catalogs, close }: { catalogs: Catalog[]; close: () => void }) {
+/** Publishes a file in one of `catalogs`, in `folder` of it unless another is typed. */
+export function FileDialog({
+  catalogs,
+  folder: first = "",
+  close,
+}: {
+  catalogs: Catalog[]
+  folder?: string
+  close: () => void
+}) {
   const { t } = useTranslation()
   const publish = usePublishFile()
-  const licenses = useLicenseChoices()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
   const [file, setFile] = useState("")
+  const [folder, setFolder] = useState(first)
   const [title, setTitle] = useState("")
-  const [license, setLicense] = useState<string>(DEFAULT_LICENSE)
-  const [credit, setCredit] = useState("")
-  const [basis, setBasis] = useState("")
-  const [where, setWhere] = useState("")
-  const free = license === "public-domain"
-  const ready = file.trim() && (!free || (basis.trim() && where.trim()))
+  const [draft, setDraft] = useLicenseDraft(DEFAULT_LICENSE)
+  const claim = claimOf(draft)
   return (
     <Modal title={t("publishing.file.title")} close={close}>
       <div className='flex flex-col gap-3'>
@@ -186,61 +187,28 @@ export function FileDialog({ catalogs, close }: { catalogs: Catalog[]; close: ()
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
+        <CatalogFolderField catalog={catalog} value={folder} change={setFolder} />
         <Field
           label={t("publishing.file.name")}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           note={t("publishing.file.nameNote")}
         />
-        <Select
-          label={t("publishing.file.license")}
-          value={license}
-          options={licenses}
-          change={setLicense}
-        />
-        {free ? (
-          <>
-            <Field
-              label={t("publishing.file.basis")}
-              placeholder={t("publishing.file.basisPlaceholder")}
-              value={basis}
-              onChange={(e) => setBasis(e.target.value)}
-            />
-            <Field
-              label={t("publishing.file.where")}
-              placeholder={t("publishing.file.wherePlaceholder")}
-              value={where}
-              onChange={(e) => setWhere(e.target.value)}
-            />
-          </>
-        ) : (
-          <Field
-            label={t("publishing.file.credit")}
-            value={credit}
-            onChange={(e) => setCredit(e.target.value)}
-            note={t("publishing.file.creditNote")}
-          />
-        )}
-        {license === "LicenseRef-own-work" && (
-          <p className='text-sm text-warn-ink'>{t("publishing.file.ownWork")}</p>
-        )}
+        <LicenseFields label={t("publishing.file.license")} draft={draft} change={setDraft} />
         <div className='flex items-center justify-between gap-4'>
           <p className='text-sm text-muted'>{t("publishing.file.mayShare")}</p>
           <ActionButton
             look='main'
-            disabled={!ready}
+            disabled={!file.trim() || !claim}
             action={async () => {
+              if (!claim) return
               await publish.mutateAsync({
                 file: {
+                  ...claim,
                   catalog,
                   file: file.trim(),
+                  folder: folder.trim() || undefined,
                   title: title.trim() || undefined,
-                  license,
-                  basis: free ? basis.trim() : undefined,
-                  jurisdictions: free
-                    ? codesIn(where).map((code) => code.toUpperCase())
-                    : undefined,
-                  attribution: credit.trim() || undefined,
                 },
                 done: t("publishing.file.done"),
               })
@@ -258,10 +226,10 @@ export function FileDialog({ catalogs, close }: { catalogs: Catalog[]; close: ()
 export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: () => void }) {
   const { t } = useTranslation()
   const add = useAddFolder()
-  const licenses = useLicenseChoices()
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
   const [path, setPath] = useState("")
-  const [license, setLicense] = useState("")
+  const [draft, setDraft] = useLicenseDraft("")
+  const claim = claimOf(draft)
   return (
     <Modal title={t("publishing.folder.title")} close={close}>
       <div className='flex flex-col gap-3'>
@@ -274,26 +242,22 @@ export function FolderDialog({ catalogs, close }: { catalogs: Catalog[]; close: 
         {catalogs.length > 1 && (
           <CatalogChoice catalogs={catalogs} value={catalog} change={setCatalog} />
         )}
-        <Select
+        <LicenseFields
           label={t("publishing.folder.license")}
-          value={license}
-          options={[
-            ["", t("publishing.folder.noLicense")],
-            // A public-domain claim needs its reasons for each file.
-            ...licenses.filter(([id]) => id !== "public-domain"),
-          ]}
-          change={setLicense}
+          none={t("publishing.folder.noLicense")}
+          draft={draft}
+          change={setDraft}
         />
         <p className='text-sm text-muted'>
-          {license ? t("publishing.folder.everyFile") : t("publishing.folder.waits")}
+          {draft.license ? t("publishing.folder.everyFile") : t("publishing.folder.waits")}
         </p>
         <div className='flex justify-end'>
           <ActionButton
             look='main'
-            disabled={!path.trim()}
+            disabled={!path.trim() || (!!draft.license && !claim)}
             action={async () => {
               await add.mutateAsync({
-                folder: { path: path.trim(), catalog, license: license || undefined },
+                folder: { path: path.trim(), catalog, claim },
                 done: t("publishing.folder.done"),
               })
               close()

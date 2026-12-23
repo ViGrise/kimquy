@@ -11,6 +11,7 @@ import type {
 } from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
 import type { Browsed } from "@/services/paths/paths.type"
+import type { FolderInside } from "@/services/publishing/publishing.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type { Calls, Client } from "./client.type"
 
@@ -620,8 +621,38 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     }),
     checkRecoveryKey: () => ({ checked: true }),
     browse: ({ path }) => browsed(path),
+    folderInside: ({ path }) => insidePublish(path),
+    declareLicense: () => ({ files: 1, folders: 0, sidecars: { total: 0, first: [] } }),
     addFolder: () => live,
     removeFolder: () => live,
+  }
+}
+
+/** A publish folder whose folder `new` waits for licenses. */
+function insidePublish(path: string): FolderInside {
+  if (path === "new") {
+    return {
+      license: null,
+      folders: [],
+      files: ["notes.pdf", "reel-9.mp4"].map((name) => ({
+        name,
+        license: null,
+        by: "publishFolder",
+        folder: null,
+      })),
+      own: 0,
+      more: 0,
+    }
+  }
+  return {
+    license: null,
+    folders: [
+      { name: "new", license: null, files: 2, pending: 2, own: 0 },
+      { name: "reels", license: "CC-BY-4.0", files: 317, pending: 0, own: 1 },
+    ],
+    files: [{ name: "atlas.pdf", license: "CC0-1.0", by: "sidecar", folder: null }],
+    own: 317,
+    more: 0,
   }
 }
 

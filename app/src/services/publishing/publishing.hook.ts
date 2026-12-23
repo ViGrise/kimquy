@@ -1,13 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import toast from "react-hot-toast"
 import { useChangeNotice } from "@/hooks/useChangeNotice"
 import { useClient } from "@/providers/ClientProvider"
 import { FOLDERS_AGAIN } from "./publishing.constant"
-import { addFolder, listFolders, publishFile, removeFolder } from "./publishing.service"
-import type { NewFile, NewFolder } from "./publishing.type"
+import {
+  addFolder,
+  declareLicense,
+  listFolders,
+  listInside,
+  publishFile,
+  removeFolder,
+} from "./publishing.service"
+import type { LicenseDeclaration, NewFile, NewFolder } from "./publishing.type"
 
 export const PUBLISHING_QUERY_KEY = {
   FOLDERS: ["publishing", "folders"] as const,
+  INSIDE: (folder: string, path: string) => ["publishing", "inside", folder, path] as const,
 }
 
 /**
@@ -23,6 +31,28 @@ export function useFolders({ enabled = true, every = FOLDERS_AGAIN } = {}) {
     enabled,
     refetchInterval: every,
     meta: { live: false },
+  })
+}
+
+/** What `path` in a publish folder holds, with the license of each file. */
+export function useFolderInside(folder: string, path: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: PUBLISHING_QUERY_KEY.INSIDE(folder, path),
+    queryFn: () => listInside(client, folder, path),
+    placeholderData: keepPreviousData,
+    meta: { live: false },
+  })
+}
+
+export function useDeclareLicense() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ declaration }: { declaration: LicenseDeclaration; done: string }) =>
+      declareLicense(client, declaration),
+    onSuccess: (_declared, { done }) => toast.success(done),
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }
 

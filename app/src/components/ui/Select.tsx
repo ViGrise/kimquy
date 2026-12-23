@@ -156,7 +156,8 @@ export function SelectBox({
   )
 }
 
-function Options({
+/** The list of a choice, open beside `box`. */
+export function Options({
   id,
   own,
   labelledBy,

@@ -28,7 +28,13 @@ import type {
   OptionValue,
 } from "@/services/options/options.type"
 import type { Browsed, PathKind } from "@/services/paths/paths.type"
-import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishing.type"
+import type {
+  Folder,
+  FolderInside,
+  LicenseDeclaration,
+  NewFile,
+  NewFolder,
+} from "@/services/publishing/publishing.type"
 import type { Hit, SearchQuery } from "@/services/search/search.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 
@@ -77,6 +83,8 @@ export interface Calls extends SignedCalls {
   keys: [undefined, Keys]
   checkRecoveryKey: [{ catalog: string; recovery: GivenFile }, { checked: true }]
   browse: [{ path?: string }, Browsed]
+  folderInside: [{ folder: string; path: string }, FolderInside]
+  declareLicense: [LicenseDeclaration, unknown]
   addFolder: [NewFolder, Changed]
   removeFolder: [{ path: string }, Changed]
 }

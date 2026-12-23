@@ -25,6 +25,8 @@ export interface FolderTreeProps<File> {
   columns: number
   /** The column of the size, counted from 0. */
   sizeAt: number
+  /** What can be done with the folder at a path, for the last column. */
+  folderAction?: (path: string) => ReactNode
 }
 
 /** The rows of a folder, whose folders ask for what they hold once opened. */
@@ -89,7 +91,14 @@ function FolderRow<File>({
         </th>
         {tree.sizeAt > 1 && <td colSpan={tree.sizeAt - 1} className={td} />}
         <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(folder.bytes)}</td>
-        <td colSpan={tree.columns - tree.sizeAt - 1} className={td} />
+        <td
+          colSpan={tree.columns - tree.sizeAt - 1}
+          className={`${td} text-end`}
+          // A click on the action leaves the folder as it is.
+          onClick={(event) => tree.folderAction && event.stopPropagation()}
+        >
+          {tree.folderAction?.(path)}
+        </td>
       </tr>
       {open && <FolderRows {...tree} path={path} depth={depth + 1} />}
     </>

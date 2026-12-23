@@ -1059,11 +1059,18 @@ test("a catalog of this node publishes files, and shows the folders that do", as
 
   fireEvent.click(screen.getByRole("button", { name: "Publish a file" }))
   fireEvent.change(screen.getByLabelText("File"), { target: { value: "/tmp/a.pdf" } })
+  // The list offers the folders of the catalog, and a new one can be typed.
+  const into = screen.getByRole("combobox", { name: "Folder in the catalog", hidden: true })
+  fireEvent.click(await screen.findByRole("button", { name: "Show the list", hidden: true }))
+  fireEvent.click(screen.getByRole("option", { name: "reels", hidden: true }))
+  expect((into as HTMLInputElement).value).toBe("reels")
+  fireEvent.change(into, { target: { value: "reels/1962" } })
   fireEvent.click(screen.getByRole("button", { name: "Publish", hidden: true }))
   await waitFor(() =>
     expect(sent(asked, "publishFile")).toMatchObject({
       catalog: "06".repeat(32),
       file: "/tmp/a.pdf",
+      folder: "reels/1962",
     }),
   )
   cleanup()
@@ -1080,6 +1087,41 @@ test("the overview leads to a publish folder whose files wait", async () => {
   await screen.findByText("2 files wait for a license")
   fireEvent.click(screen.getByRole("link", { name: "See the folder" }))
   expect(window.location.pathname).toBe(`/catalog/${"06".repeat(32)}/folders`)
+})
+
+test("a license is set for waiting files, and for a folder with what is in it", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}/folders`)
+  fireEvent.click(await screen.findByRole("button", { name: "Licenses" }))
+  // The file beside this one says its license.
+  const beside = await screen.findByRole("checkbox", { name: "atlas.pdf", hidden: true })
+  expect((beside as HTMLInputElement).disabled).toBe(true)
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "reels", hidden: true }))
+  fireEvent.click(screen.getByRole("checkbox", { name: /license of their own/, hidden: true }))
+  fireEvent.click(screen.getByRole("button", { name: "Set license", hidden: true }))
+  const folder = "/home/library/publish"
+  await waitFor(() =>
+    expect(sent(asked, "declareLicense")).toEqual({
+      folder,
+      paths: ["reels"],
+      claim: { license: "CC-BY-4.0" },
+      replace: true,
+    }),
+  )
+
+  asked.length = 0
+  fireEvent.click(screen.getByRole("button", { name: /^new/, hidden: true }))
+  const waiting = { name: "Select the waiting files", hidden: true }
+  fireEvent.click(await screen.findByRole("button", waiting))
+  fireEvent.click(screen.getByRole("button", { name: "Set license", hidden: true }))
+  await waitFor(() =>
+    expect(sent(asked, "declareLicense")).toMatchObject({
+      folder,
+      paths: ["new/notes.pdf", "new/reel-9.mp4"],
+      replace: false,
+    }),
+  )
 })
 
 test("a new recovery key goes to the person, and one they have serves another catalog", async () => {

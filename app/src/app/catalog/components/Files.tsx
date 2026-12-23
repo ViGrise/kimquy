@@ -2,6 +2,8 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { FileActions } from "@/components/FileActions"
 import { FileCell, FolderRows, PagesRow } from "@/components/FolderTree"
+import { takesFiles } from "@/components/PublishButtons"
+import { FileDialog } from "@/components/PublishDialogs"
 import { Button, Panel, PanelTitle, Segmented, Table, td, th, thEnd } from "@/components/ui"
 import { useFiles, useFolder } from "@/services/catalogs/catalogs.hook"
 import type { StoredFile } from "@/services/catalogs/catalogs.type"
@@ -17,6 +19,7 @@ export function Files({ catalog }: { catalog: Catalog }) {
   const { t } = useTranslation()
   const view = useLayoutStore((state) => state.fileView)
   const change = useLayoutStore((state) => state.change)
+  const [into, setInto] = useState<string>()
   return (
     <Panel>
       <div className='flex flex-wrap items-start justify-between gap-x-3'>
@@ -66,6 +69,15 @@ export function Files({ catalog }: { catalog: Catalog }) {
                 columns={COLUMNS}
                 sizeAt={2}
                 useContents={(path) => useFolder(catalog.id, path)}
+                folderAction={
+                  takesFiles(catalog)
+                    ? (path) => (
+                        <Button onClick={() => setInto(path)}>
+                          {t("catalog.files.publishHere")}
+                        </Button>
+                      )
+                    : undefined
+                }
                 row={(file, depth) => (
                   <FileRow key={file.content} file={file} catalog={catalog} depth={depth} />
                 )}
@@ -75,6 +87,9 @@ export function Files({ catalog }: { catalog: Catalog }) {
             )}
           </tbody>
         </Table>
+      )}
+      {into !== undefined && (
+        <FileDialog catalogs={[catalog]} folder={into} close={() => setInto(undefined)} />
       )}
     </Panel>
   )

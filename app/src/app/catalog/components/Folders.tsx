@@ -1,11 +1,13 @@
 import { useState } from "react"
-import { Trans, useTranslation } from "react-i18next"
+import { useTranslation } from "react-i18next"
 import { FolderDialog } from "@/components/PublishDialogs"
 import { Button, Loading, Note, Panel, PanelTitle, Problem } from "@/components/ui"
+import { AS_IS } from "@/i18n"
 import type { Catalog } from "@/services/node/node.type"
 import { NAMES_SHOWN } from "@/services/publishing/publishing.constant"
 import { useFolders, useRemoveFolder } from "@/services/publishing/publishing.hook"
 import type { Folder, Names } from "@/services/publishing/publishing.type"
+import { LicensesDialog } from "./LicensesDialog"
 
 /** The folders whose files are published in a catalog of this node. */
 export function Folders({ catalog }: { catalog: Catalog }) {
@@ -13,6 +15,7 @@ export function Folders({ catalog }: { catalog: Catalog }) {
   const folders = useFolders()
   const remove = useRemoveFolder()
   const [adding, setAdding] = useState(false)
+  const [declaring, setDeclaring] = useState<Folder>()
   const own = folders.data?.filter((folder) => folder.catalog === catalog.id)
   return (
     <Panel>
@@ -35,20 +38,28 @@ export function Folders({ catalog }: { catalog: Catalog }) {
                   {t("publishing.lists.content", { count: folder.published })}
                 </p>
               </div>
-              <Button
-                loading={remove.isPending && remove.variables?.path === folder.path}
-                onClick={() =>
-                  remove.mutate({ path: folder.path, done: t("publishing.folders.removed") })
-                }
-              >
-                {t("publishing.folders.remove")}
-              </Button>
+              <div className='flex flex-wrap gap-1.5'>
+                {!folder.error && (
+                  <Button onClick={() => setDeclaring(folder)}>
+                    {t("publishing.folders.licenses")}
+                  </Button>
+                )}
+                <Button
+                  loading={remove.isPending && remove.variables?.path === folder.path}
+                  onClick={() =>
+                    remove.mutate({ path: folder.path, done: t("publishing.folders.removed") })
+                  }
+                >
+                  {t("publishing.folders.remove")}
+                </Button>
+              </div>
             </div>
             <FolderNotes folder={folder} />
           </article>
         ))}
       </div>
       {remove.error && <Problem>{remove.error.message}</Problem>}
+      {declaring && <LicensesDialog folder={declaring} close={() => setDeclaring(undefined)} />}
       {adding && <FolderDialog catalogs={[catalog]} close={() => setAdding(false)} />}
     </Panel>
   )
@@ -65,11 +76,7 @@ function FolderNotes({ folder }: { folder: Folder }) {
       {folder.pending.total > 0 && (
         <Note tone='warn' title={t("publishing.folders.pending", { count: folder.pending.total })}>
           <p className='wrap-anywhere'>
-            <Trans
-              i18nKey='publishing.folders.pendingText'
-              values={{ names: names(folder.pending) }}
-              components={{ code: <code /> }}
-            />
+            {t("publishing.folders.pendingText", { names: names(folder.pending), ...AS_IS })}
           </p>
         </Note>
       )}
