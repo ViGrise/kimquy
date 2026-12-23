@@ -723,7 +723,10 @@
   "settings.app.themes.system": "System",
   "settings.app.themes.light": "Light",
   "settings.app.themes.dark": "Dark",
+  "settings.app.language": "Language",
+  "settings.app.languageSystem": "System",
   "settings.node.title": "This node",
+  "settings.app.languageNote": "Descriptions of options and errors of the node are in English.",
   "settings.node.copy": "Copy",
   "settings.node.copied": "Node ID copied."
 }

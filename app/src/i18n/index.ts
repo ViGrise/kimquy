@@ -1,7 +1,8 @@
 import i18next, { type InitOptions } from "i18next"
 import { initReactI18next } from "react-i18next"
-import { defaultLanguage, supportedLanguages } from "./constant"
+import { LOCALE, defaultLanguage, supportedLanguages } from "./constant"
 import enUS from "./locales/en-US.json"
+import viVN from "./locales/vi-VN.json"
 
 export const i18nConfig: InitOptions = {
   lng: defaultLanguage,
@@ -9,9 +10,12 @@ export const i18nConfig: InitOptions = {
   supportedLngs: supportedLanguages,
   load: "currentOnly",
   interpolation: { escapeValue: false },
-  // The file holds one flat list of keys such as "common.close".
+  // The files hold one flat list of keys such as "common.close".
   keySeparator: false,
-  resources: { [defaultLanguage]: { translation: enUS } },
+  resources: {
+    [LOCALE.EN_US]: { translation: enUS },
+    [LOCALE.VI_VN]: { translation: viVN },
+  },
   initAsync: false,
 }
 

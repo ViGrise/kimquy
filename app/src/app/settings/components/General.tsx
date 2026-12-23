@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Button, Segmented } from "@/components/ui"
+import { Button, Segmented, Select } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
+import { LANGUAGE_NAMES, LOCALE } from "@/i18n/constant"
 import { useNode } from "@/services/node/node.hook"
 import { type Theme, useAppearanceStore } from "@/stores/useAppearanceStore"
 import { OwnName } from "./OwnName"
@@ -12,7 +13,7 @@ const THEMES: Theme[] = ["system", "light", "dark"]
 export function General() {
   const { t } = useTranslation()
   const { overview, state } = useNode()
-  const { theme, change } = useAppearanceStore()
+  const { theme, language, change } = useAppearanceStore()
   const copy = useCopy()
   return (
     <div className='grid gap-x-10 gap-y-5 lg:grid-cols-2'>
@@ -49,6 +50,18 @@ export function General() {
             options={THEMES.map((one): [Theme, string] => [one, t(`settings.app.themes.${one}`)])}
             change={(one) => change({ theme: one })}
           />
+        </div>
+        <div className='flex max-w-xs flex-col gap-1'>
+          <Select
+            label={t("settings.app.language")}
+            value={language}
+            options={[
+              ["system", t("settings.app.languageSystem")],
+              ...Object.values(LOCALE).map((one): [string, string] => [one, LANGUAGE_NAMES[one]]),
+            ]}
+            change={(one) => change({ language: one as typeof language })}
+          />
+          <p className='text-sm text-muted'>{t("settings.app.languageNote")}</p>
         </div>
       </section>
     </div>

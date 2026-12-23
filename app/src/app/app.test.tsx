@@ -3,6 +3,9 @@ import { geoEqualEarth } from "d3-geo"
 import { afterEach, expect, test } from "vitest"
 import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
+import { systemLanguage } from "@/i18n/constant"
+import enUS from "@/i18n/locales/en-US.json"
+import viVN from "@/i18n/locales/vi-VN.json"
 import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
@@ -334,18 +337,44 @@ test("a node is shown by the name it gives itself, never without its key", async
   )
 })
 
-test("the theme changes at once and is remembered", async () => {
+test("the language and the theme change at once and are remembered", async () => {
   const stop = followAppearance()
   const [client] = recording()
   show(client, "/settings")
   fireEvent.click(await screen.findByRole("button", { name: "Dark" }))
   expect(document.documentElement.dataset.theme).toBe("dark")
+  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "vi-VN" } })
+  expect(await screen.findByRole("heading", { name: "Cài đặt", level: 1 })).toBeTruthy()
+  expect(document.documentElement.lang).toBe("vi-VN")
+  expect(size(1.9e9)).toBe("1,9 GB")
   expect(JSON.parse(localStorage.getItem("kimquy-appearance") ?? "{}").state).toEqual({
     theme: "dark",
+    language: "vi-VN",
   })
   act(() => useAppearanceStore.setState(useAppearanceStore.getInitialState()))
-  expect(document.documentElement.dataset.theme).toBe("light")
+  expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy()
   stop()
+})
+
+test("every text is translated, with the same values in it", () => {
+  const values = (text: string) =>
+    [...text.matchAll(/\{\{\s*(\w+)|<(\/?\w+)>/g)].map((found) => found[1] ?? found[2]).sort()
+  // Vietnamese has one form for every number.
+  const wanted = Object.keys(enUS).filter((key) => !key.endsWith("_one"))
+  const vietnamese = viVN as Record<string, string>
+  expect(Object.keys(vietnamese).sort()).toEqual(wanted.sort())
+  for (const key of wanted) {
+    expect([key, values(vietnamese[key] ?? "")]).toEqual([
+      key,
+      values((enUS as Record<string, string>)[key] ?? ""),
+    ])
+  }
+})
+
+test("the first language of the system that the app speaks is used", () => {
+  expect(systemLanguage(["fr-FR", "vi", "en-US"])).toBe("vi-VN")
+  expect(systemLanguage(["en-GB"])).toBe("en-US")
+  expect(systemLanguage(["fr-FR"])).toBe("en-US")
 })
 
 test("the map draws a longitude and a latitude where the drawn countries are", () => {

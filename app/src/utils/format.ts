@@ -11,7 +11,7 @@ export function size(bytes: number): string {
     unit += 1
   }
   const digits = unit === 0 || value >= 100 ? 0 : 1
-  return `${value.toLocaleString("en", { maximumFractionDigits: digits })} ${UNITS[unit]}`
+  return `${value.toLocaleString(i18n.language, { maximumFractionDigits: digits })} ${UNITS[unit]}`
 }
 
 /** A rate such as "6.2 MB/s"; a dash for nothing. */
