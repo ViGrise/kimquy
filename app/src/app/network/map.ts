@@ -87,11 +87,23 @@ export function clustersOf(nodes: MapNode[], home: string | null): Cluster[] {
   return clusters
 }
 
-/** A curve between two points that bends to its left, so the two directions keep apart. */
-export function curve(from: Point, to: Point): string {
-  const [dx, dy] = [to.x - from.x, to.y - from.y]
+/** Where the curve between two points is pulled to: to its left, so the two directions keep apart. */
+function pull(from: Point, to: Point): Point {
   const bend = 0.18
-  const middle = { x: (from.x + to.x) / 2 + dy * bend, y: (from.y + to.y) / 2 - dx * bend }
+  return {
+    x: (from.x + to.x) / 2 + (to.y - from.y) * bend,
+    y: (from.y + to.y) / 2 - (to.x - from.x) * bend,
+  }
+}
+
+/** A curve between two points, as an SVG path. */
+export function curve(from: Point, to: Point): string {
   const at = ({ x, y }: Point) => `${x.toFixed(1)} ${y.toFixed(1)}`
-  return `M${at(from)}Q${at(middle)} ${at(to)}`
+  return `M${at(from)}Q${at(pull(from, to))} ${at(to)}`
+}
+
+/** The point halfway along that curve. */
+export function halfway(from: Point, to: Point): Point {
+  const pulled = pull(from, to)
+  return { x: (from.x + 2 * pulled.x + to.x) / 4, y: (from.y + 2 * pulled.y + to.y) / 4 }
 }

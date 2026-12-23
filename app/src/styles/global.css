@@ -147,18 +147,41 @@ dialog:focus-visible {
   padding-right: calc(3 * 2.875rem);
 }
 
-/* Dashes that move along a line of the network map, from its start to its end. */
-.map-flow {
-  stroke-dasharray: 3 11;
-  animation: map-flow 0.9s linear infinite;
+/* Pulses that run along a line of the network map. The line is 100 long and
+   holds two of them, so half of it brings each to the place of the other.
+   `--head` is the length of a part, which puts the heads of all parts on one
+   point. */
+.map-pulse {
+  animation: map-pulse 3s linear infinite;
 }
-@keyframes map-flow {
+@keyframes map-pulse {
+  from {
+    stroke-dashoffset: var(--head);
+  }
   to {
-    stroke-dashoffset: -14;
+    stroke-dashoffset: calc(var(--head) - 50);
   }
 }
+.map-ripple {
+  animation: map-ripple 2.4s ease-out infinite;
+}
+@keyframes map-ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(3.6);
+    opacity: 0;
+  }
+}
+/* A mark that has the focus shows a halo of its own. */
+.map-mark:focus {
+  outline: none;
+}
 @media (prefers-reduced-motion: reduce) {
-  .map-flow {
+  .map-pulse,
+  .map-ripple {
     animation: none;
   }
 }
