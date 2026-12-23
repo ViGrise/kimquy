@@ -92,6 +92,15 @@
   border-color: var(--color-bad);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-bad) 15%, transparent);
 }
+/* iOS enlarges the page when a field with smaller text gets the focus, and
+   leaves it so. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
 .in-field:focus-visible,
 dialog:focus-visible {
   outline: none;
