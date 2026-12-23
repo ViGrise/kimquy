@@ -86,7 +86,7 @@ export function FileHealth({ catalog }: { catalog: Catalog }) {
       </ul>
       {listed.length > 0 && (
         <details className='mt-3 border-t border-line-soft pt-2'>
-          <summary className='min-h-6 font-semibold text-forest-600'>
+          <summary className='min-h-6 font-semibold text-accent'>
             {t("catalog.health.weakest", { count: belowTarget })}
           </summary>
           <div className='mt-1 max-h-90 overflow-y-auto'>

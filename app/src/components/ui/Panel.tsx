@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <section className={twMerge("min-w-0 border border-line bg-white p-panel", className)}>
+    <section className={twMerge("min-w-0 border border-line bg-surface p-panel", className)}>
       {children}
     </section>
   )

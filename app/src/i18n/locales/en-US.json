@@ -717,6 +717,12 @@
   "settings.file.saved": "The settings file is saved.",
   "settings.file.discard": "Discard changes",
   "settings.groups.general": "General",
+  "settings.app.title": "This app",
+  "settings.app.note": "Kept in this browser or app alone.",
+  "settings.app.theme": "Theme",
+  "settings.app.themes.system": "System",
+  "settings.app.themes.light": "Light",
+  "settings.app.themes.dark": "Dark",
   "settings.node.title": "This node",
   "settings.node.copy": "Copy",
   "settings.node.copied": "Node ID copied."

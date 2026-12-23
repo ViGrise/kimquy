@@ -2,7 +2,7 @@ import { twMerge } from "tailwind-merge"
 import type { ReactNode } from "react"
 
 export const th =
-  "border-b border-[#cfdcd2] px-2 py-1.5 text-left text-xs font-semibold text-muted whitespace-nowrap"
+  "border-b border-line-strong px-2 py-1.5 text-left text-xs font-semibold text-muted whitespace-nowrap"
 export const td = "border-b border-line-soft px-2 py-1 align-middle h-[34px]"
 
 export function Table({
@@ -21,7 +21,7 @@ export function Table({
     <div
       className={
         fill
-          ? "min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-white"
+          ? "min-h-0 flex-1 overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-surface"
           : "overflow-x-auto"
       }
     >

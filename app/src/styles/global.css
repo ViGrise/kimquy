@@ -45,11 +45,65 @@
   --color-bad-ink: #7c2f2a;
   --color-bad-soft: #f9e8e6;
   --color-relay: #7a5596;
+
+  /* What a color is for. The dark theme gives these other values. */
+  --color-surface: #ffffff;
+  --color-tint: #e4f2e7;
+  --color-accent: #2b6b43;
+  --color-accent-strong: #1d4b32;
+  --color-action: #1d4b32;
+  --color-action-hover: #173a29;
+  --color-land: #b4e5c5;
+  --color-switch-off: #93a398;
+}
+
+/* Colors that tell catalogs apart, also in lightness. */
+:root {
+  --series-1: #1d4b32;
+  --series-2: #4b9970;
+  --series-3: #9ecbaa;
+  --series-4: #d6a34b;
+  --series-5: #c96c65;
+  --series-6: #5a7f9e;
+  --series-7: #8a6a9e;
+  --series-8: #93a398;
+}
+
+/* The sidebar and the panel of pieces are dark in both themes and keep the
+   forest colors. */
+[data-theme="dark"] {
+  --color-surface: #17231c;
+  --color-paper: #0f1813;
+  --color-ink: #e1ebe3;
+  --color-muted: #9db0a3;
+  --color-line: #2a3a30;
+  --color-line-soft: #223027;
+  --color-line-strong: #3d5145;
+  --color-empty: #2b3a31;
+  --color-neutral-soft: #2c3530;
+  --color-neutral-ink: #b9c4bc;
+  --color-tint: #21392b;
+  --color-accent: #8fd0a6;
+  --color-accent-strong: #b4e5c5;
+  --color-action: #2f7349;
+  --color-action-hover: #388556;
+  --color-land: #3c6b4e;
+  --color-switch-off: #56675c;
+  --color-warn-ink: #f0cd8b;
+  --color-warn-soft: #362b14;
+  --color-bad: #d9807a;
+  --color-bad-ink: #f3b3ae;
+  --color-bad-soft: #3b1f1d;
+  --color-relay: #b796d3;
+  --series-1: #cfe9d6;
 }
 
 @layer base {
   html {
     color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
   }
   body {
     @apply bg-paper font-sans text-base leading-[1.45] text-ink antialiased;
@@ -142,14 +196,14 @@ dialog:focus-visible {
     appearance: none;
     width: 10px;
     height: 18px;
-    background: var(--color-forest-800);
+    background: var(--color-accent-strong);
   }
   .slider::-moz-range-thumb {
     width: 10px;
     height: 18px;
     border: 0;
     border-radius: 0;
-    background: var(--color-forest-800);
+    background: var(--color-accent-strong);
   }
 }
 

@@ -178,7 +178,7 @@ function Files({ words }: { words: string }) {
       name: t("explore.column.catalog"),
       value: (hit) => nameOf(hit.catalog),
       cell: (hit) => (
-        <Link to={catalogPath(hit.catalog)} className='hover:text-forest-600'>
+        <Link to={catalogPath(hit.catalog)} className='hover:text-accent'>
           {nameOf(hit.catalog)}
         </Link>
       ),

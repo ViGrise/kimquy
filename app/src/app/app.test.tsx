@@ -7,8 +7,10 @@ import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
 import type { MapNode, Overview, Status } from "@/services/node/node.type"
+import { useAppearanceStore } from "@/stores/useAppearanceStore"
 import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
+import { followAppearance } from "@/utils/appearance"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
@@ -330,6 +332,20 @@ test("a node is shown by the name it gives itself, never without its key", async
   await waitFor(() =>
     expect(sent(asked, "setOptions")).toEqual({ options: { "network.name": null } }),
   )
+})
+
+test("the theme changes at once and is remembered", async () => {
+  const stop = followAppearance()
+  const [client] = recording()
+  show(client, "/settings")
+  fireEvent.click(await screen.findByRole("button", { name: "Dark" }))
+  expect(document.documentElement.dataset.theme).toBe("dark")
+  expect(JSON.parse(localStorage.getItem("kimquy-appearance") ?? "{}").state).toEqual({
+    theme: "dark",
+  })
+  act(() => useAppearanceStore.setState(useAppearanceStore.getInitialState()))
+  expect(document.documentElement.dataset.theme).toBe("light")
+  stop()
 })
 
 test("the map draws a longitude and a latitude where the drawn countries are", () => {

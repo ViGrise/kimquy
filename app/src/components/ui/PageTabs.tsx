@@ -19,7 +19,7 @@ export function PageTabs({ label, tabs }: { label: string; tabs: PageTab[] }) {
           className={({ isActive }) =>
             twMerge(
               "inline-flex min-h-control shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-semibold text-muted hover:text-ink",
-              isActive && "border-forest-600 text-ink",
+              isActive && "border-accent text-ink",
             )
           }
         >

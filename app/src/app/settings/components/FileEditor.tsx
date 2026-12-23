@@ -44,7 +44,7 @@ export function FileEditor() {
         aria-invalid={checked?.ok === false}
         aria-describedby={`${id}-check`}
         onChange={(e) => setText(e.target.value)}
-        className='w-full resize-y border border-line-strong bg-white px-3 py-2 font-mono text-sm leading-relaxed'
+        className='w-full resize-y border border-line-strong bg-surface px-3 py-2 font-mono text-sm leading-relaxed'
       />
       <div id={`${id}-check`} className='mt-2' aria-live='polite'>
         {!edited ? (

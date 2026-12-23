@@ -128,7 +128,7 @@ function Many({ nodes }: { nodes: MapNode[] }) {
           {node.files > 0 && (
             <span className='flex shrink-0 flex-col items-end text-sm'>
               <Rates node={node} />
-              <Link to={peerTransfersPath(node.id)} className='font-semibold text-forest-600'>
+              <Link to={peerTransfersPath(node.id)} className='font-semibold text-accent'>
                 {t("network.map.transfers")}
               </Link>
             </span>

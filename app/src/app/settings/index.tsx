@@ -105,7 +105,7 @@ export default function SettingsPage() {
                   className={twMerge(
                     "-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-semibold whitespace-nowrap",
                     group === active
-                      ? "border-forest-600 text-ink"
+                      ? "border-accent text-ink"
                       : "border-transparent text-muted hover:text-ink",
                   )}
                 >

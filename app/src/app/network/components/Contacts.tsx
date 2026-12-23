@@ -49,7 +49,7 @@ export function Contacts() {
       value: (node) => node.files,
       cell: (node) =>
         node.files > 0 ? (
-          <Link to={peerTransfersPath(node.id)} className='font-semibold text-forest-600'>
+          <Link to={peerTransfersPath(node.id)} className='font-semibold text-accent'>
             {node.files}
           </Link>
         ) : (
@@ -80,7 +80,7 @@ export function Contacts() {
       {map.isPending && <Loading text={t("network.known.loading")} />}
       {contacts?.length === 0 && (
         <Empty title={t("network.noContacts")}>
-          <Link to={networkPath("invites")} className='font-semibold text-forest-600'>
+          <Link to={networkPath("invites")} className='font-semibold text-accent'>
             {t("network.join.title")}
           </Link>
         </Empty>

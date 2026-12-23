@@ -1,17 +1,21 @@
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Button } from "@/components/ui"
+import { Button, Segmented } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
 import { useNode } from "@/services/node/node.hook"
+import { type Theme, useAppearanceStore } from "@/stores/useAppearanceStore"
 import { OwnName } from "./OwnName"
 
-/** The name of the node and where it keeps its files. */
+const THEMES: Theme[] = ["system", "light", "dark"]
+
+/** The name of the node and where it keeps its files, and how the app looks. */
 export function General() {
   const { t } = useTranslation()
   const { overview, state } = useNode()
+  const { theme, change } = useAppearanceStore()
   const copy = useCopy()
   return (
-    <div className='max-w-2xl'>
+    <div className='grid gap-x-10 gap-y-5 lg:grid-cols-2'>
       <section className='flex min-w-0 flex-col gap-3'>
         <h2 className='font-display text-lg font-bold'>{t("settings.node.title")}</h2>
         <OwnName />
@@ -31,6 +35,21 @@ export function General() {
           <Fact name={t("settings.mode.file")}>{state.config}</Fact>
           <Fact name={t("settings.store")}>{state.store}</Fact>
         </dl>
+      </section>
+      <section className='flex min-w-0 flex-col gap-3'>
+        <div>
+          <h2 className='font-display text-lg font-bold'>{t("settings.app.title")}</h2>
+          <p className='text-sm text-muted'>{t("settings.app.note")}</p>
+        </div>
+        <div className='flex flex-col items-start gap-1'>
+          <span className='text-sm font-semibold'>{t("settings.app.theme")}</span>
+          <Segmented
+            label={t("settings.app.theme")}
+            value={theme}
+            options={THEMES.map((one): [Theme, string] => [one, t(`settings.app.themes.${one}`)])}
+            change={(one) => change({ theme: one })}
+          />
+        </div>
       </section>
     </div>
   )

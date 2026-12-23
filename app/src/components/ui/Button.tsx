@@ -5,9 +5,9 @@ import { Spinner } from "./Spinner"
 export type Look = "main" | "plain" | "danger"
 
 const LOOKS: Record<Look, string> = {
-  main: "bg-forest-800 text-white hover:bg-forest-900",
-  plain: "border border-line-strong bg-white text-forest-800 hover:bg-mint-100",
-  danger: "border border-bad bg-white text-bad-ink hover:bg-bad-soft",
+  main: "bg-action text-white hover:bg-action-hover",
+  plain: "border border-line-strong bg-surface text-accent-strong hover:bg-tint",
+  danger: "border border-bad bg-surface text-bad-ink hover:bg-bad-soft",
 }
 
 export const buttonClassName = (look: Look = "plain", className?: string) =>

@@ -24,8 +24,8 @@ export function Segmented<T extends string>({
           className={twMerge(
             "min-h-control shrink-0 border px-3 text-sm font-semibold whitespace-nowrap not-first-of-type:-ml-px",
             value === option
-              ? "relative border-forest-800 bg-mint-100 text-forest-800"
-              : "border-line-strong bg-white text-muted hover:bg-mint-100",
+              ? "relative border-accent-strong bg-tint text-accent-strong"
+              : "border-line-strong bg-surface text-muted hover:bg-tint",
           )}
         >
           {text}

@@ -67,7 +67,7 @@ export function Details({
             onClick={() => open(one)}
             className={twMerge(
               "-mb-px min-h-9 border-b-2 border-transparent px-3 text-sm font-semibold text-muted hover:text-ink",
-              one === tab && !detailsFolded && "border-forest-600 text-ink",
+              one === tab && !detailsFolded && "border-accent text-ink",
             )}
           >
             {t(`transfers.details.tabs.${one}`)}
@@ -99,7 +99,7 @@ function General({ transfer }: { transfer: FileTransfer }) {
     [
       t("transfers.column.catalog"),
       catalog && (
-        <Link to={catalogPath(catalog)} className='font-semibold hover:text-forest-600'>
+        <Link to={catalogPath(catalog)} className='font-semibold hover:text-accent'>
           {catalogName(
             overview.catalogs.find((c) => c.id === catalog),
             catalog,

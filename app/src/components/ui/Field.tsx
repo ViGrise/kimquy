@@ -1,7 +1,7 @@
 import { type InputHTMLAttributes, useId } from "react"
 
 export const INPUT_CLASS =
-  "min-h-control w-full appearance-none border border-line-strong bg-white px-2.5 text-base placeholder:text-muted"
+  "min-h-control w-full appearance-none border border-line-strong bg-surface px-2.5 text-base placeholder:text-muted"
 
 export function Field({
   label,

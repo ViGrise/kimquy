@@ -31,7 +31,7 @@ export function Page({
           {back && (
             <Link
               to={back.to}
-              className='inline-flex min-h-6 items-center gap-1 text-sm font-semibold text-forest-600'
+              className='inline-flex min-h-6 items-center gap-1 text-sm font-semibold text-accent'
             >
               <Icon name='back' size={14} />
               {back.text}

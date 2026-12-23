@@ -98,7 +98,7 @@ export function DataTable<Row>({
         })}
         className={twMerge(
           select && "cursor-pointer hover:bg-paper",
-          key === selected && "bg-mint-100 hover:bg-mint-100",
+          key === selected && "bg-tint hover:bg-tint",
           group && "[&>*:first-child]:!pl-10",
         )}
       >
@@ -149,7 +149,7 @@ export function DataTable<Row>({
                 </th>
               )
             })}
-            <th className={twMerge(th, "sticky right-0 w-8 bg-white text-right")}>
+            <th className={twMerge(th, "sticky right-0 w-8 bg-surface text-right")}>
               <button
                 type='button'
                 aria-label={t("common.table.columns")}
@@ -159,7 +159,7 @@ export function DataTable<Row>({
                   const box = event.currentTarget.getBoundingClientRect()
                   setMenu({ x: box.right, y: box.bottom })
                 }}
-                className='inline-grid size-6 place-items-center hover:bg-mint-100 hover:text-ink'
+                className='inline-grid size-6 place-items-center hover:bg-tint hover:text-ink'
               >
                 <Icon name='columns' size={14} />
               </button>

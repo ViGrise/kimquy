@@ -10,16 +10,7 @@ import { number, size } from "@/utils/format"
 import { type Tone, health } from "@/utils/health"
 
 /** Colors that tell catalogs apart, also in lightness. */
-const COLORS = [
-  "#1d4b32",
-  "#4b9970",
-  "#9ecbaa",
-  "#d6a34b",
-  "#c96c65",
-  "#5a7f9e",
-  "#8a6a9e",
-  "#93a398",
-]
+const COLORS = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`)
 
 /** The worst health first. */
 const TONE_ORDER: Tone[] = ["bad", "warn", "quiet", "good"]
@@ -65,7 +56,7 @@ export default function CatalogsPage() {
       cell: ({ catalog, name, color }) => (
         <span className='flex items-center gap-2'>
           <span className='size-2.5 shrink-0' style={{ background: color }} />
-          <Link to={catalogPath(catalog.id)} className='hover:text-forest-600'>
+          <Link to={catalogPath(catalog.id)} className='hover:text-accent'>
             {name}
           </Link>
           {catalog.waiting > 0 && (

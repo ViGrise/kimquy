@@ -60,18 +60,18 @@ export function ColumnMenu({
       role='dialog'
       aria-label={t("common.table.columns")}
       style={{ left, top, width: WIDTH }}
-      className='fixed z-20 max-h-[calc(100dvh-16px)] overflow-y-auto border border-line-strong bg-white py-1.5 shadow-lg'
+      className='fixed z-20 max-h-[calc(100dvh-16px)] overflow-y-auto border border-line-strong bg-surface py-1.5 shadow-lg'
     >
       {columns.map((column) => (
         <label
           key={column.id}
-          className='flex min-h-control cursor-pointer items-center gap-2.5 px-3 text-sm hover:bg-mint-100 has-disabled:cursor-default has-disabled:text-muted'
+          className='flex min-h-control cursor-pointer items-center gap-2.5 px-3 text-sm hover:bg-tint has-disabled:cursor-default has-disabled:text-muted'
         >
           <input
             type='checkbox'
             checked={column.shown}
             disabled={column.fixed}
-            className='accent-forest-600'
+            className='accent-accent'
             onChange={(event) =>
               change(table, {
                 shown: {

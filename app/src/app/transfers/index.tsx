@@ -202,11 +202,11 @@ export default function TransfersPage() {
           placeholder={t("transfers.filter")}
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
-          className='min-h-control min-w-0 flex-[1_1_200px] border border-line-strong bg-white px-2.5'
+          className='min-h-control min-w-0 flex-[1_1_200px] border border-line-strong bg-surface px-2.5'
         />
         <Button
           aria-pressed={groupTransfers}
-          className={groupTransfers ? "border-forest-800 bg-mint-100" : undefined}
+          className={groupTransfers ? "border-accent-strong bg-tint" : undefined}
           onClick={() => change({ groupTransfers: !groupTransfers })}
         >
           {t("transfers.group")}
@@ -218,7 +218,7 @@ export default function TransfersPage() {
           <Button onClick={() => setSearch({})}>{t("transfers.everyone")}</Button>
         </p>
       )}
-      <div className='flex min-h-0 flex-1 flex-col border border-line bg-white'>
+      <div className='flex min-h-0 flex-1 flex-col border border-line bg-surface'>
         {transfers.error ? (
           <div className='p-panel'>
             <Problem>{transfers.error.message}</Problem>

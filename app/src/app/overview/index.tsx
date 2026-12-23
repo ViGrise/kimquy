@@ -22,7 +22,7 @@ import { type Tone, health } from "@/utils/health"
 
 function Metric({ name, value, note }: { name: string; value: string; note: string }) {
   return (
-    <div className='flex min-w-0 flex-col bg-white px-3.5 py-2.5'>
+    <div className='flex min-w-0 flex-col bg-surface px-3.5 py-2.5'>
       <dt className='text-sm text-muted'>{name}</dt>
       <dd className='flex flex-wrap items-baseline gap-x-2'>
         <strong className='font-display text-2xl leading-tight font-bold tracking-[-0.4px] tabular-nums'>
@@ -196,7 +196,7 @@ function Attention({
         <p className='text-sm text-muted'>
           {healthy > 0 && t("overview.attention.healthy", { count: healthy })}{" "}
           {checking > 0 && t("overview.attention.checking", { count: checking })}{" "}
-          <Link to={ROUTER.CATALOGS} className='font-semibold text-forest-600'>
+          <Link to={ROUTER.CATALOGS} className='font-semibold text-accent'>
             {t("overview.attention.all")}
           </Link>
         </p>
@@ -239,7 +239,7 @@ function ActivityRow({ activity, catalog }: { activity: Activity; catalog: Catal
       </th>
       <td className={td}>
         {activity.catalog && (
-          <Link to={catalogPath(activity.catalog)} className='hover:text-forest-600'>
+          <Link to={catalogPath(activity.catalog)} className='hover:text-accent'>
             {catalogName(catalog, activity.catalog)}
           </Link>
         )}
@@ -268,7 +268,7 @@ function FirstSteps() {
                   link: (
                     <Link
                       to={networkPath("invites")}
-                      className='font-semibold text-forest-600 underline'
+                      className='font-semibold text-accent underline'
                     />
                   ),
                 }}

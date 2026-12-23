@@ -36,7 +36,7 @@ export function Dock({
     <section
       ref={dock}
       aria-label={label}
-      className='relative -mx-page flex shrink-0 flex-col border-t border-line bg-white'
+      className='relative -mx-page flex shrink-0 flex-col border-t border-line bg-surface'
       style={
         folded
           ? undefined

@@ -6,7 +6,7 @@ import type { Tone } from "@/utils/health"
 export type PillTone = Tone | "neutral"
 
 const PILLS: Record<PillTone, string> = {
-  good: "bg-mint-100 text-forest-600",
+  good: "bg-tint text-accent",
   warn: "bg-warn-soft text-warn-ink",
   bad: "bg-bad-soft text-bad-ink",
   quiet: "bg-empty text-muted",

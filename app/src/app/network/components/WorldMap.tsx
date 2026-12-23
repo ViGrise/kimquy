@@ -404,9 +404,8 @@ export function WorldMap({
           <path
             key={country}
             d={d}
-            stroke='#ffffff'
             strokeWidth={0.5 * pixel}
-            className={taken.has(country) ? "fill-mint-200" : "fill-empty"}
+            className={twMerge("stroke-surface", taken.has(country) ? "fill-land" : "fill-empty")}
           />
         ))}
         {flows.map((flow) => (
@@ -432,8 +431,8 @@ export function WorldMap({
               <g key='home' transform={`translate(${cluster.x} ${cluster.y}) scale(${unit})`}>
                 <title>{t("network.map.here")}</title>
                 {flows.length > 0 && <circle r={5} className='map-ripple fill-forest-500' />}
-                <circle r={5} className='fill-forest-950 stroke-white' strokeWidth={1.5} />
-                <circle r={1.8} className='fill-mint-200' />
+                <circle r={5} className='fill-ink stroke-surface' strokeWidth={1.5} />
+                <circle r={1.8} className='fill-surface' />
               </g>
             ),
         )}
@@ -462,7 +461,7 @@ export function WorldMap({
           )
         })}
       </svg>
-      <div className='absolute bottom-1 left-1 flex border border-line-strong bg-white/60 backdrop-blur-xs hover:bg-white/90'>
+      <div className='absolute bottom-1 left-1 flex border border-line-strong bg-surface/60 backdrop-blur-xs hover:bg-surface/90'>
         {(
           [
             ["zoomIn", "+", () => zoom(1.8, homeAt), view.zoom < MOST_ZOOM],
@@ -477,7 +476,7 @@ export function WorldMap({
             title={t(`network.map.${name}`)}
             disabled={!usable}
             onClick={act}
-            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-mint-100 disabled:text-muted/50 disabled:hover:bg-transparent'
+            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-tint disabled:text-muted/50 disabled:hover:bg-transparent'
           >
             {sign}
           </button>
@@ -489,7 +488,7 @@ export function WorldMap({
             <span
               className={twMerge(
                 "block text-xs font-semibold",
-                line.direction === "down" ? "text-forest-600" : "text-warn-ink",
+                line.direction === "down" ? "text-accent" : "text-warn-ink",
               )}
             >
               {t(line.direction === "down" ? "network.map.down" : "network.map.up")}
@@ -541,7 +540,7 @@ function Mark({ count, relay, active }: { count: number; relay: boolean; active:
     <text
       y={3.5}
       textAnchor='middle'
-      className='pointer-events-none fill-white font-sans text-[10px] font-semibold'
+      className='pointer-events-none fill-surface font-sans text-[10px] font-semibold'
     >
       {count}
     </text>
@@ -558,7 +557,7 @@ function Mark({ count, relay, active }: { count: number; relay: boolean; active:
           strokeDasharray='5.2 3 1.2 4.21'
           className='map-orbit stroke-relay'
         />
-        <path d='M0 -9.5L9.5 0L0 9.5L-9.5 0z' className='fill-relay stroke-white' />
+        <path d='M0 -9.5L9.5 0L0 9.5L-9.5 0z' className='fill-relay stroke-surface' />
         {number}
       </>
     )
@@ -567,7 +566,7 @@ function Mark({ count, relay, active }: { count: number; relay: boolean; active:
   return (
     <>
       {active && <circle r={many ? 14 : 7.5} className='fill-forest-500/30' />}
-      <circle r={many ? 10 : 3.4} className='fill-forest-600 stroke-white' />
+      <circle r={many ? 10 : 3.4} className='fill-accent stroke-surface' />
       {number}
     </>
   )
@@ -596,7 +595,7 @@ function Tip({
     <div
       role='status'
       className={twMerge(
-        "pointer-events-none absolute z-10 w-max max-w-64 border border-line-strong bg-white px-2.5 py-1.5 text-sm shadow-lg",
+        "pointer-events-none absolute z-10 w-max max-w-64 border border-line-strong bg-surface px-2.5 py-1.5 text-sm shadow-lg",
         left && "-translate-x-full",
         up && "-translate-y-full",
       )}

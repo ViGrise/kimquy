@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 const NOTES: Record<"warn" | "bad" | "good", string> = {
   warn: "border-warn bg-warn-soft text-warn-ink",
   bad: "border-bad bg-bad-soft text-bad-ink",
-  good: "border-forest-500 bg-mint-100 text-forest-800",
+  good: "border-forest-500 bg-tint text-accent-strong",
 }
 
 export function Note({

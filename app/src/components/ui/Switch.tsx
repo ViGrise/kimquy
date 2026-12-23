@@ -31,7 +31,7 @@ export function Switch({ id, labelledBy, on, change, busy, disabled }: SwitchPro
           disabled && "cursor-not-allowed opacity-40",
         )}
       >
-        <span className={twMerge("relative h-[18px] w-8", on ? "bg-forest-500" : "bg-[#93a398]")}>
+        <span className={twMerge("relative h-[18px] w-8", on ? "bg-forest-500" : "bg-switch-off")}>
           <span
             className={twMerge(
               "absolute top-0.5 left-0.5 size-3.5 bg-white transition-transform duration-150 motion-reduce:transition-none",
