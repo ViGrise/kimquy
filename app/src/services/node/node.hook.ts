@@ -67,6 +67,8 @@ export function useCheckSeed() {
   const queryClient = useQueryClient()
   return useCallback(
     async (invite: string) => {
+      // A round that began before the invite was added does not know it.
+      await queryClient.cancelQueries({ queryKey: NODE_QUERY_KEY.SEEDS })
       const seeds = await queryClient.fetchQuery({
         queryKey: NODE_QUERY_KEY.SEEDS,
         queryFn: () => getSeeds(client),

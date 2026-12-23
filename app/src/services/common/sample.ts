@@ -566,7 +566,11 @@ export function sampleClient(): Client {
   return {
     desktop: new URLSearchParams(window.location.search).get("as") !== "web",
     remote: null,
-    call: async (method, params) => answers[method](params as never) as never,
+    call: async (method, params) => {
+      // Asking nodes takes a while, which the pages show.
+      if (method === "seeds") await new Promise((done) => setTimeout(done, 700))
+      return answers[method](params as never) as never
+    },
     startNode: async () => {},
     openFile: async () => {},
     saveFile: async () => {},

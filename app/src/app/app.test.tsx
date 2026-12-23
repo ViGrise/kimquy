@@ -270,20 +270,27 @@ test("joining tells whether the node of the invite answered, and lists it", asyn
     await waitFor(() => expect(button.disabled).toBe(false))
     fireEvent.click(button)
   }
+  const slow = { timeout: 3000 }
   await join("kimquy1:bmV3")
-  expect(await screen.findByText("Joined. That node answered.")).toBeTruthy()
+  expect(await screen.findByText("Joined. That node answered.", {}, slow)).toBeTruthy()
   await join("kimquy1:b2xk-away")
-  expect(await screen.findByText("That node did not answer")).toBeTruthy()
+  expect(await screen.findByText("That node did not answer", {}, slow)).toBeTruthy()
 
-  // Removing one keeps the others.
-  await waitFor(() => expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(4))
-  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1] as HTMLElement)
+  // Removing one keeps the others, and waits until the person confirms it.
+  const removes = () => screen.getAllByRole("button", { name: "Remove" })
+  await waitFor(() => expect(removes()).toHaveLength(4))
+  const changes = () => asked.filter(([method]) => method === "setOptions").length
+  const before = changes()
+  fireEvent.click(removes()[1] as HTMLElement)
+  const dialog = within(screen.getByRole("dialog", { name: "Remove 198.51.100.81?" }))
+  expect(changes()).toBe(before)
+  fireEvent.click(dialog.getByRole("button", { name: "Remove the invite" }))
   await waitFor(() =>
     expect(sent(asked, "setOptions")).toEqual({
       options: { "network.seeds": ["kimquy1:bGlicmFyeQ", "kimquy1:bmV3", "kimquy1:b2xk-away"] },
     }),
   )
-  await waitFor(() => expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(3))
+  await waitFor(() => expect(removes()).toHaveLength(3), slow)
 })
 
 test("contacts behind a relay are listed, though no map shows them", async () => {

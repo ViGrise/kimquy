@@ -1,11 +1,23 @@
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { JoinForm } from "@/components/JoinForm"
-import { PeerAddress } from "@/components/PeerAddress"
-import { Button, Loading, Panel, PanelTitle, Pill, Problem } from "@/components/ui"
+import { PeerAddress, addressText } from "@/components/PeerAddress"
+import {
+  ActionButton,
+  Button,
+  Loading,
+  Modal,
+  Panel,
+  PanelTitle,
+  Pill,
+  Problem,
+  Spinner,
+} from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
 import { useNode, useSeeds } from "@/services/node/node.hook"
 import type { Seed } from "@/services/node/node.type"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
+import { ago } from "@/utils/format"
 import { listOf } from "@/utils/options"
 
 /** The invite of this node, and those it joined the network through. */
@@ -54,78 +66,116 @@ export function Invites() {
 function Seeds() {
   const { t } = useTranslation()
   const seeds = useSeeds()
-  const options = useOptions()
-  const set = useSetOptions()
-  const own = listOf(optionValue(options.data, "network.seeds"))
-  const remove = (seed: string) =>
-    set.mutate(
-      {
-        options: { "network.seeds": own.filter((other) => other !== seed) },
-        done: t("network.seeds.removed"),
-      },
-      { onSuccess: () => void seeds.refetch() },
-    )
+  const [removing, setRemoving] = useState<Seed>()
   return (
     <Panel>
-      <div className='flex flex-wrap items-start justify-between gap-3'>
+      <div className='flex items-start justify-between gap-3'>
         <PanelTitle note={t("network.seeds.note")}>{t("network.seeds.title")}</PanelTitle>
-        <Button loading={seeds.isFetching} onClick={() => void seeds.refetch()}>
-          {t("network.seeds.again")}
-        </Button>
+        <div className='flex shrink-0 flex-col items-end gap-1'>
+          <Button loading={seeds.isFetching} onClick={() => void seeds.refetch()}>
+            {t(seeds.isFetching ? "network.seeds.checking" : "network.seeds.again")}
+          </Button>
+          {seeds.dataUpdatedAt > 0 && !seeds.isFetching && (
+            <span role='status' className='text-xs text-muted'>
+              {t("network.seeds.checked", { ago: ago(seeds.dataUpdatedAt / 1000) })}
+            </span>
+          )}
+        </div>
       </div>
       {seeds.error && <Problem>{seeds.error.message}</Problem>}
-      {set.error && <Problem>{set.error.message}</Problem>}
       {seeds.isPending && <Loading text={t("network.seeds.asking")} />}
       {seeds.data?.length === 0 && <p className='text-muted'>{t("network.seeds.none")}</p>}
       <ul>
         {seeds.data?.map((seed) => (
           <li
             key={seed.seed}
-            className='flex items-start justify-between gap-3 border-b border-line-soft py-2 last:border-0'
+            className='flex items-center justify-between gap-3 border-t border-line-soft py-2'
           >
-            <SeedNodes seed={seed} />
+            <SeedNodes seed={seed} asking={seeds.isFetching} />
             {seed.builtIn ? (
-              <Pill tone='neutral'>{t("network.seeds.builtIn")}</Pill>
+              <span className='shrink-0'>
+                <Pill tone='neutral'>{t("network.seeds.builtIn")}</Pill>
+              </span>
             ) : (
-              <Button
-                loading={
-                  set.isPending &&
-                  !listOf(set.variables?.options["network.seeds"]).includes(seed.seed)
-                }
-                disabled={!options.data}
-                onClick={() => remove(seed.seed)}
-              >
+              <Button className='shrink-0' onClick={() => setRemoving(seed)}>
                 {t("network.seeds.remove")}
               </Button>
             )}
           </li>
         ))}
       </ul>
+      {removing && <RemoveDialog seed={removing} close={() => setRemoving(undefined)} />}
     </Panel>
   )
 }
 
-function SeedNodes({ seed }: { seed: Seed }) {
+function RemoveDialog({ seed, close }: { seed: Seed; close: () => void }) {
+  const { t } = useTranslation()
+  const seeds = useSeeds()
+  const options = useOptions()
+  const set = useSetOptions()
+  const own = listOf(optionValue(options.data, "network.seeds"))
+  const node = seed.nodes[0]
+  const name = seed.seed.startsWith("kimquy1:")
+    ? (addressText(node?.route ?? null) ?? node?.publicKey.slice(0, 12) ?? "")
+    : seed.seed
+  return (
+    <Modal title={t("network.seeds.removeTitle", { name })} close={close}>
+      <p className='mb-4'>{t("network.seeds.removeText")}</p>
+      <div className='flex justify-end gap-2'>
+        <Button onClick={close}>{t("common.cancel")}</Button>
+        <ActionButton
+          look='danger'
+          disabled={!options.data}
+          action={async () => {
+            await set.mutateAsync({
+              options: { "network.seeds": own.filter((other) => other !== seed.seed) },
+              done: t("network.seeds.removed"),
+            })
+            void seeds.refetch()
+            close()
+          }}
+        >
+          {t("network.seeds.removeSubmit")}
+        </ActionButton>
+      </div>
+    </Modal>
+  )
+}
+
+function SeedNodes({ seed, asking }: { seed: Seed; asking: boolean }) {
   const { t } = useTranslation()
   const named = !seed.seed.startsWith("kimquy1:")
   return (
-    <div className='flex min-w-0 flex-1 flex-col gap-1'>
+    <div className='flex min-w-0 flex-1 flex-col gap-2'>
       {named && <strong className='font-semibold break-all'>{seed.seed}</strong>}
       {seed.nodes.length === 0 && (
         <span className='text-sm text-muted'>{t("network.seeds.unresolved")}</span>
       )}
       {seed.nodes.map((node) => (
-        <span key={node.publicKey} className='flex flex-wrap items-center gap-x-3 gap-y-1'>
-          <Pill tone={node.answered ? "good" : "bad"}>
-            {t(node.answered ? "network.seeds.answers" : "network.seeds.away")}
-          </Pill>
+        <div
+          key={node.publicKey}
+          className='grid grid-cols-[84px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-0.5 md:grid-cols-[84px_minmax(0,320px)_1fr] md:items-center'
+        >
+          <span className='pt-0.5 md:pt-0'>
+            {asking ? (
+              <Pill tone='quiet'>
+                <Spinner size={10} className='mr-1' />
+                {t("network.seeds.asked")}
+              </Pill>
+            ) : (
+              <Pill tone={node.answered ? "good" : "bad"}>
+                {t(node.answered ? "network.seeds.answers" : "network.seeds.away")}
+              </Pill>
+            )}
+          </span>
           <span className='font-semibold'>
             <PeerAddress route={node.route} country={node.country} />
           </span>
-          <code className='text-sm text-muted' title={node.publicKey}>
+          <code className='text-sm text-muted max-md:col-start-2' title={node.publicKey}>
             {node.publicKey.slice(0, 12)}
           </code>
-        </span>
+        </div>
       ))}
     </div>
   )

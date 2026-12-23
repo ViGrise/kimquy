@@ -815,7 +815,13 @@
       "removed": "Invite removed. Nodes it led to stay known until they go away.",
       "answers": "Answers",
       "away": "No answer",
-      "unresolved": "The name was not looked up, or lists no node."
+      "unresolved": "The name was not looked up, or lists no node.",
+      "checking": "Checking",
+      "checked": "Checked {{ago}}",
+      "asked": "Asking",
+      "removeTitle": "Remove {{name}}?",
+      "removeText": "This node stops looking for the network through it. You need its invite to add it again.",
+      "removeSubmit": "Remove the invite"
     },
     "known": {
       "title": "Contacts",
