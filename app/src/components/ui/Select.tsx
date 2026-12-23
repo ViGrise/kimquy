@@ -209,7 +209,7 @@ function Options({
       role='listbox'
       aria-labelledby={labelledBy}
       popover='manual'
-      className='fixed inset-auto z-50 m-0 max-w-[calc(100vw-16px)] overflow-y-auto border border-line-strong bg-surface p-0 py-1 text-base text-ink shadow-lg'
+      className='fixed inset-auto z-50 m-0 max-w-[calc(100vw-16px)] overflow-y-auto border border-line-strong bg-surface p-0 text-base text-ink shadow-lg'
     >
       {options.map(([value, text], i) => (
         <li

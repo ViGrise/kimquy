@@ -64,7 +64,7 @@ export function NodeSwitcher() {
       {open && (
         <div
           role='menu'
-          className='absolute inset-x-3 top-full z-30 mt-1 border border-forest-700 bg-forest-950 py-1 shadow-lg'
+          className='absolute inset-x-3 top-full z-30 mt-1 border border-forest-700 bg-forest-950 shadow-lg'
         >
           <button
             type='button'
@@ -101,7 +101,7 @@ export function NodeSwitcher() {
               </button>
             </div>
           ))}
-          <div className='my-1 border-t border-forest-700' />
+          <div className='border-t border-forest-700' />
           <button
             type='button'
             role='menuitem'

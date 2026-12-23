@@ -60,7 +60,7 @@ export function ColumnMenu({
       role='dialog'
       aria-label={t("common.table.columns")}
       style={{ left, top, width: WIDTH }}
-      className='fixed z-20 max-h-[calc(100dvh-16px)] overflow-y-auto border border-line-strong bg-surface py-1.5 shadow-lg'
+      className='fixed z-20 max-h-[calc(100dvh-16px)] overflow-y-auto border border-line-strong bg-surface shadow-lg'
     >
       {columns.map((column) => (
         <label
@@ -84,7 +84,7 @@ export function ColumnMenu({
           {column.name}
         </label>
       ))}
-      <div className='px-3 pt-1.5'>
+      <div className='border-t border-line p-2'>
         <Button
           onClick={() => {
             reset(table)
