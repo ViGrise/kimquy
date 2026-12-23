@@ -9,11 +9,9 @@ import {
   useState,
 } from "react"
 import { useTranslation } from "react-i18next"
-import { useNavigate } from "react-router"
 import map from "@/assets/world-map.json"
 import { useCountryName } from "@/components/Country"
 import { addressText } from "@/components/PeerAddress"
-import { peerTransfersPath } from "@/config/router"
 import type { MapNode, NetworkMap } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
 import {
@@ -31,6 +29,7 @@ import {
   within,
   zoomed,
 } from "../map"
+import { PeerDialog } from "./PeerDialog"
 
 const COUNTRIES = Object.entries(map.countries as Record<string, string>)
 
@@ -130,7 +129,7 @@ function FlowLine({
   active: boolean
   /** Called with the place of the pointer on the map, and with nothing when it leaves. */
   hover: (at?: Point) => void
-  open?: () => void
+  open: () => void
 }) {
   const share = flow.rate / fastest
   const width = unit * (1 + 2 * Math.sqrt(share))
@@ -178,7 +177,7 @@ function FlowLine({
         onPointerMove={(event) => hover(placeOf(event))}
         onPointerLeave={() => hover()}
         onClick={open}
-        className={open && "cursor-pointer"}
+        className='cursor-pointer'
       />
     </g>
   )
@@ -321,7 +320,7 @@ export function WorldMap({
 }) {
   const { t } = useTranslation()
   const countryName = useCountryName()
-  const navigate = useNavigate()
+  const [opened, setOpened] = useState<Shown>()
   const [hovered, setHovered] = useState<string>()
   const { svg, view, zoom, reset, dragging, handlers } = useView()
   const unit = unitOf(view.zoom)
@@ -345,11 +344,6 @@ export function WorldMap({
   const fastest = Math.max(1, ...flows.map((flow) => flow.rate))
   const taken = new Set(clusters.flatMap((cluster) => cluster.countries))
 
-  /** Opens the transfers of a node alone; many nodes have no such page. */
-  const openOf = ([node, ...others]: MapNode[]) =>
-    node && others.length === 0 && node.files > 0
-      ? () => navigate(peerTransfersPath(node.id))
-      : undefined
   const marks = clusters.flatMap((cluster) =>
     cluster.dots.length
       ? cluster.nodes.map((node, i) => ({
@@ -359,7 +353,6 @@ export function WorldMap({
           countries: node.country ? [node.country] : [],
           cities: node.place?.city ? [node.place.city] : [],
           relay: undefined,
-          open: openOf([node]),
         }))
       : cluster.nodes.length
         ? [
@@ -370,7 +363,6 @@ export function WorldMap({
               nodes: cluster.nodes,
               countries: cluster.countries,
               cities: cluster.cities,
-              open: openOf(cluster.nodes),
             },
           ]
         : [],
@@ -430,7 +422,7 @@ export function WorldMap({
               setHovered(at && flow.key)
               setPointer(at)
             }}
-            open={openOf(flow.nodes)}
+            open={() => setOpened(flow)}
           />
         ))}
         {clusters.map(
@@ -449,16 +441,20 @@ export function WorldMap({
             <g
               key={mark.key}
               transform={`translate(${mark.at.x} ${mark.at.y}) scale(${unit})`}
-              role={mark.open ? "link" : "img"}
+              role='button'
               aria-label={nameOf(mark)}
               tabIndex={0}
               onPointerEnter={() => setHovered(mark.key)}
               onPointerLeave={() => setHovered(undefined)}
               onFocus={() => setHovered(mark.key)}
               onBlur={() => setHovered(undefined)}
-              onClick={mark.open}
-              onKeyDown={(event) => event.key === "Enter" && mark.open?.()}
-              className={twMerge("map-mark", mark.open && "cursor-pointer")}
+              onClick={() => setOpened(mark)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return
+                event.preventDefault()
+                setOpened(mark)
+              }}
+              className='map-mark cursor-pointer'
             >
               <Mark count={mark.nodes.length} relay={!!mark.relay} active={mark.key === hovered} />
             </g>
@@ -486,7 +482,7 @@ export function WorldMap({
           </button>
         ))}
       </div>
-      {shown && !dragging && (
+      {shown && !dragging && !opened && (
         <Tip view={view} at={(line && pointer) ?? shown.at} size={line ? 0 : unit / pixel}>
           {line && (
             <span
@@ -518,12 +514,21 @@ export function WorldMap({
               {shown.nodes.length === 1 && (
                 <span className='block text-xs text-muted'>
                   {t("network.map.files", { count: files })}
-                  {openOf(shown.nodes) && `. ${t("network.map.open")}`}
                 </span>
               )}
             </>
           )}
+          <span className='block text-xs text-muted'>{t("network.map.open")}</span>
         </Tip>
+      )}
+      {opened && (
+        <PeerDialog
+          title={nameOf(opened)}
+          note={opened.relay && t("network.map.relay", { count: opened.nodes.length })}
+          // What moves changes while the dialog is open.
+          nodes={opened.nodes.map((node) => nodes.find((now) => now.id === node.id) ?? node)}
+          close={() => setOpened(undefined)}
+        />
       )}
     </div>
   )

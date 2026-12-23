@@ -750,7 +750,7 @@
       "nodes_other": "{{count, number}} nodes",
       "files_one": "{{count, number}} file moving",
       "files_other": "{{count, number}} files moving",
-      "open": "Click to see its transfers",
+      "open": "Click for details",
       "relay_one": "A relay with {{count, number}} peer behind it, whose place it hides",
       "relay_other": "A relay with {{count, number}} peers behind it, whose places it hides",
       "behind_one": "{{count, number}} peer is behind a relay, which is shown in its place.",
@@ -764,7 +764,9 @@
       "aboutCities": "Dots stand near the city the IP data guesses, which can be far off, or in the middle of a country where it names none.",
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
-      "whole": "Show the whole world"
+      "whole": "Show the whole world",
+      "transfers": "See transfers",
+      "still": "No file moves at the moment"
     },
     "nodeId": "Node ID",
     "invite": {

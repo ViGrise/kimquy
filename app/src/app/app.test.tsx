@@ -238,11 +238,15 @@ test("transfers fold by catalog, and a file chosen shows who it comes from", asy
   expect(screen.queryByRole("tabpanel")).toBeNull()
 })
 
-test("a node on the map leads to its transfers alone", async () => {
+test("a node on the map opens its details, which lead to its transfers alone", async () => {
   const [client, asked] = recording()
   show(client, "/network")
   // A country with many nodes shows their number; a node alone, its address.
-  fireEvent.click(await screen.findByRole("link", { name: "203.0.113.20, Vietnam" }))
+  fireEvent.click(await screen.findByRole("button", { name: "203.0.113.20, Vietnam" }))
+  const dialog = within(await screen.findByRole("dialog", { name: "203.0.113.20, Vietnam" }))
+  expect(await dialog.findByText("sound/Voices of the delta.flac")).toBeTruthy()
+  expect(window.location.pathname).toBe("/network")
+  fireEvent.click(dialog.getByRole("link", { name: "See transfers" }))
   const table = await screen.findByRole("table", { name: "Transfers" })
   expect(sent(asked, "fileTransfers")).toEqual({ with: "203.0.113.20" })
   expect(within(table).getByText("sound/Voices of the delta.flac")).toBeTruthy()
@@ -254,7 +258,7 @@ test("a node on the map leads to its transfers alone", async () => {
 test("peers behind a relay are counted at the relay, without places of their own", async () => {
   const [client] = recording()
   show(client, "/network")
-  const relay = await screen.findByRole("img", { name: "relay.example.org, Singapore" })
+  const relay = await screen.findByRole("button", { name: "relay.example.org, Singapore" })
   expect(relay.textContent).toBe("3")
   fireEvent.focus(relay)
   expect(await screen.findByText(/A relay with 3 peers behind it/)).toBeTruthy()
@@ -331,13 +335,13 @@ test("places by city are asked of the node and told as a guess", async () => {
   await waitFor(() =>
     expect(sent(asked, "setOptions")).toEqual({ options: { "ip_data.city": true } }),
   )
-  expect(await screen.findByRole("link", { name: /, near São Paulo, Brazil/ })).toBeTruthy()
+  expect(await screen.findByRole("button", { name: /, near São Paulo, Brazil/ })).toBeTruthy()
 })
 
 test("the zoom button enlarges the map around this node", async () => {
   const [client] = recording()
   show(client, "/network")
-  await screen.findByRole("link", { name: "203.0.113.20, Vietnam" })
+  await screen.findByRole("button", { name: "203.0.113.20, Vietnam" })
   const shown = screen.getByRole("group", { name: "Live" })
   const button = screen.getByRole("button", { name: "Zoom in" })
   for (let i = 0; i < 3; i++) fireEvent.click(button)
