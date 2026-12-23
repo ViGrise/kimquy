@@ -793,6 +793,8 @@
   "keys.made.title": "Bewaar dit bestand goed",
   "keys.made.text": "De node heeft geen kopie van de herstelsleutel. Zet het bestand op een USB-stick of een andere veilige plek en laat het niet op deze computer staan.",
   "keys.made.again": "Opnieuw opslaan",
+  "keys.wrong.key": "{{name}} is geen bestand van een herstelsleutel.",
+  "keys.wrong.request": "{{name}} is geen verzoek om een catalogus over te nemen.",
   "keys.node.title": "Nodesleutel",
   "keys.node.note": "Deze sleutel is de identiteit van de node. Met een kopie van het bestand houdt de node op een andere computer dezelfde ID.",
   "keys.remind.title": "Maak een back-up van je herstelsleutels",

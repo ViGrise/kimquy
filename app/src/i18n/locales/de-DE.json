@@ -793,6 +793,8 @@
   "keys.made.title": "Bewahre diese Datei sicher auf",
   "keys.made.text": "Der Knoten hat keine Kopie des Wiederherstellungsschlüssels. Verschiebe die Datei auf einen USB-Stick oder an einen anderen sicheren Ort und lass sie nicht auf diesem Computer.",
   "keys.made.again": "Noch einmal speichern",
+  "keys.wrong.key": "{{name}} ist keine Datei eines Wiederherstellungsschlüssels.",
+  "keys.wrong.request": "{{name}} ist keine Anfrage zur Übernahme eines Katalogs.",
   "keys.node.title": "Knotenschlüssel",
   "keys.node.note": "Dieser Schlüssel ist die Identität des Knotens. Mit einer Kopie der Datei behält der Knoten auch auf einem anderen Computer seine ID.",
   "keys.remind.title": "Sichere deine Wiederherstellungsschlüssel",

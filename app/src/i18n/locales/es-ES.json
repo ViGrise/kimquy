@@ -839,6 +839,8 @@
   "keys.made.title": "Guarda bien este archivo",
   "keys.made.text": "El nodo no tiene ninguna copia de la clave de recuperación. Pasa el archivo a una memoria USB o a otro lugar seguro y no lo dejes en este equipo.",
   "keys.made.again": "Guardar de nuevo",
+  "keys.wrong.key": "{{name}} no es un archivo de clave de recuperación.",
+  "keys.wrong.request": "{{name}} no es una solicitud de propiedad de un catálogo.",
   "keys.node.title": "Clave del nodo",
   "keys.node.note": "Esta clave es la identidad del nodo. Guarda una copia del archivo para conservar el mismo ID en otro equipo.",
   "keys.remind.title": "Haz una copia de tus claves de recuperación",

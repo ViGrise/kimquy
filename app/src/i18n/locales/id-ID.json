@@ -747,6 +747,8 @@
   "keys.made.title": "Simpan file ini baik-baik",
   "keys.made.text": "Node tidak punya salinan kunci pemulihan. Pindahkan file ke USB atau tempat aman lain, dan jangan tinggalkan di komputer ini.",
   "keys.made.again": "Simpan lagi",
+  "keys.wrong.key": "{{name}} bukan file kunci pemulihan.",
+  "keys.wrong.request": "{{name}} bukan permintaan kepemilikan katalog.",
   "keys.node.title": "Kunci node",
   "keys.node.note": "Kunci ini adalah identitas node. Simpan salinan filenya agar ID node tetap sama di komputer lain.",
   "keys.remind.title": "Cadangkan kunci pemulihan Anda",

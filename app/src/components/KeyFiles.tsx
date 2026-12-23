@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next"
 import { Button, Modal, Note, Problem } from "@/components/ui"
 import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
 import type { GivenFile } from "@/services/catalogs/catalogs.type"
-import { readBase64 } from "@/utils/files"
+import { type GivenKind, readGiven } from "@/utils/files"
 import { PathField } from "./PathField"
 
 /** Whether a file was given. */
@@ -13,10 +13,12 @@ export const isGiven = (file: GivenFile | undefined): file is GivenFile =>
 /** A file the person hands to the node: from this computer, or by its path on the node's machine. */
 export function GivenFileField({
   label,
+  kind = "key",
   value,
   change,
 }: {
   label: string
+  kind?: GivenKind
   value: GivenFile | undefined
   change: (file: GivenFile | undefined) => void
 }) {
@@ -49,13 +51,11 @@ export function GivenFileField({
           onChange={async (event) => {
             const file = event.target.files?.[0]
             if (!file) return
-            try {
-              change({ name: file.name, data: await readBase64(file) })
-              setError(undefined)
-            } catch (e) {
-              change(undefined)
-              setError((e as Error).message)
-            }
+            // The same file may be chosen again after it changed.
+            event.target.value = ""
+            const data = await readGiven(file, kind)
+            change(data && { name: file.name, data })
+            setError(data ? undefined : t(`keys.wrong.${kind}`, { name: file.name }))
           }}
         />
         <Button onClick={() => input.current?.click()}>{t("browse.file")}</Button>

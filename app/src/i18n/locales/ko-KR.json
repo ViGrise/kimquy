@@ -747,6 +747,8 @@
   "keys.made.title": "이 파일을 안전하게 보관하세요",
   "keys.made.text": "노드에는 복구 키 사본이 없어요. 파일을 USB 메모리나 다른 안전한 곳으로 옮기고 이 컴퓨터에는 남겨 두지 마세요.",
   "keys.made.again": "다시 저장",
+  "keys.wrong.key": "{{name}}: 복구 키 파일이 아니에요.",
+  "keys.wrong.request": "{{name}}: 카탈로그 소유권 요청 파일이 아니에요.",
   "keys.node.title": "노드 키",
   "keys.node.note": "이 키가 노드의 신원이에요. 파일 사본이 있으면 다른 컴퓨터에서도 같은 노드 ID를 쓸 수 있어요.",
   "keys.remind.title": "복구 키를 백업하세요",

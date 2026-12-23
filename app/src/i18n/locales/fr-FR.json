@@ -839,6 +839,8 @@
   "keys.made.title": "Conservez bien ce fichier",
   "keys.made.text": "Le nœud n’a aucune copie de la clé de récupération. Déplacez le fichier sur une clé USB ou en lieu sûr, et ne le laissez pas sur cet ordinateur.",
   "keys.made.again": "Enregistrer à nouveau",
+  "keys.wrong.key": "{{name}} n’est pas un fichier de clé de récupération.",
+  "keys.wrong.request": "{{name}} n’est pas une demande de propriété d’un catalogue.",
   "keys.node.title": "Clé du nœud",
   "keys.node.note": "Cette clé est l’identité du nœud. Gardez une copie du fichier pour retrouver le même identifiant sur une autre machine.",
   "keys.remind.title": "Sauvegardez vos clés de récupération",

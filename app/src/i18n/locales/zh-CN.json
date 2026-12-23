@@ -747,6 +747,8 @@
   "keys.made.title": "请妥善保管此文件",
   "keys.made.text": "节点没有恢复密钥的副本。请把文件转移到 U 盘或其他安全的地方，不要留在这台电脑上。",
   "keys.made.again": "再次保存",
+  "keys.wrong.key": "{{name}} 不是恢复密钥文件。",
+  "keys.wrong.request": "{{name}} 不是目录所有权请求文件。",
   "keys.node.title": "节点密钥",
   "keys.node.note": "这个密钥就是节点的身份。保留一份文件副本，换到另一台电脑时节点 ID 就不会变。",
   "keys.remind.title": "请备份恢复密钥",

@@ -793,6 +793,8 @@
   "keys.made.title": "Keep this file safe",
   "keys.made.text": "The node has no copy of the recovery key. Move the file to a USB stick or another safe place, and do not leave it on this computer.",
   "keys.made.again": "Save again",
+  "keys.wrong.key": "{{name}} is not a recovery key file.",
+  "keys.wrong.request": "{{name}} is not a request to own a catalog.",
   "keys.node.title": "Node key",
   "keys.node.note": "This key is the identity of the node. Keep a copy of the file to have the same node ID on another machine.",
   "keys.remind.title": "Back up your recovery keys",

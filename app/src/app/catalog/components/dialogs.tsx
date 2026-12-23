@@ -341,7 +341,12 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
       }}
     >
       <p>{t("catalog.transfer.text")}</p>
-      <GivenFileField label={t("catalog.transfer.request")} value={request} change={setRequest} />
+      <GivenFileField
+        kind='request'
+        label={t("catalog.transfer.request")}
+        value={request}
+        change={setRequest}
+      />
       <Field
         label={t("catalog.transfer.key")}
         value={typed}

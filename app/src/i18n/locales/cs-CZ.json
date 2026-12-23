@@ -885,6 +885,8 @@
   "keys.made.title": "Dobře si tento soubor uschovejte",
   "keys.made.text": "Uzel nemá žádnou kopii obnovovacího klíče. Přesuňte soubor na USB flash disk nebo jiné bezpečné místo a nenechávejte ho v tomto počítači.",
   "keys.made.again": "Uložit znovu",
+  "keys.wrong.key": "{{name}} není soubor s obnovovacím klíčem.",
+  "keys.wrong.request": "{{name}} není žádost o převzetí katalogu.",
   "keys.node.title": "Klíč uzlu",
   "keys.node.note": "Tento klíč je identitou uzlu. Uschovejte si kopii souboru, ať má uzel stejné ID i na jiném počítači.",
   "keys.remind.title": "Zálohujte si obnovovací klíče",

@@ -747,6 +747,8 @@
   "keys.made.title": "請妥善保管這個檔案",
   "keys.made.text": "節點沒有復原金鑰的副本。請把檔案移到隨身碟或其他安全的地方，不要留在這台電腦上。",
   "keys.made.again": "再次儲存",
+  "keys.wrong.key": "{{name}} 不是復原金鑰檔案。",
+  "keys.wrong.request": "{{name}} 不是目錄擁有權要求檔案。",
   "keys.node.title": "節點金鑰",
   "keys.node.note": "這把金鑰就是節點的身分。保留一份檔案副本，換到另一台電腦時節點 ID 就不會變。",
   "keys.remind.title": "請備份復原金鑰",

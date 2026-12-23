@@ -1114,16 +1114,20 @@ test("a new recovery key goes to the person, and one they have serves another ca
   await fill("Delta")
   fireEvent.click(screen.getByRole("button", { name: "Use a key I have", hidden: true }))
   expect((create() as HTMLButtonElement).disabled).toBe(true)
-  const file = new File([new Uint8Array([0, 255, 7])], "old.key")
-  fireEvent.change(screen.getByLabelText("File of the recovery key"), {
-    target: { files: [file] },
-  })
+  const give = (length: number, name: string) =>
+    fireEvent.change(screen.getByLabelText("File of the recovery key"), {
+      target: { files: [new File([new Uint8Array(length)], name)] },
+    })
+  give(65, "photo.jpg")
+  expect(await screen.findByText("photo.jpg is not a recovery key file.")).toBeTruthy()
+  expect((create() as HTMLButtonElement).disabled).toBe(true)
+  give(64, "old.key")
   await waitFor(() => expect((create() as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(create())
   await waitFor(() =>
     expect(sent(asked, "createCatalog")).toMatchObject({
       name: "Delta",
-      recovery: { name: "old.key", data: "AP8H" },
+      recovery: { name: "old.key", data: btoa("\0".repeat(64)) },
     }),
   )
   expect(kept).toHaveLength(2)

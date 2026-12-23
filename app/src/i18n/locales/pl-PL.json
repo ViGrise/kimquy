@@ -885,6 +885,8 @@
   "keys.made.title": "Przechowuj ten plik bezpiecznie",
   "keys.made.text": "Węzeł nie ma kopii klucza odzyskiwania. Przenieś plik na pendrive lub w inne bezpieczne miejsce i nie zostawiaj go na tym komputerze.",
   "keys.made.again": "Zapisz ponownie",
+  "keys.wrong.key": "{{name}} nie jest plikiem klucza odzyskiwania.",
+  "keys.wrong.request": "{{name}} nie jest prośbą o przejęcie katalogu.",
   "keys.node.title": "Klucz węzła",
   "keys.node.note": "Ten klucz to tożsamość węzła. Zachowaj kopię pliku, aby mieć ten sam identyfikator na innym komputerze.",
   "keys.remind.title": "Zrób kopię kluczy odzyskiwania",

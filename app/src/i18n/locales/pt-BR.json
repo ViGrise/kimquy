@@ -839,6 +839,8 @@
   "keys.made.title": "Guarde bem este arquivo",
   "keys.made.text": "O nó não tem nenhuma cópia da chave de recuperação. Passe o arquivo para um pen drive ou outro lugar seguro e não o deixe neste computador.",
   "keys.made.again": "Salvar de novo",
+  "keys.wrong.key": "{{name}} não é um arquivo de chave de recuperação.",
+  "keys.wrong.request": "{{name}} não é um pedido de propriedade de um catálogo.",
   "keys.node.title": "Chave do nó",
   "keys.node.note": "Esta chave é a identidade do nó. Guarde uma cópia do arquivo para manter o mesmo ID em outra máquina.",
   "keys.remind.title": "Faça backup das chaves de recuperação",

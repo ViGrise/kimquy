@@ -747,6 +747,8 @@
   "keys.made.title": "Hãy cất kỹ tệp này",
   "keys.made.text": "Node không giữ bản sao nào của khóa khôi phục. Hãy chuyển tệp sang USB hoặc nơi an toàn khác, đừng để lại trên máy tính này.",
   "keys.made.again": "Lưu lại lần nữa",
+  "keys.wrong.key": "{{name}} không phải là tệp khóa khôi phục.",
+  "keys.wrong.request": "{{name}} không phải là tệp yêu cầu quyền sở hữu.",
   "keys.node.title": "Khóa của node",
   "keys.node.note": "Khóa này là danh tính của node. Hãy giữ một bản sao của tệp để dùng lại đúng ID node khi chuyển sang máy khác.",
   "keys.remind.title": "Hãy sao lưu khóa khôi phục",

@@ -1,10 +1,21 @@
-/** Most bytes of a key or a request that a person hands to the node. */
-const MOST_BYTES = 256 * 1024
+/** Length of the file of a recovery key, in bytes. */
+const KEY_BYTES = 64
+/** Most bytes of a request to own a catalog. */
+const MOST_REQUEST_BYTES = 256 * 1024
 
-/** What a file holds, in base64. */
-export async function readBase64(file: File): Promise<string> {
-  if (file.size > MOST_BYTES) throw new Error(`${file.name} is too large`)
+/** What a person hands to the node. */
+export type GivenKind = "key" | "request"
+
+/**
+ * What a file holds, in base64; undefined when it cannot be of its kind, which
+ * its length or its beginning shows. The node checks the rest.
+ */
+export async function readGiven(file: File, kind: GivenKind): Promise<string | undefined> {
+  const fits = kind === "key" ? file.size === KEY_BYTES : file.size <= MOST_REQUEST_BYTES
+  if (!fits) return undefined
   const bytes = new Uint8Array(await file.arrayBuffer())
+  // A request is a map in CBOR, whose first byte begins with the bits 101.
+  if (kind === "request" && (bytes[0] ?? 0) >> 5 !== 5) return undefined
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
 }
 
