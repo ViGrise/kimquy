@@ -1,10 +1,11 @@
 // Writes src/assets/world-map.json: an SVG path for each country, by ISO
 // 3166-1 alpha-2 code, from the Natural Earth 1:110m countries of
-// world-atlas. The interface draws the map from it without a map library
+// world-atlas, and the middle of its largest part, also for countries too
+// small for that map, from the 1:50m ones. The interface draws the map from it without a map library
 // or a tile server. Run with `yarn world-map` after a change of the packages.
 import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { geoEqualEarth, geoPath } from "d3-geo"
+import { geoArea, geoCentroid, geoEqualEarth, geoPath } from "d3-geo"
 import countries from "i18n-iso-countries"
 import { feature } from "topojson-client"
 
@@ -27,8 +28,23 @@ for (const country of world.features) {
   if (!code || !d) continue
   paths[code] = (paths[code] ?? "") + round(d)
 }
+
+const detailed = JSON.parse(readFileSync(require.resolve("world-atlas/countries-50m.json"), "utf8"))
+const centers = {}
+for (const country of feature(detailed, detailed.objects.countries).features) {
+  const code = country.id && countries.numericToAlpha2(country.id)
+  if (!code || !country.geometry) continue
+  const { type, coordinates } = country.geometry
+  const parts = (type === "Polygon" ? [coordinates] : coordinates).map((part) => ({
+    type: "Polygon",
+    coordinates: part,
+  }))
+  const largest = parts.reduce((a, b) => (geoArea(b) > geoArea(a) ? b : a))
+  const center = projection(geoCentroid(largest))
+  if (center && !centers[code]) centers[code] = center.map(Math.round)
+}
 writeFileSync(
   new URL("../src/assets/world-map.json", import.meta.url),
-  `${JSON.stringify({ width: WIDTH, height: HEIGHT, countries: paths })}\n`,
+  `${JSON.stringify({ width: WIDTH, height: HEIGHT, countries: paths, centers })}\n`,
 )
-console.log(`${Object.keys(paths).length} countries`)
+console.log(`${Object.keys(paths).length} countries, ${Object.keys(centers).length} centers`)

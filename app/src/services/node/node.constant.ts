@@ -6,3 +6,6 @@ export const STATUS_ROUND = 60_000
 
 /** How often the state of a node that is not running is asked, in milliseconds. */
 export const STARTING_POLL = 1000
+
+/** How often the map is asked while it shows what moves, and otherwise, in milliseconds. */
+export const MAP_POLL = { live: 1000, still: 30_000 }

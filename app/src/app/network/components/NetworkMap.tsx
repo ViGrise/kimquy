@@ -1,80 +1,122 @@
 import { useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
-import { Country, useCountryName } from "@/components/Country"
-import { Panel, PanelTitle, Segmented } from "@/components/ui"
-import { useNode, useStatuses } from "@/services/node/node.hook"
+import { Country } from "@/components/Country"
+import { Panel, PanelTitle, Problem, Segmented } from "@/components/ui"
+import { useNetworkMap, useNode, useStatuses } from "@/services/node/node.hook"
+import type { MapNode } from "@/services/node/node.type"
+import { rate } from "@/utils/format"
 import { WorldMap } from "./WorldMap"
 
-type Layer = "contacts" | "holders"
+type Layer = "live" | "contacts" | "holders"
 
-/** Where the nodes this node knows are, and where the holders of its catalogs are, by country. */
+/** The nodes on a map: those this node exchanges files with, those it knows, or the holders of its catalogs. */
 export function NetworkMap() {
   const { t } = useTranslation()
   const { overview } = useNode()
   const statuses = useStatuses(overview.catalogs.filter((c) => c.kind === "content"))
-  const [layer, setLayer] = useState<Layer>("contacts")
-  const name = useCountryName()
+  const [layer, setLayer] = useState<Layer>("live")
+  const map = useNetworkMap(layer === "live")
 
-  // A holder of several catalogs counts once.
-  const holders = new Map<string, string>()
-  for (const status of Object.values(statuses)) {
-    for (const holder of status?.holders ?? []) {
-      if (holder.country) holders.set(holder.publicKey, holder.country)
+  const known = map.data?.nodes ?? []
+  let nodes: MapNode[]
+  if (layer === "live") nodes = known.filter((node) => node.files > 0)
+  else if (layer === "contacts") nodes = known.filter((node) => node.contact)
+  else {
+    // A holder of several catalogs counts once.
+    const holders = new Map<string, MapNode>()
+    for (const status of Object.values(statuses)) {
+      for (const { publicKey, route, country, thisNode } of status?.holders ?? []) {
+        if (thisNode) continue
+        const still = { contact: false, files: 0, down: 0, up: 0 }
+        holders.set(publicKey, { id: publicKey, route, country, ...still })
+      }
     }
+    nodes = [...holders.values()]
   }
-  const holderCounts: Record<string, number> = {}
-  for (const country of holders.values()) holderCounts[country] = (holderCounts[country] ?? 0) + 1
-  const counts = layer === "contacts" ? overview.contactCountries : holderCounts
-  const ranked = Object.entries(counts).sort(([, a], [, b]) => b - a)
-  const placed = ranked.reduce((sum, [, count]) => sum + count, 0)
+  // What stands still on the map moves nothing.
+  const drawn = layer === "live" ? nodes : nodes.map((node) => ({ ...node, down: 0, up: 0 }))
+  const placed = nodes.filter((node) => node.country)
+  const countries = new Map<string, MapNode[]>()
+  for (const node of placed) {
+    const members = countries.get(node.country ?? "") ?? []
+    countries.set(node.country ?? "", [...members, node])
+  }
+  const total = (members: MapNode[], of: "down" | "up") =>
+    members.reduce((sum, node) => sum + node[of], 0)
+  const ranked = [...countries].sort(
+    ([a, one], [b, other]) => other.length - one.length || a.localeCompare(b),
+  )
+  const home = map.data?.country ?? null
 
   return (
     <Panel>
       <PanelTitle note={t(`network.map.${layer}.note`)}>{t("network.map.title")}</PanelTitle>
-      <div className='mb-2'>
+      <div className='mb-2 flex flex-wrap items-center gap-x-5 gap-y-2'>
         <Segmented
           label={t("network.map.layer")}
           value={layer}
           options={[
+            ["live", t("network.map.live.label")],
             ["contacts", t("network.map.contacts.label")],
             ["holders", t("network.map.holders.label")],
           ]}
           change={setLayer}
         />
+        {layer === "live" && (
+          <p className='flex flex-wrap gap-x-5 text-sm text-muted'>
+            <Key color='bg-forest-600' text={t("network.map.down")} />
+            <Key color='bg-warn' text={t("network.map.up")} />
+          </p>
+        )}
       </div>
+      {map.error && <Problem>{map.error.message}</Problem>}
       <div className='flex flex-wrap items-start gap-4'>
         <WorldMap
-          counts={counts}
+          nodes={drawn}
+          home={home}
           label={t(`network.map.${layer}.label`)}
-          describe={(country, count) =>
-            t(`network.map.${layer}.count`, { country: name(country), count })
-          }
           className='min-w-0 flex-[3_1_420px]'
         />
-        <div className='flex-[1_1_180px] text-sm'>
+        <div className='flex-[1_1_220px] text-sm'>
           {ranked.length === 0 ? (
             <p className='text-muted'>{t(`network.map.${layer}.none`)}</p>
           ) : (
             <>
               <p className='mb-1 text-muted'>
-                {t(`network.map.${layer}.placed`, { count: placed })}
+                {t(`network.map.${layer}.placed`, { count: placed.length })}
               </p>
-              <ol className='flex flex-col'>
-                {ranked.map(([country, count]) => (
+              <ol className='flex max-h-96 flex-col overflow-y-auto'>
+                {ranked.map(([country, members]) => (
                   <li
                     key={country}
-                    className='flex justify-between gap-3 border-b border-line-soft py-1'
+                    className='flex flex-wrap items-center justify-between gap-x-3 border-b border-line-soft py-1 tabular-nums'
                   >
                     <Country code={country} />
-                    <span className='tabular-nums'>{count}</span>
+                    <span className='flex gap-3'>
+                      {layer === "live" && (
+                        <span className='text-muted'>
+                          ↓ {rate(total(members, "down"))} ↑ {rate(total(members, "up"))}
+                        </span>
+                      )}
+                      {members.length}
+                    </span>
                   </li>
                 ))}
               </ol>
             </>
           )}
+          {nodes.length > placed.length && (
+            <p className='mt-2 text-muted'>
+              {t("network.map.unplaced", { count: nodes.length - placed.length })}
+            </p>
+          )}
+          {layer === "live" && placed.length > 0 && !home && (
+            <p className='mt-2 text-muted'>{t("network.map.noHome")}</p>
+          )}
         </div>
       </div>
       <p className='mt-2 text-xs text-muted'>
+        {t("network.map.about")}{" "}
         <Trans
           i18nKey='network.map.credit'
           components={{
@@ -87,3 +129,10 @@ export function NetworkMap() {
     </Panel>
   )
 }
+
+const Key = ({ color, text }: { color: string; text: string }) => (
+  <span className='inline-flex items-center gap-1.5'>
+    <span className={`h-1 w-4 ${color}`} />
+    {text}
+  </span>
+)

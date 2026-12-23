@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { useSearchParams } from "react-router"
 import { SharingButton } from "@/components/SharingButton"
 import {
   Button,
@@ -40,7 +41,9 @@ const share = ({ groups }: FileTransfer) =>
 export default function TransfersPage() {
   const { t } = useTranslation()
   const { overview } = useNode()
-  const transfers = useTransfers(true)
+  const [search, setSearch] = useSearchParams()
+  const peer = search.get("with") ?? undefined
+  const transfers = useTransfers({ live: true, peer })
   const { groupTransfers, change } = useLayoutStore()
   const [kind, setKind] = useState<TransferKind | "all">("all")
   const [typed, setTyped] = useState("")
@@ -209,6 +212,12 @@ export default function TransfersPage() {
           {t("transfers.group")}
         </Button>
       </div>
+      {peer && (
+        <p className='flex flex-wrap items-center gap-2 text-sm'>
+          <span className='wrap-anywhere'>{t("transfers.with", { peer: peer.slice(0, 40) })}</span>
+          <Button onClick={() => setSearch({})}>{t("transfers.everyone")}</Button>
+        </p>
+      )}
       <div className='flex min-h-0 flex-1 flex-col border border-line bg-white'>
         {transfers.error ? (
           <div className='p-3.5'>

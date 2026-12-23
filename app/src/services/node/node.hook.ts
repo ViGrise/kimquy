@@ -8,13 +8,21 @@ import {
 import { useCallback, useEffect, useRef } from "react"
 import { useClient } from "@/providers/ClientProvider"
 import { useGlobalStore } from "@/stores/useGlobalStore"
-import { STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
-import { getOverview, getState, getStatus, restartNode, startNode } from "./node.service"
+import { MAP_POLL, STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
+import {
+  getNetworkMap,
+  getOverview,
+  getState,
+  getStatus,
+  restartNode,
+  startNode,
+} from "./node.service"
 import type { Catalog, Status } from "./node.type"
 
 export const NODE_QUERY_KEY = {
   STATE: ["node", "state"] as const,
   OVERVIEW: ["node", "overview"] as const,
+  MAP: ["node", "map"] as const,
   STATUS: (catalog: string) => ["node", "status", catalog] as const,
 }
 
@@ -26,6 +34,17 @@ export function useNodeState() {
     queryFn: () => getState(client),
     refetchInterval: (query) =>
       query.state.data?.node.state === "running" ? false : STARTING_POLL,
+  })
+}
+
+/** The nodes to draw on the map, by the second while it shows what moves. */
+export function useNetworkMap(live: boolean) {
+  const client = useClient()
+  return useQuery({
+    queryKey: NODE_QUERY_KEY.MAP,
+    queryFn: () => getNetworkMap(client),
+    refetchInterval: live ? MAP_POLL.live : MAP_POLL.still,
+    meta: { live: false },
   })
 }
 

@@ -16,6 +16,10 @@ export enum ROUTER {
 /** The path of a catalog's page. */
 export const catalogPath = (id: string) => ROUTER.CATALOG.replace(":id", id)
 
+/** The transfers of one peer, by its public key or IP address. */
+export const peerTransfersPath = (peer: string) =>
+  `${ROUTER.TRANSFERS}?${new URLSearchParams({ with: peer })}`
+
 export interface NavItem {
   to: ROUTER
   /** The i18n key of its name. */

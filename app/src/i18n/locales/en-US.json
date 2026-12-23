@@ -591,7 +591,9 @@
       "serves": "This node has every piece it sends. How much of the file the other side has, only that side knows.",
       "noSources": "No external source was needed. Everything comes from holders.",
       "source": "Source"
-    }
+    },
+    "with": "Only files that move to or from {{peer}}.",
+    "everyone": "Show all"
   },
   "sharing": {
     "title": "Sharing",
@@ -716,11 +718,16 @@
       "title": "Network map",
       "credit": "Countries from IP data, such as <source>IP Geolocation by DB-IP</source> (CC BY 4.0). Map from Natural Earth.",
       "layer": "Show",
+      "live": {
+        "label": "Live",
+        "note": "What this node exchanges at the moment. Other nodes’ traffic among themselves is not known here.",
+        "none": "This node exchanges nothing at the moment.",
+        "placed_one": "{{count, number}} peer",
+        "placed_other": "{{count, number}} peers"
+      },
       "contacts": {
         "label": "Contacts",
         "note": "The nodes this node knows, placed by their addresses. Nodes that hide their address are left out.",
-        "count_one": "{{country}}: {{count, number}} contact",
-        "count_other": "{{country}}: {{count, number}} contacts",
         "placed_one": "{{count, number}} contact placed",
         "placed_other": "{{count, number}} contacts placed",
         "none": "No contact placed yet. The node places contacts with IP data, which it downloads after it starts, or with the files in ip_data.country_file."
@@ -728,12 +735,22 @@
       "holders": {
         "label": "Holders",
         "note": "The nodes that hold the catalogs this node follows, where it counts them.",
-        "count_one": "{{country}}: {{count, number}} holder",
-        "count_other": "{{country}}: {{count, number}} holders",
         "placed_one": "{{count, number}} holder placed",
         "placed_other": "{{count, number}} holders placed",
         "none": "No holder placed yet. Holders show here once the catalog statuses name their countries."
-      }
+      },
+      "about": "Dots stand in the right country, and not at the place of a node: IP data tells no more.",
+      "unplaced_one": "{{count, number}} is not on the map: it is behind a relay, or the IP data does not know its address.",
+      "unplaced_other": "{{count, number}} are not on the map: they are behind a relay, or the IP data does not know their addresses.",
+      "noHome": "This node has no place on the map, so its traffic is drawn without lines.",
+      "down": "To this node",
+      "up": "From this node",
+      "here": "This node",
+      "nodes_one": "{{count, number}} node",
+      "nodes_other": "{{count, number}} nodes",
+      "files_one": "{{count, number}} file moving",
+      "files_other": "{{count, number}} files moving",
+      "open": "Click to see its transfers"
     },
     "nodeId": "Node ID",
     "invite": {

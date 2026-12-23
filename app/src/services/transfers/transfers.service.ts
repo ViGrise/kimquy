@@ -1,8 +1,9 @@
 import type { Client } from "@/services/common/client.type"
 import type { FileTransfer, Flow, TransferDetails } from "./transfers.type"
 
-export const listTransfers = (client: Client): Promise<FileTransfer[]> =>
-  client.call("fileTransfers", undefined)
+/** The files on their way, or only those of the peer `peer`. */
+export const listTransfers = (client: Client, peer?: string): Promise<FileTransfer[]> =>
+  client.call("fileTransfers", { with: peer })
 
 export const getTransfer = (
   client: Client,

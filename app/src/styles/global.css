@@ -146,3 +146,19 @@ dialog:focus-visible {
 [data-frame="custom"] main > header {
   padding-right: calc(3 * 2.875rem);
 }
+
+/* Dashes that move along a line of the network map, from its start to its end. */
+.map-flow {
+  stroke-dasharray: 3 11;
+  animation: map-flow 0.9s linear infinite;
+}
+@keyframes map-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-flow {
+    animation: none;
+  }
+}

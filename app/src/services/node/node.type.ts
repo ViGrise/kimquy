@@ -46,6 +46,27 @@ export interface Overview {
   activity: Activity[]
 }
 
+/** A node, or a BitTorrent peer, on the map of the network. */
+export interface MapNode {
+  /** The public key of a node, or the IP address of a BitTorrent peer. */
+  id: string
+  route: Route | null
+  country: string | null
+  /** Whether the node knows it in the DHT. */
+  contact: boolean
+  /** Files that go to or come from it at the moment. */
+  files: number
+  /** Bytes per second. */
+  down: number
+  up: number
+}
+
+export interface NetworkMap {
+  /** Where this node is; null without IP data or a direct address. */
+  country: string | null
+  nodes: MapNode[]
+}
+
 export interface FileHealth {
   content: string
   path: string

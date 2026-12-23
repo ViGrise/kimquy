@@ -38,7 +38,7 @@ export function Sidebar({
       : node.state === "starting"
         ? t("layout.state.starting")
         : t("layout.state.stopped")
-  const transfers = useTransfers(false, online)
+  const transfers = useTransfers({ live: false, enabled: online })
   const current = NAV.find((item) =>
     [item.to, ...(item.also ?? [])].some((route) => matchPath(route, pathname)),
   )

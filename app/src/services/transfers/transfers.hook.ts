@@ -5,16 +5,27 @@ import { getTransfer, listTransfers } from "./transfers.service"
 import type { FileTransfer } from "./transfers.type"
 
 export const TRANSFERS_QUERY_KEY = {
-  LIST: ["transfers"] as const,
+  LIST: (peer?: string) => ["transfers", "list", peer ?? null] as const,
   ONE: (content: string, flow: string) => ["transfers", flow, content] as const,
 }
 
-/** The files on their way. They change by the second, so they are asked on a clock. */
-export function useTransfers(live: boolean, enabled = true) {
+/**
+ * The files on their way, or only those of the peer `peer`. They change by the
+ * second, so they are asked on a clock.
+ */
+export function useTransfers({
+  live,
+  peer,
+  enabled = true,
+}: {
+  live: boolean
+  peer?: string
+  enabled?: boolean
+}) {
   const client = useClient()
   return useQuery({
-    queryKey: TRANSFERS_QUERY_KEY.LIST,
-    queryFn: () => listTransfers(client),
+    queryKey: TRANSFERS_QUERY_KEY.LIST(peer),
+    queryFn: () => listTransfers(client, peer),
     refetchInterval: live ? LIVE_POLL : COUNT_POLL,
     enabled,
     meta: { live: false },

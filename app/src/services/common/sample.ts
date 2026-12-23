@@ -1,5 +1,12 @@
 // Made-up answers, for work on the pages without a node.
-import type { Catalog, FileHealth, Holder, Status } from "@/services/node/node.type"
+import type {
+  Catalog,
+  FileHealth,
+  Holder,
+  MapNode,
+  NetworkMap,
+  Status,
+} from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 import type { Calls, Client } from "./client.type"
@@ -163,6 +170,35 @@ function transferDetails(content: string): TransferDetails | null {
   }
 }
 
+const CONTACTS = { VN: 9, DE: 11, US: 8, NL: 6, FR: 4, JP: 3, SG: 2, BR: 1 }
+
+function networkMap(): NetworkMap {
+  const nodes = new Map<string, MapNode>()
+  for (const { content } of transfers()) {
+    for (const peer of transferDetails(content)?.peers ?? []) {
+      const key = peer.publicKey ?? peer.route?.address ?? ""
+      const known = nodes.get(key)
+      nodes.set(key, {
+        id: key,
+        route: peer.route,
+        country: peer.country,
+        contact: !!peer.publicKey,
+        files: (known?.files ?? 0) + 1,
+        down: (known?.down ?? 0) + peer.down,
+        up: (known?.up ?? 0) + peer.up,
+      })
+    }
+  }
+  Object.entries(CONTACTS).forEach(([country, count], place) => {
+    for (let i = 0; i < count; i++) {
+      const key = id(150 + place * 12 + i)
+      const route = { address: `192.0.2.${place * 12 + i}`, relay: null }
+      nodes.set(key, { id: key, route, country, contact: true, files: 0, down: 0, up: 0 })
+    }
+  })
+  return { country: "VN", nodes: [...nodes.values()] }
+}
+
 const option = (
   name: string,
   kind: Option["kind"],
@@ -268,7 +304,7 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       publicKey: id(99),
       invite: `kimquy1:${"c2FtcGxl".repeat(30)}`,
       contacts: 47,
-      contactCountries: { VN: 9, DE: 11, US: 8, NL: 6, FR: 4, JP: 3, SG: 2, BR: 1 },
+      contactCountries: CONTACTS,
       proven: 61,
       catalogs,
       activity: [
@@ -278,7 +314,15 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
         { time: now() - 9000, catalog: id(6), event: "published", count: 12, text: null },
       ],
     }),
-    fileTransfers: () => transfers(),
+    fileTransfers: ({ with: peer }) =>
+      transfers().filter(
+        (one) =>
+          !peer ||
+          transferDetails(one.content)?.peers.some(
+            (other) => (other.publicKey ?? other.route?.address) === peer,
+          ),
+      ),
+    networkMap,
     fileTransfer: ({ content }) => transferDetails(content),
     status: ({ catalog }) => status(Number.parseInt(catalog.slice(0, 2), 16)),
     files: () => ({

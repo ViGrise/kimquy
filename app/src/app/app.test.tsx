@@ -4,7 +4,7 @@ import { BrowserRouter } from "react-router"
 import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
-import type { Overview, Status } from "@/services/node/node.type"
+import type { MapNode, Overview, Status } from "@/services/node/node.type"
 import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { size } from "@/utils/format"
@@ -12,6 +12,7 @@ import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
 import { compare } from "@/utils/sort"
 import { App } from "."
+import { clustersOf } from "./network/map"
 
 type Asked = [method: string, params: unknown]
 
@@ -233,6 +234,41 @@ test("transfers fold by catalog, and a file chosen shows who it comes from", asy
   expect(await screen.findByText(/Each square is 328 groups/)).toBeTruthy()
   fireEvent.click(screen.getByRole("tab", { name: "Pieces" }))
   expect(screen.queryByRole("tabpanel")).toBeNull()
+})
+
+test("a node on the map leads to its transfers alone", async () => {
+  const [client, asked] = recording()
+  show(client, "/network")
+  // A country with many nodes shows their number; a node alone, its address.
+  fireEvent.click(await screen.findByRole("link", { name: "203.0.113.20, Vietnam" }))
+  const table = await screen.findByRole("table", { name: "Transfers" })
+  expect(sent(asked, "fileTransfers")).toEqual({ with: "203.0.113.20" })
+  expect(within(table).getByText("sound/Voices of the delta.flac")).toBeTruthy()
+  expect(within(table).queryByText("plates/Orchids of Annam.tar")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }))
+  expect(await screen.findByText("plates/Orchids of Annam.tar")).toBeTruthy()
+})
+
+test("nodes of neighboring countries do not cover each other on the map", () => {
+  const node = (country: string, i: number): MapNode => ({
+    id: `${country}${i}`,
+    route: null,
+    country,
+    contact: true,
+    files: 0,
+    down: 0,
+    up: 0,
+  })
+  const nodes = ["DE", "NL", "BE", "LU", "FR", "CH"].flatMap((country, n) =>
+    Array.from({ length: 3 * n + 1 }, (_, i) => node(country, i)),
+  )
+  const clusters = clustersOf(nodes, "DE")
+  expect(clusters).toHaveLength(6)
+  clusters.forEach((a, i) => {
+    for (const b of clusters.slice(i + 1)) {
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.radius + b.radius - 1)
+    }
+  })
 })
 
 test("a setting keeps the kind of its value", () => {
