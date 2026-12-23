@@ -38,6 +38,8 @@
   "common.follow.idPlaceholder": "64 letters and digits",
   "common.follow.idInvalid": "An ID has 64 digits and letters from a to f.",
   "common.follow.spaceNote": "The space holds pieces of the catalog’s files for everyone. You can search and read the catalog either way.",
+  "common.follow.readOnly": "You read only what other nodes keep",
+  "common.follow.readOnlyText": "This node holds no part of the catalog. When too few other nodes have a file, you cannot open it. You can give space later, on the page of the catalog.",
   "common.follow.submit": "Follow",
   "common.follow.done": "Following. Its files appear once another node has sent them. Files added later wait for you.",
   "common.table.columns": "Choose columns",

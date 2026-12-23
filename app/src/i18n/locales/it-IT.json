@@ -40,6 +40,8 @@
   "common.follow.idPlaceholder": "64 lettere e cifre",
   "common.follow.idInvalid": "Un ID è composto da 64 caratteri: cifre e lettere dalla a alla f.",
   "common.follow.spaceNote": "In questo spazio il nodo conserva, a beneficio di tutti, frammenti dei file del catalogo. Puoi cercare nel catalogo e leggerlo anche senza offrire spazio.",
+  "common.follow.readOnly": "Puoi leggere solo ciò che conservano altri nodi",
+  "common.follow.readOnlyText": "Questo nodo non conserva nulla del catalogo. Se un file è presente in troppo pochi nodi, non potrai aprirlo. Puoi offrire spazio anche in seguito, dalla pagina del catalogo.",
   "common.follow.submit": "Segui",
   "common.follow.done": "Ora segui il catalogo. I file compariranno appena un altro nodo li invia. Quelli aggiunti in seguito aspetteranno la tua approvazione.",
   "common.table.columns": "Scegli le colonne",

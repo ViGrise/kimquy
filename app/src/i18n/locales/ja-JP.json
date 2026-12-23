@@ -36,6 +36,8 @@
   "common.follow.idPlaceholder": "64文字の英数字",
   "common.follow.idInvalid": "IDは、0～9の数字とa～fの英字からなる64文字です。",
   "common.follow.spaceNote": "提供した容量は、カタログのファイルのピースをみんなのために保管するのに使われます。提供しなくても、カタログの検索と閲覧はできます。",
+  "common.follow.readOnly": "読めるのは、ほかのノードが保管しているものだけです",
+  "common.follow.readOnlyText": "このノードはカタログのデータを保管しません。ファイルを持つノードが足りないと、そのファイルは開けません。容量は、あとからカタログのページで提供できます。",
   "common.follow.submit": "フォロー",
   "common.follow.done": "フォローしました。ファイルは、ほかのノードから情報が届くと表示されます。今後追加されるファイルは、承認するまで保留されます。",
   "common.table.columns": "表示する列を選択",

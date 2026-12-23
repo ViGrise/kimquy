@@ -38,6 +38,8 @@
   "common.follow.idPlaceholder": "64 Buchstaben und Ziffern",
   "common.follow.idInvalid": "Eine ID besteht aus 64 Zeichen: Ziffern und Buchstaben von a bis f.",
   "common.follow.spaceNote": "Hier liegen Teile der Dateien für alle bereit. Durchsuchen und lesen kannst du den Katalog auch ohne Speicherplatz.",
+  "common.follow.readOnly": "Du liest nur, was andere Knoten aufbewahren",
+  "common.follow.readOnlyText": "Dieser Knoten bewahrt nichts vom Katalog auf. Haben zu wenige andere Knoten eine Datei, kannst du sie nicht öffnen. Speicherplatz kannst du auch später auf der Seite des Katalogs bereitstellen.",
   "common.follow.submit": "Folgen",
   "common.follow.done": "Du folgst dem Katalog. Die Dateien erscheinen, sobald ein anderer Knoten die Liste geschickt hat. Später hinzugefügte Dateien warten auf dich.",
   "common.table.columns": "Spalten auswählen",

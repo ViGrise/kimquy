@@ -38,6 +38,8 @@
   "common.follow.idPlaceholder": "64 harf ve rakam",
   "common.follow.idInvalid": "Kimlik, rakamlardan ve a-f arası harflerden oluşan 64 karakterdir.",
   "common.follow.spaceNote": "Bu alanda, katalogdaki dosyaların parçaları herkes için saklanır. Alan ayırmasanız da katalogda arama yapabilir, dosyaları okuyabilirsiniz.",
+  "common.follow.readOnly": "Yalnızca başka düğümlerin sakladıklarını okuyabilirsiniz",
+  "common.follow.readOnlyText": "Bu düğüm kataloğun hiçbir parçasını saklamaz. Bir dosya çok az düğümde varsa onu açamazsınız. Daha sonra kataloğun sayfasından alan ayırabilirsiniz.",
   "common.follow.submit": "Takip et",
   "common.follow.done": "Katalog takip ediliyor. Dosya listesi başka bir düğümden gelince görünür. Sonradan eklenen dosyalar onayınızı bekler.",
   "common.table.columns": "Sütunları seç",

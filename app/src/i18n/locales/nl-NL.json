@@ -38,6 +38,8 @@
   "common.follow.idPlaceholder": "64 letters en cijfers",
   "common.follow.idInvalid": "Een ID bestaat uit 64 tekens: cijfers en de letters a tot en met f.",
   "common.follow.spaceNote": "In deze ruimte bewaar je fragmenten van de bestanden, zodat ze voor iedereen behouden blijven. Ook als je geen ruimte beschikbaar stelt, kun je de catalogus doorzoeken en lezen.",
+  "common.follow.readOnly": "Je leest alleen wat andere nodes bewaren",
+  "common.follow.readOnlyText": "Deze node bewaart niets van de catalogus. Hebben te weinig andere nodes een bestand, dan kun je het niet openen. Je kunt later nog ruimte beschikbaar stellen op de pagina van de catalogus.",
   "common.follow.submit": "Volgen",
   "common.follow.done": "Je volgt de catalogus. De bestanden verschijnen zodra een andere node de lijst heeft gestuurd. Bestanden die later bijkomen, keur je eerst zelf goed.",
   "common.table.columns": "Kolommen kiezen",

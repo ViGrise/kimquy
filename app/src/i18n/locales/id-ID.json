@@ -36,6 +36,8 @@
   "common.follow.idPlaceholder": "64 huruf dan angka",
   "common.follow.idInvalid": "ID terdiri dari 64 karakter: angka dan huruf a sampai f.",
   "common.follow.spaceNote": "Ruang ini dipakai untuk menyimpan potongan file katalog bagi semua orang. Tanpa menyediakan ruang pun, Anda tetap bisa mencari dan membaca isinya.",
+  "common.follow.readOnly": "Anda hanya bisa membaca yang disimpan node lain",
+  "common.follow.readOnlyText": "Node ini tidak menyimpan bagian apa pun dari katalog. Jika terlalu sedikit node lain yang punya suatu file, file itu tidak bisa dibuka. Anda bisa menyediakan ruang nanti di halaman katalog.",
   "common.follow.submit": "Ikuti",
   "common.follow.done": "Katalog diikuti. File akan muncul setelah dikirim oleh node lain. File yang ditambahkan nanti menunggu persetujuan Anda.",
   "common.table.columns": "Pilih kolom",

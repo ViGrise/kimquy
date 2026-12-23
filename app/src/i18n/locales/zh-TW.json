@@ -36,6 +36,8 @@
   "common.follow.idPlaceholder": "64 個英數字元",
   "common.follow.idInvalid": "ID 共 64 個字元，只包含數字和 a 到 f 的字母。",
   "common.follow.spaceNote": "這些空間會用來為大家保存目錄裡的檔案片段。就算不提供空間，也能搜尋和讀取目錄。",
+  "common.follow.readOnly": "您只能讀取其他節點保存的內容",
+  "common.follow.readOnlyText": "這個節點不保存目錄的任何片段。如果保存某個檔案的節點太少，您就無法開啟它。之後可以在目錄頁面提供空間。",
   "common.follow.submit": "追蹤",
   "common.follow.done": "已開始追蹤。收到其他節點傳來的目錄後，就會顯示檔案。之後新增的檔案會先等你核准。",
   "common.table.columns": "選擇欄位",
