@@ -2,15 +2,12 @@ import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { FollowButton } from "@/components/FollowButton"
 import { JoinForm } from "@/components/JoinForm"
-import { PieceBar } from "@/components/PieceBar"
 import {
   Empty,
   Note,
   Page,
   Panel,
   PanelTitle,
-  Pill,
-  Placeholder,
   Table,
   buttonClassName,
   td,
@@ -96,17 +93,7 @@ export default function OverviewPage() {
           }
         />
       </dl>
-      <div className='flex flex-wrap gap-2.5'>
-        <Panel className='flex-[3_1_440px]'>
-          <PanelTitle note={t("overview.health.note")}>{t("overview.health.title")}</PanelTitle>
-          <div className='flex flex-col gap-3'>
-            {content.map((catalog) => (
-              <CatalogHealth key={catalog.id} catalog={catalog} status={statuses[catalog.id]} />
-            ))}
-          </div>
-        </Panel>
-        <Attention catalogs={content} statuses={statuses} />
-      </div>
+      <Attention catalogs={content} statuses={statuses} />
       <Panel>
         <PanelTitle>{t("overview.activity.title")}</PanelTitle>
         {overview.activity.length === 0 ? (
@@ -143,40 +130,6 @@ export default function OverviewPage() {
   )
 }
 
-function CatalogHealth({ catalog, status }: { catalog: Catalog; status: Status | undefined }) {
-  const { t } = useTranslation()
-  const state = status && health(status)
-  return (
-    <Link to={catalogPath(catalog.id)} className='flex flex-col gap-1'>
-      <span className='flex items-center justify-between gap-3'>
-        <strong className='min-w-0 truncate font-semibold'>
-          {catalogName(catalog, catalog.id)}
-        </strong>
-        <span className='flex items-center gap-3'>
-          {status?.weakest && (
-            <span className='text-sm whitespace-nowrap text-muted'>
-              {t("overview.health.live", {
-                live: status.weakest.live,
-                all: status.piecesPerGroup,
-              })}
-            </span>
-          )}
-          <Pill tone={state?.tone ?? "quiet"}>
-            {state
-              ? t(`common.health.${state.state}`, { count: state.missing })
-              : t("common.health.checking")}
-          </Pill>
-        </span>
-      </span>
-      {status && state ? (
-        <PieceBar status={status} tone={state.tone} />
-      ) : (
-        <Placeholder className='h-2.5 w-full' />
-      )}
-    </Link>
-  )
-}
-
 function Attention({
   catalogs,
   statuses,
@@ -185,6 +138,11 @@ function Attention({
   statuses: Record<string, Status | undefined>
 }) {
   const { t } = useTranslation()
+  const checking = catalogs.filter((c) => !statuses[c.id]).length
+  const healthy = catalogs.filter((c) => {
+    const status = statuses[c.id]
+    return status && health(status).tone === "good"
+  }).length
   const notes = catalogs.flatMap((catalog) => {
     const status = statuses[catalog.id]
     if (!status?.weakest) return []
@@ -212,10 +170,9 @@ function Attention({
     return [{ id: catalog.id, tone: tone as "warn" | "bad", title, text, act: lost || missing > 0 }]
   })
   return (
-    <Panel className='flex-[2_1_320px]'>
+    <Panel>
       <PanelTitle>{t("overview.attention.title")}</PanelTitle>
       <div className='flex flex-col gap-2'>
-        {notes.length === 0 && <p className='text-muted'>{t("overview.attention.none")}</p>}
         {notes.map((note) => (
           <Note key={note.id} tone={note.tone} title={note.title}>
             <p>{note.text}</p>
@@ -228,6 +185,13 @@ function Attention({
             )}
           </Note>
         ))}
+        <p className='text-sm text-muted'>
+          {healthy > 0 && t("overview.attention.healthy", { count: healthy })}{" "}
+          {checking > 0 && t("overview.attention.checking", { count: checking })}{" "}
+          <Link to={ROUTER.CATALOGS} className='font-semibold text-forest-600'>
+            {t("overview.attention.all")}
+          </Link>
+        </p>
       </div>
     </Panel>
   )
@@ -265,7 +229,13 @@ function ActivityRow({ activity, catalog }: { activity: Activity; catalog: Catal
           <span className='wrap-anywhere'>{text}</span>
         </span>
       </th>
-      <td className={td}>{catalogName(catalog, activity.catalog)}</td>
+      <td className={td}>
+        {activity.catalog && (
+          <Link to={catalogPath(activity.catalog)} className='hover:text-forest-600'>
+            {catalogName(catalog, activity.catalog)}
+          </Link>
+        )}
+      </td>
       <td className={`${td} whitespace-nowrap text-muted`}>{ago(activity.time)}</td>
     </tr>
   )

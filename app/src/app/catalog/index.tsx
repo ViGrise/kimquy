@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useParams } from "react-router"
 import { FileActions } from "@/components/FileActions"
-import { PieceGrid } from "@/components/PieceBar"
+import { PieceGrid } from "@/components/PieceGrid"
 import { SpaceSlider, nearestStop } from "@/components/SpaceSlider"
 import {
   ActionButton,
@@ -41,7 +41,7 @@ export default function CatalogPage() {
   const copy = useCopy()
   const catalog = overview.catalogs.find((c) => c.id === id)
   const [leaving, setLeaving] = useState(false)
-  const back = { to: ROUTER.EXPLORE, text: t("explore.title") }
+  const back = { to: ROUTER.CATALOGS, text: t("catalogs.title") }
   if (!catalog) {
     return (
       <Page title={t("catalog.notFollowed")} back={back}>
@@ -219,7 +219,7 @@ function YourPart({ catalog }: { catalog: Catalog }) {
             change={(on) =>
               set.mutate({
                 options: { "sharing.reads": on },
-                done: on ? t("common.sharing.readsOn") : t("common.sharing.readsOff"),
+                done: on ? t("catalog.part.shareOn") : t("catalog.part.shareOff"),
               })
             }
           />
@@ -330,7 +330,7 @@ function LeaveDialog({ catalog, close }: { catalog: Catalog; close: () => void }
           look='danger'
           action={async () => {
             await unfollow.mutateAsync({ catalog: catalog.id, done: t("catalog.leave.done") })
-            navigate(ROUTER.EXPLORE)
+            navigate(ROUTER.CATALOGS)
           }}
         >
           {t("catalog.unfollow")}

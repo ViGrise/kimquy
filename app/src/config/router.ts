@@ -5,7 +5,7 @@ export enum ROUTER {
   OVERVIEW_ALIAS = "/overview",
   EXPLORE = "/explore",
   CATALOG = "/catalog/:id",
-  STORAGE = "/storage",
+  CATALOGS = "/catalogs",
   PUBLISHING = "/publishing",
   NETWORK = "/network",
   SETTINGS = "/settings",
@@ -27,8 +27,8 @@ export interface NavItem {
 /** The pages in the sidebar, in order. */
 export const NAV: NavItem[] = [
   { to: ROUTER.OVERVIEW, name: "layout.nav.overview", icon: "grid", also: [ROUTER.OVERVIEW_ALIAS] },
-  { to: ROUTER.EXPLORE, name: "layout.nav.explore", icon: "search", also: [ROUTER.CATALOG] },
-  { to: ROUTER.STORAGE, name: "layout.nav.storage", icon: "disk" },
+  { to: ROUTER.EXPLORE, name: "layout.nav.explore", icon: "search" },
+  { to: ROUTER.CATALOGS, name: "layout.nav.catalogs", icon: "list", also: [ROUTER.CATALOG] },
   { to: ROUTER.PUBLISHING, name: "layout.nav.publishing", icon: "folder" },
   { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes" },
   { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear" },

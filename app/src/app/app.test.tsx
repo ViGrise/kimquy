@@ -5,6 +5,7 @@ import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
 import type { Overview, Status } from "@/services/node/node.type"
+import { useTableStore } from "@/stores/useTableStore"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
@@ -39,7 +40,10 @@ const show = (client: Client, path = "/") => {
 
 const sent = (asked: Asked[], method: string) => asked.filter(([m]) => m === method).at(-1)?.[1]
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useTableStore.setState({ views: {} })
+})
 
 test("following a catalog sends its ID and the space chosen", async () => {
   const [client, asked] = recording()
@@ -89,7 +93,8 @@ test("a switch moves at once, and goes back when the node refuses the change", a
           })
         : sample.call(method, params),
   })
-  show(client, "/storage")
+  show(client, "/catalogs")
+  fireEvent.click(await screen.findByRole("button", { name: "Sharing settings" }))
   const healing = await screen.findByRole("switch", { name: "Rebuild lost pieces" })
   expect(healing.getAttribute("aria-checked")).toBe("true")
   fireEvent.click(healing)
@@ -102,13 +107,13 @@ test("a switch moves at once, and goes back when the node refuses the change", a
 
 test("links change the address without loading the page again, and back returns", async () => {
   const [client, asked] = recording()
-  show(client, "/storage")
+  show(client, "/catalogs")
   fireEvent.click(await screen.findByRole("link", { name: "Network" }))
   expect(await screen.findByRole("heading", { name: "Network", level: 1 })).toBeTruthy()
   expect(window.location.pathname).toBe("/network")
   expect(asked.filter(([method]) => method === "state")).toHaveLength(1)
   act(() => window.history.back())
-  expect(await screen.findByRole("heading", { name: "Storage", level: 1 })).toBeTruthy()
+  expect(await screen.findByRole("heading", { name: "Catalogs", level: 1 })).toBeTruthy()
 })
 
 test("only files that show something offer to open", async () => {
@@ -118,6 +123,34 @@ test("only files that show something offer to open", async () => {
     within((await screen.findByRole("rowheader", { name })).closest("tr") as HTMLElement)
   expect((await row(/reel 1\.mp4/)).getByRole("button", { name: "Open" })).toBeTruthy()
   expect((await row(/reel-viewer\.zip/)).queryByRole("button", { name: "Open" })).toBeNull()
+})
+
+const columnOf = (table: HTMLElement, name: string) => {
+  const headers = within(table).getAllByRole("columnheader")
+  const at = headers.findIndex((header) => header.textContent === name)
+  return within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.children[at]?.textContent)
+}
+
+test("a table sorts by the column clicked and remembers the columns shown", async () => {
+  const [client] = recording()
+  show(client, "/catalogs")
+  const table = await screen.findByRole("table")
+  fireEvent.click(within(table).getByRole("button", { name: "Held" }))
+  // 7.6 GB stands before 12.9 GB: sizes sort as numbers and not as text.
+  expect(columnOf(table, "Held").slice(0, 4)).toEqual(["0 B", "3.1 GB", "7.6 GB", "12.9 GB"])
+  fireEvent.click(within(table).getByRole("button", { name: "Held" }))
+  expect(columnOf(table, "Held")[0]).toBe("62.1 GB")
+  fireEvent.click(within(table).getByRole("button", { name: "Choose columns" }))
+  fireEvent.click(screen.getByRole("checkbox", { name: "Role" }))
+  expect(within(table).queryByRole("button", { name: "Role" })).toBeNull()
+  cleanup()
+  show(client, "/catalogs")
+  const again = await screen.findByRole("table")
+  expect(within(again).queryByRole("button", { name: "Role" })).toBeNull()
+  expect(columnOf(again, "Held")[0]).toBe("62.1 GB")
 })
 
 test("a missing value sorts last in both directions", () => {

@@ -35,8 +35,7 @@
       "healthy": "Healthy"
     },
     "pieces": {
-      "grid": "{{live}} of {{all}} pieces live",
-      "bar": "{{live}} of {{all}} pieces live, {{target}} to keep"
+      "grid": "{{live}} of {{all}} pieces live"
     },
     "file": {
       "download": "Download",
@@ -61,10 +60,6 @@
     "table": {
       "columns": "Choose columns",
       "reset": "Reset columns"
-    },
-    "sharing": {
-      "readsOn": "Files you read are shared.",
-      "readsOff": "Your reads stay private."
     }
   },
   "layout": {
@@ -73,10 +68,10 @@
       "label": "Main",
       "overview": "Overview",
       "explore": "Explore",
+      "catalogs": "Catalogs",
       "publishing": "Publishing",
       "network": "Network",
-      "settings": "Settings",
-      "storage": "Storage"
+      "settings": "Settings"
     },
     "state": {
       "looking": "Looking for the node",
@@ -166,7 +161,11 @@
       "shareText": "Share the catalog ID or this node’s invite, so others can give it space.",
       "holdersText": "Files still rebuild from any {{needed}} pieces. Give it more space, or tell others about it.",
       "rebuildingText": "Holders are restoring the pieces they lost. Nothing to do.",
-      "none": "Nothing. Every catalog checked is healthy."
+      "healthy_one": "{{count, number}} catalog is healthy.",
+      "healthy_other": "{{count, number}} catalogs are healthy.",
+      "checking_one": "{{count, number}} is still being checked.",
+      "checking_other": "{{count, number}} are still being checked.",
+      "all": "See all catalogs"
     },
     "activity": {
       "title": "Recent activity",
@@ -198,34 +197,25 @@
       "followTitle": "Follow a catalog, or publish your own",
       "followText": "A catalog lists files with their licenses. Following one lets you search and read it, and the space you give it helps keep it.",
       "create": "Create a catalog"
-    },
-    "health": {
-      "title": "Catalog health",
-      "note": "Live pieces of the weakest file. The line marks how many to keep.",
-      "live": "{{live}} of {{all}}"
     }
   },
   "explore": {
     "title": "Explore",
-    "note": "Search runs on your node. No other node sees what you look for.",
+    "note": "Find files in what you follow, and catalogs to follow. Search runs on your node, and no other node sees what you look for.",
     "followById": "Follow by ID",
     "search": "Search",
     "searchPlaceholder": "Titles, authors, text of files you keep whole",
     "show": "Show",
-    "catalogs": "Catalogs",
+    "catalogs": "Catalogs to follow",
     "files": "Files",
     "loadingCatalogs": "Loading the catalogs",
     "searching": "Searching",
     "about": {
-      "listedBy": "Listed by {{directory}}",
-      "published": "Published by this node",
-      "directory": "A directory of catalogs",
-      "blocklist": "A list of blocked files",
-      "waiting": "Waiting for another node to send it"
+      "listedBy": "Listed by {{directory}}"
     },
     "noCatalogMatch": "No catalog matches",
     "noCatalogMatchText": "Try other words, or look for files.",
-    "noCatalogs": "No catalogs yet",
+    "noCatalogs": "No other catalogs to follow",
     "noCatalogsText": "Follow a catalog by its ID. Following a directory brings the catalogs it lists here.",
     "ask": "What are you looking for?",
     "askText": "Type words from a title, an author or a description in the catalogs you follow.",
@@ -240,9 +230,8 @@
       "license": "License",
       "size": "Size",
       "read": "Read",
-      "entries": "Entries"
-    },
-    "following": "Following"
+      "directory": "Listed by"
+    }
   },
   "catalog": {
     "notFollowed": "Not followed",
@@ -286,8 +275,10 @@
       "lockNote": "Files the publisher adds wait until you approve them. Files it removes go at once.",
       "lockOn": "New files wait for you.",
       "lockOff": "New files are taken without asking.",
-      "share": "Share files you read",
-      "shareNote": "Others can fetch them from you, and see which"
+      "share": "Share files you read from this catalog",
+      "shareNote": "Others can fetch them from you, and see which",
+      "shareOn": "Files you read from this catalog are shared.",
+      "shareOff": "What you read from this catalog stays private."
     },
     "waiting": {
       "title_one": "{{count, number}} new file waits for you",
@@ -449,6 +440,53 @@
         "removed": "The block is lifted."
       }
     }
+  },
+  "catalogs": {
+    "title": "Catalogs",
+    "note": "What you follow and publish. Everything the node holds is in {{store}}.",
+    "held": "{{used}} held",
+    "free": "{{free}} of the {{given}} you give is free",
+    "empty": "You follow no catalog yet",
+    "bar_one": "{{used}} held in {{count, number}} catalog",
+    "bar_other": "{{used}} held in {{count, number}} catalogs",
+    "ownFiles": "Your own files",
+    "column": {
+      "catalog": "Catalog",
+      "role": "Role",
+      "health": "Health",
+      "live": "Live pieces",
+      "holders": "Holders",
+      "entries": "Entries",
+      "held": "Held",
+      "given": "You give"
+    },
+    "waiting_one": "{{count, number}} to approve",
+    "waiting_other": "{{count, number}} to approve",
+    "live": "{{live}} of {{all}}",
+    "role": {
+      "publisher": "Publisher",
+      "follower": "Following",
+      "directory": "Directory",
+      "blocklist": "Blocklist",
+      "waiting": "Waiting for it"
+    }
+  },
+  "sharing": {
+    "title": "Sharing",
+    "open": "Sharing settings",
+    "note": "For every catalog. The page of a catalog can set its own.",
+    "reads": "Share files you read",
+    "readsNote": "Uses up to {{cache}}. Others can see which files.",
+    "readsOn": "Files you read are shared.",
+    "readsOff": "Your reads stay private.",
+    "healing": "Rebuild lost pieces",
+    "healingNote": "Puts back pieces whose holders went away",
+    "healingOn": "The node rebuilds lost pieces.",
+    "healingOff": "The node leaves rebuilding to others.",
+    "bittorrent": "Use BitTorrent",
+    "bittorrentNote": "Reads from swarms and seeds what you hold. A swarm shows this computer’s IP address to everyone in it.",
+    "bittorrentOn": "The node joins swarms.",
+    "bittorrentOff": "The node leaves every swarm."
   },
   "publishing": {
     "title": "Publishing",
@@ -667,35 +705,6 @@
       "refused": "The node would refuse this file",
       "saved": "The settings file is saved.",
       "discard": "Discard changes"
-    }
-  },
-  "storage": {
-    "title": "Storage",
-    "note": "Everything the node holds is in {{store}}.",
-    "held": "{{used}} held",
-    "free": "{{free}} of the {{given}} you give is free",
-    "empty": "Nothing is held yet",
-    "bar_one": "{{used}} held in {{count, number}} catalog",
-    "bar_other": "{{used}} held in {{count, number}} catalogs",
-    "ownFiles": "Your own files",
-    "change": "Change",
-    "open": "Open",
-    "column": {
-      "held": "Held",
-      "given": "You give",
-      "space": "Space"
-    },
-    "sharing": {
-      "title": "Sharing",
-      "readsNote": "Uses up to {{cache}}. Others can see which files.",
-      "healing": "Rebuild lost pieces",
-      "healingNote": "Puts back pieces whose holders went away",
-      "healingOn": "The node rebuilds lost pieces.",
-      "healingOff": "The node leaves rebuilding to others.",
-      "bittorrent": "Use BitTorrent",
-      "bittorrentNote": "Reads from swarms and seeds what you hold. A swarm shows this computer’s IP address to everyone in it.",
-      "bittorrentOn": "The node joins swarms.",
-      "bittorrentOff": "The node leaves every swarm."
     }
   }
 }

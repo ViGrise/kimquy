@@ -56,7 +56,10 @@ export default function PublishingPage() {
                   key={catalog.id}
                   className='flex items-center justify-between gap-4 border-b border-line-soft py-1.5 last:border-0'
                 >
-                  <Link to={catalogPath(catalog.id)} className='font-semibold underline'>
+                  <Link
+                    to={catalogPath(catalog.id)}
+                    className='font-semibold hover:text-forest-600'
+                  >
                     {catalogName(catalog, catalog.id)}
                   </Link>
                   <span className='text-muted'>

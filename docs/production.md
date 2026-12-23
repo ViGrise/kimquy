@@ -179,7 +179,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 
 ## Web interface
 
-The [desktop app](installation.md#desktop-app) and the web interface show the same pages: the health of each catalog, search, storage, publishing, the network and every option. The settings page shows the options by group, each with what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and edits the whole configuration file as text: the node checks the text as the configuration loader does and saves it only when it accepts it. `kimquy run` serves the web interface where `web.listen` says:
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing, the network and every option. The header of a table sorts it and chooses its columns, which each browser or app remembers. The settings page shows the options by group, each with what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and edits the whole configuration file as text: the node checks the text as the configuration loader does and saves it only when it accepts it. `kimquy run` serves the web interface where `web.listen` says:
 
 ```toml
 [web]

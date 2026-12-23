@@ -5,24 +5,24 @@ import { FileActions } from "@/components/FileActions"
 import { FollowButton } from "@/components/FollowButton"
 import {
   Button,
+  type Column,
+  DataTable,
   Empty,
   Icon,
   Loading,
   Page,
   Panel,
-  Pill,
   Problem,
   Segmented,
-  Table,
-  td,
-  th,
 } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { useListed } from "@/services/catalogs/catalogs.hook"
+import type { ListedCatalog } from "@/services/catalogs/catalogs.type"
 import { useNode } from "@/services/node/node.hook"
 import { useSearch } from "@/services/search/search.hook"
+import type { FileHit } from "@/services/search/search.type"
 import { catalogName } from "@/utils/catalog"
-import { license, number, size } from "@/utils/format"
+import { license, size } from "@/utils/format"
 
 type Kind = "catalogs" | "files"
 
@@ -77,48 +77,20 @@ export default function ExplorePage() {
   )
 }
 
-interface Row {
-  id: string
-  name: string
-  about: string
-  entries?: number
-  followed: boolean
-}
-
 function Catalogs({ words }: { words: string }) {
   const { t } = useTranslation()
   const { overview } = useNode()
   const listed = useListed()
-  const own: Row[] = overview.catalogs.map((c) => ({
-    id: c.id,
-    name: catalogName(c, c.id),
-    about: c.published
-      ? t("explore.about.published")
-      : c.kind === "directory"
-        ? t("explore.about.directory")
-        : c.kind === "blocklist"
-          ? t("explore.about.blocklist")
-          : c.name
-            ? ""
-            : t("explore.about.waiting"),
-    entries: c.name ? c.entries : undefined,
-    followed: true,
-  }))
-  const known = new Set(own.map((c) => c.id))
-  const others: Row[] = (listed.data ?? [])
-    .filter((c) => !known.has(c.id))
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      about: c.description ?? t("explore.about.listedBy", { directory: c.directory }),
-      followed: false,
-    }))
+  const known = new Set(overview.catalogs.map((c) => c.id))
   const wanted = words.toLowerCase()
-  const rows = [...own, ...others].filter(
-    (row) => !wanted || `${row.name} ${row.about}`.toLowerCase().includes(wanted),
+  const rows = (listed.data ?? []).filter(
+    (c) =>
+      !known.has(c.id) &&
+      (!wanted || `${c.name} ${c.description ?? ""}`.toLowerCase().includes(wanted)),
   )
+  if (listed.error) return <Problem>{listed.error.message}</Problem>
+  if (listed.isPending) return <Loading text={t("explore.loadingCatalogs")} />
   if (rows.length === 0) {
-    if (listed.isPending) return <Loading text={t("explore.loadingCatalogs")} />
     return (
       <Empty title={words ? t("explore.noCatalogMatch") : t("explore.noCatalogs")}>
         <p className='text-muted'>
@@ -127,48 +99,43 @@ function Catalogs({ words }: { words: string }) {
       </Empty>
     )
   }
+  const columns: Column<ListedCatalog>[] = [
+    {
+      id: "name",
+      name: t("explore.column.catalog"),
+      value: (c) => c.name,
+      cell: (c) => (
+        <>
+          {c.name}
+          {c.description && (
+            <span className='block text-sm font-normal text-muted'>{c.description}</span>
+          )}
+        </>
+      ),
+      className: "w-[56%]",
+    },
+    {
+      id: "directory",
+      name: t("explore.column.directory"),
+      value: (c) => c.directory,
+      cell: (c) => c.directory,
+    },
+    {
+      id: "follow",
+      name: t("explore.column.follow"),
+      number: true,
+      cell: (c) => <FollowButton catalog={c} text={t("common.follow.submit")} />,
+    },
+  ]
   return (
-    <Table minWidth={620}>
-      <thead>
-        <tr>
-          <th scope='col' className={`${th} w-[60%]`}>
-            {t("explore.column.catalog")}
-          </th>
-          <th scope='col' className={`${th} text-right`}>
-            {t("explore.column.entries")}
-          </th>
-          <th scope='col' className={`${th} text-right`}>
-            {t("explore.column.follow")}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id}>
-            <th scope='row' className={`${td} text-left`}>
-              {row.followed ? (
-                <Link to={catalogPath(row.id)} className='font-semibold underline'>
-                  {row.name}
-                </Link>
-              ) : (
-                <span className='font-semibold'>{row.name}</span>
-              )}
-              <span className='block text-sm font-normal text-muted'>{row.about}</span>
-            </th>
-            <td className={`${td} text-right tabular-nums`}>
-              {row.entries === undefined ? "–" : number(row.entries)}
-            </td>
-            <td className={`${td} text-right`}>
-              {row.followed ? (
-                <Pill tone='good'>{t("explore.following")}</Pill>
-              ) : (
-                <FollowButton catalog={row} text={t("common.follow.submit")} />
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+    <DataTable
+      id='listed'
+      columns={columns}
+      rows={rows}
+      rowKey={(c) => c.id}
+      sort={{ column: "name", down: false }}
+      minWidth={560}
+    />
   )
 }
 
@@ -193,55 +160,62 @@ function Files({ words }: { words: string }) {
       </Empty>
     )
   }
+  const nameOf = (id: string) =>
+    catalogName(
+      overview.catalogs.find((c) => c.id === id),
+      id,
+    )
+  const columns: Column<FileHit>[] = [
+    {
+      id: "file",
+      name: t("explore.column.file"),
+      value: (hit) => hit.title,
+      cell: (hit) => hit.title,
+      className: "w-[40%]",
+    },
+    {
+      id: "catalog",
+      name: t("explore.column.catalog"),
+      value: (hit) => nameOf(hit.catalog),
+      cell: (hit) => (
+        <Link to={catalogPath(hit.catalog)} className='hover:text-forest-600'>
+          {nameOf(hit.catalog)}
+        </Link>
+      ),
+    },
+    {
+      id: "license",
+      name: t("explore.column.license"),
+      value: (hit) => license(hit.license),
+      cell: (hit) => license(hit.license),
+    },
+    {
+      id: "size",
+      name: t("explore.column.size"),
+      number: true,
+      value: (hit) => hit.size,
+      cell: (hit) => size(hit.size),
+    },
+    {
+      id: "read",
+      name: t("explore.column.read"),
+      number: true,
+      cell: (hit) => <FileActions content={hit.content} path={hit.path} />,
+    },
+  ]
   return (
     <div
       className={found.isPlaceholderData ? "opacity-60" : undefined}
       aria-busy={found.isFetching}
     >
       <p className='mb-2 text-sm text-muted'>{t("explore.found", { count: hits.length })}</p>
-      <Table minWidth={720}>
-        <thead>
-          <tr>
-            <th scope='col' className={`${th} w-[44%]`}>
-              {t("explore.column.file")}
-            </th>
-            <th scope='col' className={th}>
-              {t("explore.column.license")}
-            </th>
-            <th scope='col' className={`${th} text-right`}>
-              {t("explore.column.size")}
-            </th>
-            <th scope='col' className={`${th} text-right`}>
-              {t("explore.column.read")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {hits.map((hit) => (
-            <tr key={`${hit.catalog} ${hit.content}`}>
-              <th scope='row' className={`${td} text-left`}>
-                <span className='font-semibold wrap-anywhere'>{hit.title}</span>
-                <Link
-                  to={catalogPath(hit.catalog)}
-                  className='block text-sm font-normal text-muted hover:underline'
-                >
-                  {catalogName(
-                    overview.catalogs.find((c) => c.id === hit.catalog),
-                    hit.catalog,
-                  )}
-                </Link>
-              </th>
-              <td className={td}>{license(hit.license)}</td>
-              <td className={`${td} text-right whitespace-nowrap tabular-nums`}>
-                {size(hit.size)}
-              </td>
-              <td className={`${td} text-right`}>
-                <FileActions content={hit.content} path={hit.path} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
+      <DataTable
+        id='found'
+        columns={columns}
+        rows={hits}
+        rowKey={(hit) => `${hit.catalog} ${hit.content}`}
+        minWidth={720}
+      />
     </div>
   )
 }
