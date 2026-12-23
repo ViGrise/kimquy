@@ -4,6 +4,7 @@
 
 use std::error::Error;
 use std::fs;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use kimquy_bittorrent::{BitTorrentClient, BitTorrentOptions, BitTorrentSource, t
 use kimquy_catalog::{License, PublisherParams, RemovalReason};
 use kimquy_content::BlockSize;
 use kimquy_erasure::CodingParams;
-use kimquy_node::{FileInfo, Flow, Node, NodeConfig};
+use kimquy_node::{FileInfo, Flow, Node, NodeConfig, Route};
 use kimquy_sources::Source;
 
 const PIECE_LEN: usize = BlockSize::MIN.bytes();
@@ -87,17 +88,25 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
     let mut out = Vec::new();
     reader.read(&btih, 0..length, &mut out).map(|()| out)
   });
+  // The node's client is in the Mainline DHT, where strangers find it, too.
+  let reader_at = Some(Route::Direct(Ipv4Addr::LOCALHOST.into()));
   let mut seeding = None;
   while !read.is_finished() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     let details = node.file_transfer(content, Flow::Seeding)?;
     // The rate outlasts the peer, which leaves as soon as it has the file.
-    let seen = details.filter(|d| d.transfer.up > 0 && !d.peers.is_empty());
+    let seen =
+      details.filter(|d| d.transfer.up > 0 && d.peers.iter().any(|p| p.route == reader_at));
     seeding = seen.or(seeding);
   }
   let seeding = seeding.ok_or("the node was never seen to seed")?;
-  assert_eq!(seeding.peers.len(), 1, "{seeding:?}");
-  assert_eq!(seeding.peers[0].public_key, None);
+  let readers: Vec<_> = seeding
+    .peers
+    .iter()
+    .filter(|p| p.route == reader_at)
+    .collect();
+  assert_eq!(readers.len(), 1, "{seeding:?}");
+  assert_eq!(readers[0].public_key, None);
   assert_eq!(read.await??, text);
 
   node
