@@ -2,7 +2,7 @@
 
 Every behavior an operator or publisher may want to change is an option with a scope. Code never branches on a kind of node; a "public node" or a "relay-fronted node" is only a node whose options have those values.
 
-The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Options are in groups: `network`, `ip_data`, `storage`, `updates`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `web`, `audits`, `healing`, `blocklist`, `reputation`, `cache` and `search`, followed by the publisher parameters.
+The configuration file defaults to `~/kimquy/kimquy.toml`; see [installation](installation.md#store-folder-and-configuration-file) for the locations. [`config/kimquy.toml`](../config/kimquy.toml), which packages and images install as the first configuration, shows every operator option with its default. Elsewhere a node that finds no file writes this one at its first start, as does the first command that changes an option, with every option left out. Options are in groups: `network`, `ip_data`, `storage`, `updates`, `licenses`, `sources`, `bittorrent`, `sharing`, `serve`, `web`, `guest`, `compute`, `audits`, `healing`, `blocklist`, `reputation`, `cache`, `search` and `log`, followed by the publisher parameters.
 
 ```toml
 [network]

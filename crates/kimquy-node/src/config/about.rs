@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use super::options::{Kind, PLUGIN, spec};
 
-const EXAMPLE: &str = include_str!("../../../../config/kimquy.toml");
+pub(super) const EXAMPLE: &str = include_str!("../../../../config/kimquy.toml");
 
 /// The plugin name the example configuration uses for a source plugin.
 const EXAMPLE_PLUGIN: &str = "x-example";

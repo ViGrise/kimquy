@@ -89,6 +89,13 @@ pub enum Call {
     /// The whole file.
     text: String,
   },
+  /// Whether the node would accept these values, without setting them.
+  CheckOptions {
+    /// For this catalog; for the whole node when left out.
+    catalog: Option<String>,
+    /// Values by option name; `null` for the default.
+    options: BTreeMap<String, Value>,
+  },
   /// Changes options; `null` goes back to the default.
   SetOptions {
     /// For this catalog; for the whole node when left out.

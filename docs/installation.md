@@ -107,7 +107,7 @@ The store folder holds everything the node keeps, and the configuration file hol
 | Store folder | `~/kimquy/store` | `--store <folder>` or `KIMQUY_STORE` |
 | Configuration file | `~/kimquy/kimquy.toml` | `--config <file>` or `KIMQUY_CONFIG` |
 
-The home folder is `HOME`, or `USERPROFILE` when `HOME` is not set. A command-line option wins over the environment variable. When the configuration file does not exist, the node uses the built-in defaults. The layout of the store folder is in [storage](storage.md#store-folder), and the options are in [configuration](configuration.md).
+The home folder is `HOME`, or `USERPROFILE` when `HOME` is not set. A command-line option wins over the environment variable. When the configuration file does not exist, the node writes one that shows every option and sets none, so the built-in defaults hold. The layout of the store folder is in [storage](storage.md#store-folder), and the options are in [configuration](configuration.md).
 
 ## First run
 

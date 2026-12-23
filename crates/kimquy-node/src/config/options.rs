@@ -272,7 +272,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: |_| Value::None,
+    default: |config| Value::Flag(!config.relay_only().unwrap_or(false)),
   },
   // The proxy the HTTP source reaches servers through, such as Tor's SOCKS port.
   OptionSpec {
@@ -341,7 +341,7 @@ pub const OPTIONS: &[OptionSpec] = &[
     kind: Kind::Flag,
     catalog: true,
     file: true,
-    default: |_| Value::None,
+    default: |config| Value::Flag(!config.relay_only().unwrap_or(false)),
   },
   OptionSpec {
     name: "sources.iroh-blobs.fetch_for_readers",

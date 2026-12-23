@@ -218,6 +218,11 @@ fn the_example_configuration_shows_every_option_with_its_default() -> Result<(),
     let shown = config.global.get(&name);
     assert!(shown.is_some(), "{name} is missing");
     let default = (option.default)(&config);
+    let switch = option_info(&name).is_some_and(|info| info.kind == "flag");
+    assert!(
+      !switch || default != Value::None,
+      "{name} shows neither on nor off"
+    );
     if default != Value::None {
       assert_eq!(shown, Some(&default), "{name}");
     }

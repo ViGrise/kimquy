@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kimquy_api::{Api, Host, NodeState, Places, Restart, guest, http};
-use kimquy_node::{Guests, Node, NodeConfig};
+use kimquy_node::{Guests, Node, NodeConfig, NodeError};
 use kimquy_telemetry::{Logs, TERMINAL_ONLY};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
@@ -52,9 +52,10 @@ pub fn run(store: &Path, config_path: &Path, interval: u64, log: &LogArgs) -> Re
   if log.log_format == LogFormat::Text {
     println!("{BANNER}");
   }
+  let first = NodeConfig::write_first(config_path);
   let config = load_config(config_path)?;
   follow(&logs, &config, store)?;
-  log_places(config_path);
+  log_places(config_path, &first);
   if config.subscriptions().is_empty() {
     tracing::info!(
       "This node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"
@@ -112,18 +113,19 @@ fn follow(logs: &Logs, config: &NodeConfig, store: &Path) -> Result<(), String> 
 }
 
 /// Logs where the program works and what configures it.
-fn log_places(config: &Path) {
+fn log_places(config: &Path, first: &Result<bool, NodeError>) {
   match std::env::current_dir() {
     Ok(folder) => tracing::info!("Working directory {}", folder.display()),
     Err(error) => tracing::warn!("Working directory is unavailable: {error}"),
   }
-  if config.exists() {
-    tracing::info!("Using configuration file {}", config.display());
-  } else {
-    tracing::info!(
-      "No configuration file {}: every option has its default",
-      config.display()
-    );
+  let config = config.display();
+  match first {
+    Ok(false) => tracing::info!("Using configuration file {config}"),
+    Ok(true) => tracing::info!("Wrote a first configuration file {config}, which sets no option"),
+    Err(error) => tracing::warn!(
+      %error,
+      "No configuration file {config}, and none can be written: every option has its default"
+    ),
   }
 }
 

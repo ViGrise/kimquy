@@ -20,6 +20,34 @@ impl Host for Idle {
 }
 
 #[test]
+fn values_are_checked_as_they_are_typed_and_change_nothing() -> Result<(), Box<dyn Error>> {
+  let work = tempfile::tempdir()?;
+  let config = work.path().join("kimquy.toml");
+  let text = "[web]\nlisten = \"127.0.0.1:1\"\n";
+  fs::write(&config, text)?;
+  let places = Places {
+    store: work.path().join("store"),
+    config: config.clone(),
+  };
+  let api = Api::new(places, Arc::new(Idle));
+  let check = |name: &str, value: Value| -> Result<Value, Box<dyn Error>> {
+    let options = json!({ "method": "checkOptions", "params": { "options": { name: value } } });
+    Ok(api.call(serde_json::from_value(options)?)?["error"].clone())
+  };
+  assert_eq!(check("log.keep", json!(30))?, Value::Null);
+  assert_eq!(check("web.listen", Value::Null)?, Value::Null);
+  assert_eq!(
+    check("log.keep", json!("many"))?,
+    "log.keep must be a whole number of at least 1"
+  );
+  // A value may be good alone and wrong beside another option.
+  let taken = check("guest.listen", json!("127.0.0.1:1"))?;
+  assert!(taken.as_str().is_some_and(|why| why.contains("web.listen")));
+  assert_eq!(fs::read_to_string(&config)?, text);
+  Ok(())
+}
+
+#[test]
 fn a_switch_the_node_would_refuse_to_turn_says_why() -> Result<(), Box<dyn Error>> {
   let work = tempfile::tempdir()?;
   let config = work.path().join("kimquy.toml");

@@ -815,10 +815,7 @@ impl NodeConfig {
   /// `sources.<name>.enabled`, or by default whether the node has a public
   /// address.
   pub fn source_enabled(&self, name: &str, scope: Scope) -> Result<bool, NodeError> {
-    match self.get(&format!("sources.{name}.enabled"), scope)?.0 {
-      Value::Flag(on) => Ok(on),
-      _ => Ok(!self.relay_only()?),
-    }
+    self.flag(&format!("sources.{name}.enabled"), scope)
   }
 
   /// Whether the external source `name` may be used for `catalog` and

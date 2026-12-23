@@ -11,6 +11,7 @@ use kimquy_catalog::CatalogId;
 use kimquy_content::replace_file;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
+use super::about::EXAMPLE;
 use super::{NodeConfig, Value};
 use crate::NodeError;
 use crate::folder::settings::expand_home;
@@ -29,6 +30,17 @@ pub enum ConfigEdit {
   AddFolder(PathBuf, CatalogId, Option<String>),
   /// Stops publishing from a folder.
   RemoveFolder(PathBuf),
+}
+
+/// The first configuration file of a node: the example, which shows every
+/// option, with none of them set.
+fn first_text() -> String {
+  let lines = EXAMPLE.lines().map(|line| {
+    // Packages open the port the example sets; any free one does elsewhere.
+    let set = !line.is_empty() && !line.starts_with(['#', '[']);
+    format!("{}{line}\n", if set { "#" } else { "" })
+  });
+  lines.collect()
 }
 
 /// The text of the file at `path` with `edits` made.
@@ -64,7 +76,18 @@ impl NodeConfig {
     Self::parse(&edited(path, edits)?).map(|_| ())
   }
 
-  /// The text of the configuration file at `path`; empty when there is none.
+  /// Writes a first configuration file, which shows every option and sets
+  /// none, when there is no file at `path`. Returns whether it did.
+  pub fn write_first(path: &Path) -> Result<bool, NodeError> {
+    if path.exists() {
+      return Ok(false);
+    }
+    replace_file(path, first_text().as_bytes())?;
+    Ok(true)
+  }
+
+  /// The text of the configuration file at `path`; that of a first file when
+  /// there is none.
   pub fn text(path: &Path) -> Result<String, NodeError> {
     read(path)
   }
@@ -79,10 +102,11 @@ impl NodeConfig {
   }
 }
 
+/// The text of the file at `path`, or of a first one, which sets nothing.
 fn read(path: &Path) -> Result<String, NodeError> {
   match fs::read_to_string(path) {
     Ok(text) => Ok(text),
-    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(first_text()),
     Err(e) => Err(NodeError::Config(format!("{}: {e}", path.display()))),
   }
 }
@@ -240,17 +264,36 @@ mod tests {
   type TestResult = Result<(), Box<dyn std::error::Error>>;
 
   #[test]
-  fn changes_keep_what_the_operator_wrote() -> TestResult {
+  fn a_first_file_shows_every_option_sets_none_and_takes_changes() -> TestResult {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("sub/kimquy.toml");
+    assert!(NodeConfig::write_first(&path)?);
+    assert!(
+      !NodeConfig::write_first(&path)?,
+      "a file that is there stays"
+    );
+    let set = |config: &NodeConfig| -> Result<Vec<String>, NodeError> {
+      let shown = config.show(Scope::Global)?.into_iter();
+      let set = shown.filter(|(_, _, origin)| *origin != crate::Origin::Default);
+      Ok(set.map(|(name, ..)| name).collect())
+    };
+    assert_eq!(set(&NodeConfig::load(&path)?)?, Vec::<String>::new());
+    assert!(fs::read_to_string(&path)?.contains("\n#bind = "));
+
+    let keep = ConfigEdit::Set(None, "log.keep".into(), Value::Number(30));
+    assert_eq!(set(&NodeConfig::edit(&path, &[keep])?)?, ["log.keep"]);
+    assert!(fs::read_to_string(&path)?.contains("# How many of those files stay"));
+    Ok(())
+  }
+
+  #[test]
+  fn changes_keep_what_the_operator_wrote() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("kimquy.toml");
     let (first, second) = (CatalogId([1; 32]), CatalogId([2; 32]));
     let publish = folder.path().join("publish");
+    fs::write(&path, "# mine\n[serve]\npeer_rate = 10 # slow line\n")?;
     NodeConfig::edit(&path, &[ConfigEdit::Follow(first, 5)])?;
-    let written = format!(
-      "# mine\n[serve]\npeer_rate = 10 # slow line\n\n{}",
-      fs::read_to_string(&path)?
-    );
-    fs::write(&path, &written)?;
 
     let config = NodeConfig::edit(
       &path,

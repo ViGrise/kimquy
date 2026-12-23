@@ -184,6 +184,9 @@ fn run_node(
   app: &AppHandle,
   mut stopped: oneshot::Receiver<()>,
 ) -> Result<(), NodeError> {
+  if let Err(error) = NodeConfig::write_first(&places.config) {
+    tracing::warn!(%error, "A first configuration file cannot be written");
+  }
   let runtime = tokio::runtime::Builder::new_multi_thread()
     .enable_all()
     .build()?;

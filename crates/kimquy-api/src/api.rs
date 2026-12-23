@@ -140,6 +140,29 @@ fn option_value(name: &str, value: &Json) -> Result<Value, ApiError> {
   })
 }
 
+/// The changes that set `options`, for `catalog` or the whole node.
+fn option_edits(
+  catalog: Option<&str>,
+  options: &BTreeMap<String, Json>,
+) -> Result<Vec<ConfigEdit>, ApiError> {
+  let catalog = catalog.map(catalog_id).transpose()?;
+  let edit = |(name, value): (&String, &Json)| {
+    let value = option_value(name, value)?;
+    Ok(ConfigEdit::Set(catalog, name.clone(), value))
+  };
+  options.iter().map(edit).collect()
+}
+
+/// Whether the node accepts what was checked, and why it does not.
+fn verdict(refused: Option<ApiError>) -> Json {
+  let why = refused.map(|error| match error {
+    // Where the text came from is plain to the person who writes it.
+    ApiError::Node(NodeError::Config(why)) => why,
+    error => error.to_string(),
+  });
+  json!({ "ok": why.is_none(), "error": why })
+}
+
 impl Api {
   /// An interface to the node `host` runs at `places`.
   pub fn new(places: Places, host: Arc<dyn Host>) -> Self {
@@ -235,15 +258,19 @@ impl Api {
         )
       }
       Call::Restart => self.restart(),
-      Call::SetOptions { catalog, options } => self.set_options(catalog, &options),
+      Call::CheckOptions { catalog, options } => {
+        let checked = option_edits(catalog.as_deref(), &options)
+          .and_then(|edits| Ok(NodeConfig::check_edits(&self.places.config, &edits)?));
+        Ok(verdict(checked.err()))
+      }
+      Call::SetOptions { catalog, options } => {
+        self.change(&option_edits(catalog.as_deref(), &options)?)
+      }
       Call::ConfigText => Ok(json!({
         "path": self.places.config.to_string_lossy(),
         "text": NodeConfig::text(&self.places.config)?,
       })),
-      Call::CheckConfig { text } => Ok(match NodeConfig::parse(&text) {
-        Ok(_) => json!({ "ok": true, "error": null }),
-        Err(e) => json!({ "ok": false, "error": e.to_string() }),
-      }),
+      Call::CheckConfig { text } => Ok(verdict(NodeConfig::parse(&text).err().map(Into::into))),
       Call::WriteConfig { text } => {
         NodeConfig::replace(&self.places.config, &text)?;
         self.apply()
@@ -541,22 +568,6 @@ impl Api {
       }
     }
     Ok(json!({ "effect": "restarting", "restart": [] }))
-  }
-
-  fn set_options(
-    &self,
-    catalog: Option<String>,
-    options: &BTreeMap<String, Json>,
-  ) -> Result<Json, ApiError> {
-    let catalog = catalog.as_deref().map(catalog_id).transpose()?;
-    let edits = options
-      .iter()
-      .map(|(name, value)| {
-        let value = option_value(name, value)?;
-        Ok(ConfigEdit::Set(catalog, name.clone(), value))
-      })
-      .collect::<Result<Vec<_>, ApiError>>()?;
-    self.change(&edits)
   }
 
   fn files(&self, catalog: CatalogId, after: Option<&str>) -> Result<Json, ApiError> {
