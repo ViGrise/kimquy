@@ -58,7 +58,11 @@ function FollowDialog({
           />
         )}
         <SpaceSlider bytes={space} change={setSpace} />
-        {space === 0 && <p className='text-sm text-warn-ink'>{t("common.follow.readOnly")}</p>}
+        {space === 0 && (
+          <p className='text-sm text-warn-ink'>
+            <strong>{t("common.follow.readOnly")}</strong> {t("common.follow.readOnlyText")}
+          </p>
+        )}
         <p className='text-sm text-muted'>{t("common.follow.spaceNote")}</p>
         <div className='flex justify-end'>
           <ActionButton
