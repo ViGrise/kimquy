@@ -6,6 +6,7 @@ use std::error::Error;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use iroh::tls::CaTlsConfig;
 use kimquy_net::{AddressMode, DEFAULT_DHT_PER_RANGE, NetConfig, Network};
@@ -19,6 +20,15 @@ type TestResult = Result<(), Box<dyn Error>>;
 /// A SOCKS5 server standing in for a transport: it records the arguments
 /// passed as username and password, and connects to the target directly.
 async fn fake_transport() -> Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<dyn Error>> {
+  slow_transport(Duration::ZERO).await
+}
+
+/// A stand-in like [`fake_transport`] that takes a connection at once and
+/// carries nothing until `ready` later, as Snowflake does while it looks for
+/// a volunteer.
+async fn slow_transport(
+  ready: Duration,
+) -> Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<dyn Error>> {
   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
   let addr = listener.local_addr()?;
   let seen = Arc::new(Mutex::new(Vec::new()));
@@ -56,6 +66,7 @@ async fn fake_transport() -> Result<(SocketAddr, Arc<Mutex<Vec<String>>>), Box<d
             .push(args);
           let mut upstream = TcpStream::connect((Ipv4Addr::from(ip), port)).await?;
           client.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+          tokio::time::sleep(ready).await;
           tokio::io::copy_bidirectional(&mut client, &mut upstream).await?;
           Ok(())
         }
@@ -116,6 +127,27 @@ async fn the_proxy_tunnels_only_to_relays_behind_a_bridge() -> TestResult {
   let (_, refused) = request(proxy.addr(), "elsewhere.example.org:443").await?;
   assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
   Ok(())
+}
+
+#[tokio::test]
+async fn a_transport_slower_than_its_client_waits_is_ready_when_the_client_asks_again() -> TestResult
+{
+  let relay = echo().await?;
+  let (socks, _) = slow_transport(Duration::from_secs(5)).await?;
+  let bridge: Bridge = format!("snowflake {relay} https://relay.example.org").parse()?;
+  let proxy = ConnectProxy::start(socks, vec![bridge]).await?;
+  let ask = async || -> Result<(), Box<dyn Error>> {
+    let (mut tunnel, _) = request(proxy.addr(), "relay.example.org:443").await?;
+    tunnel.write_all(b"ping").await?;
+    tunnel.read_exact(&mut [0; 4]).await?;
+    Ok(())
+  };
+  for _ in 0..4 {
+    if let Ok(answered) = tokio::time::timeout(Duration::from_secs(3), ask()).await {
+      return answered;
+    }
+  }
+  Err("every tunnel began anew".into())
 }
 
 #[tokio::test]
@@ -200,6 +232,147 @@ async fn lyrebird_carries_a_tunnel_through_a_bridge_that_keeps_its_keys() -> Tes
   got?;
   assert!(back == sent);
   Ok(())
+}
+
+/// A STUN server, which tells each sender the address it sees (RFC 8489).
+async fn stun() -> Result<SocketAddr, Box<dyn Error>> {
+  const COOKIE: u32 = 0x2112_A442;
+  let socket = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+  let addr = socket.local_addr()?;
+  tokio::spawn(async move {
+    let mut ask = [0; 2048];
+    while let Ok((len, from)) = socket.recv_from(&mut ask).await {
+      let (true, std::net::IpAddr::V4(ip)) = (len >= 20 && ask[..2] == [0, 1], from.ip()) else {
+        continue;
+      };
+      // A success of 12 bytes, for the same transaction: XOR-MAPPED-ADDRESS,
+      // 8 bytes long, of an IPv4 address.
+      let mut answer = vec![1, 1, 0, 12];
+      answer.extend_from_slice(&ask[4..20]);
+      answer.extend_from_slice(&[0, 0x20, 0, 8, 0, 1]);
+      answer.extend_from_slice(&(from.port() ^ (COOKIE >> 16) as u16).to_be_bytes());
+      answer.extend_from_slice(&(ip.to_bits() ^ COOKIE).to_be_bytes());
+      let _ = socket.send_to(&answer, from).await;
+    }
+  });
+  Ok(addr)
+}
+
+/// Runs a Snowflake network of its own on this machine, with the programs
+/// `broker`, `proxy`, `server` and `client` in the folder that
+/// `KIMQUY_SNOWFLAKE` names. The proxies of volunteers for Tor lead to Tor's
+/// own servers alone.
+#[tokio::test]
+#[ignore = "needs the Snowflake programs, in the folder KIMQUY_SNOWFLAKE names"]
+async fn snowflake_carries_a_tunnel_through_a_volunteer() -> TestResult {
+  const BRIDGE: &str = "00112233445566778899AABBCCDDEEFF00112233";
+  let programs = std::path::PathBuf::from(std::env::var("KIMQUY_SNOWFLAKE")?);
+  let relay = echo().await?;
+  let folder = tempfile::tempdir()?;
+  // The programs take no port 0, so each gets one that was free just now.
+  let free = async || {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+      .await?
+      .local_addr()
+  };
+  let (broker, front) = (free().await?, free().await?);
+  let start = |name: &str, args: &[&str]| {
+    tokio::process::Command::new(programs.join(name))
+      .args(args)
+      .stderr(std::process::Stdio::null())
+      .kill_on_drop(true)
+      .spawn()
+  };
+  let bridges = folder.path().join("bridges.json");
+  std::fs::write(
+    &bridges,
+    format!(
+      r#"{{"displayName":"test","webSocketAddress":"ws://{front}/","fingerprint":"{BRIDGE}"}}"#
+    ),
+  )?;
+  // A lone volunteer asks for work every half second, as often as many do.
+  let polls = folder.path().join("polls.json");
+  std::fs::write(
+    &polls,
+    r#"{"open_poll_interval":500,"moderate_poll_interval":500,"strict_poll_interval":500}"#,
+  )?;
+  let _broker = start(
+    "broker",
+    &[
+      "--disable-tls",
+      "--disable-geoip",
+      "--allowed-relay-pattern",
+      "127.0.0.1$",
+      "--addr",
+      &broker.to_string(),
+      "--bridge-list-path",
+      bridges.to_str().ok_or("path")?,
+      "--poll-interval-filepath",
+      polls.to_str().ok_or("path")?,
+    ],
+  )?;
+  let _server = ServerTransport::launch(
+    &programs.join("server"),
+    &["--disable-tls"],
+    "snowflake",
+    &folder.path().join("server"),
+    front,
+    relay,
+  )
+  .await?;
+  while TcpStream::connect(broker).await.is_err() {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+  }
+  let (stun, nowhere) = (stun().await?, free().await?);
+  let _volunteer = start(
+    "proxy",
+    &[
+      "--broker",
+      &format!("http://{broker}/"),
+      "--relay",
+      &format!("ws://{front}/"),
+      "--allowed-relay-hostname-pattern",
+      "127.0.0.1$",
+      "--allow-non-tls-relay",
+      "--allow-proxying-to-private-addresses",
+      "--keep-local-addresses",
+      "--stun",
+      &format!("stun:{stun}"),
+      "--nat-probe-server",
+      &format!("http://{nowhere}/probe"),
+    ],
+  )?;
+  let client = ClientTransport::launch(
+    &programs.join("client"),
+    &["--keep-local-addresses"],
+    "snowflake",
+    &folder.path().join("client"),
+  )
+  .await?;
+  // The transport ignores the address of the bridge and asks the broker.
+  let line = format!(
+    "snowflake 192.0.2.3:80 https://relay.example.org url=http://{broker}/ \
+     fingerprint={BRIDGE} ice=stun:{stun}"
+  );
+  let proxy = ConnectProxy::start(client.socks(), vec![line.parse()?]).await?;
+  let sent = vec![7; 100_000];
+  let carried = async || -> Result<Vec<u8>, Box<dyn Error>> {
+    let (mut tunnel, _) = request(proxy.addr(), "relay.example.org:443").await?;
+    let (mut read, mut write) = tunnel.split();
+    let mut back = vec![0; sent.len()];
+    let (wrote, got) = tokio::join!(write.write_all(&sent), read.read_exact(&mut back));
+    wrote?;
+    got?;
+    Ok(back)
+  };
+  // Iroh gives a relay as long before it asks again.
+  for _ in 0..6 {
+    if let Ok(back) = tokio::time::timeout(Duration::from_secs(10), carried()).await {
+      assert!(back? == sent);
+      return Ok(());
+    }
+  }
+  Err("no volunteer carried the tunnel".into())
 }
 
 fn relay_only(seed: u8, relay: &str, proxy: Option<String>) -> NetConfig {
