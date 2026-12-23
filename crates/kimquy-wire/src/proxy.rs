@@ -5,6 +5,7 @@
 //! whoever runs it. The proxy listens on the loopback address only.
 
 use std::collections::{HashMap, VecDeque};
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -23,6 +24,8 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a relay behind a bridge may stay silent before spares are opened.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// The pause after a connection could not be taken.
+const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
 /// Spare connections to one bridge.
 const SPARES: usize = 3;
 /// How long a spare waits to be used.
@@ -60,7 +63,14 @@ impl Bridged {
   /// A connection to `bridge`: the oldest spare, or a new one.
   async fn connect(&self, bridge: &Bridge) -> Result<TcpStream, WireError> {
     let relay = (bridge.relay_host.clone(), bridge.relay_port);
-    let spare = self.spares().get_mut(&relay).and_then(VecDeque::pop_front);
+    let spare = self.spares().get_mut(&relay).and_then(|spares| {
+      // Nothing was sent, so anything there is to read means it closed.
+      let open = |spare: &TcpStream| {
+        let read = spare.try_read(&mut [0; 1]);
+        read.is_err_and(|e| e.kind() == ErrorKind::WouldBlock)
+      };
+      std::iter::from_fn(|| spares.pop_front()).find(open)
+    });
     match spare {
       Some(stream) => Ok(stream),
       None => socks::connect(self.socks, bridge.addr, &bridge.args).await,
@@ -136,7 +146,12 @@ impl ConnectProxy {
     let addr = listener.local_addr()?;
     let relays = Arc::new(relays);
     let task = tokio::spawn(async move {
-      while let Ok((stream, _)) = listener.accept().await {
+      loop {
+        let Ok((stream, _)) = listener.accept().await else {
+          // Such as while the process has no file descriptor left.
+          tokio::time::sleep(ACCEPT_AGAIN).await;
+          continue;
+        };
         let relays = Arc::clone(&relays);
         tokio::spawn(async move {
           let _ = tunnel(stream, &relays).await;
