@@ -10,7 +10,7 @@ use kimquy_net::{Provider, ServedShard};
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
-use crate::node::{SharedRatings, TransferBook};
+use crate::node::{SharedProfile, SharedRatings, TransferBook};
 use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
@@ -23,6 +23,7 @@ pub struct NodeProvider {
   standing: Option<Arc<Mutex<Standing>>>,
   ratings: SharedRatings,
   transfers: Arc<TransferBook>,
+  profile: SharedProfile,
 }
 
 impl NodeProvider {
@@ -36,6 +37,7 @@ impl NodeProvider {
       standing: None,
       ratings: SharedRatings::default(),
       transfers: Arc::default(),
+      profile: SharedProfile::default(),
     }
   }
 
@@ -55,6 +57,12 @@ impl NodeProvider {
   /// Serves the shards in `reads` beside those of the node's store.
   pub(crate) fn with_reads(mut self, reads: Option<Arc<Store>>) -> Self {
     self.reads = reads;
+    self
+  }
+
+  /// Tells the name in `profile`, while there is one.
+  pub(crate) fn with_profile(mut self, profile: SharedProfile) -> Self {
+    self.profile = profile;
     self
   }
 
@@ -92,6 +100,10 @@ impl Provider for NodeProvider {
 
   fn ratings(&self) -> Option<Vec<u8>> {
     crate::lock(&self.ratings).clone()
+  }
+
+  fn profile(&self) -> Option<Vec<u8>> {
+    crate::lock(&self.profile).clone()
   }
 
   fn served(&self, shard: ServedShard) {

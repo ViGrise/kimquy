@@ -203,6 +203,7 @@ impl Commands {
       | Request::FileTransfer { .. }
       | Request::NetworkMap
       | Request::Seeds
+      | Request::Names
       | Request::Overview => Err(NodeError::Unavailable(
         "no node runs on this store; start it with kimquy run".into(),
       )),

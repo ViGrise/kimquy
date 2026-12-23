@@ -161,6 +161,11 @@ async fn answer(
       .map_err(|e| e.to_string())
       .and_then(|overview| overview.map_err(|e| e.to_string()))
       .map(Reply::Overview),
+    Ok(Request::Names) => node
+      .names()
+      .await
+      .map(Reply::Names)
+      .map_err(|e| e.to_string()),
     Ok(Request::Seeds) => node
       .seeds()
       .await

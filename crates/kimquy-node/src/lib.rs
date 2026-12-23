@@ -47,8 +47,8 @@ pub use listing::{LIST_PAGE, Listing, StoredFile};
 pub use node::{
   ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
   FileStatus, FileTransfer, Files, Flow, HolderStanding, HolderStatus, MAX_LISTED, MapNode,
-  MapRelay, Need, NetworkMap, Node, Overview, PeerId, ReadReport, Replication, SEARCH_FOLDER,
-  SeedNode, SeedStatus, Spread, TransferDetails, TransferPeer, Upkeep,
+  MapRelay, Need, NetworkMap, Node, NodeNames, Overview, PeerId, ReadReport, Replication,
+  SEARCH_FOLDER, SeedNode, SeedStatus, Spread, TransferDetails, TransferPeer, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};

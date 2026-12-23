@@ -10,9 +10,10 @@ use crate::audit::{AUDIT_ALPN, Answer, Challenge, MAX_ANSWER};
 use crate::bans::Guard;
 use crate::dht::{self, DHT_ALPN, Dht, DhtHandler, DhtLookup};
 use crate::exchange::exchange;
-use crate::handler::{AuditHandler, FetchHandler, RatingsHandler, WorkHandler};
+use crate::handler::{AuditHandler, FetchHandler, ProfileHandler, RatingsHandler, WorkHandler};
 use crate::limits::Limiter;
 use crate::peer::Peer;
+use crate::profile::{self, MAX_PROFILE, PROFILE_ALPN, Profile};
 use crate::ratings::{MAX_ENCODED, RATINGS_ALPN, Ratings, encode_request};
 use crate::work::{MAX_OFFER, Offer, WORK_ALPN, WorkMessage};
 use crate::{FETCH_ALPN, NetConfig, NetError, Provider, ServeLimits, bootstrap};
@@ -74,6 +75,13 @@ impl Network {
       .accept(
         RATINGS_ALPN,
         RatingsHandler {
+          guard: guard.clone(),
+          provider: Arc::clone(&provider),
+        },
+      )
+      .accept(
+        PROFILE_ALPN,
+        ProfileHandler {
           guard: guard.clone(),
           provider: Arc::clone(&provider),
         },
@@ -237,6 +245,20 @@ impl Network {
       return Err(NetError::Protocol("ratings signed by another node".into()));
     }
     Ok(Some(ratings))
+  }
+
+  /// What the node `public_key` says of itself; `None` when it says nothing.
+  /// A node that does not speak the protocol refuses the connection.
+  pub async fn profile_of(&self, public_key: &[u8; 32]) -> Result<Option<Profile>, NetError> {
+    let key =
+      iroh::PublicKey::from_bytes(public_key).map_err(|e| NetError::Protocol(e.to_string()))?;
+    let connection = self
+      .endpoint()
+      .connect(key, PROFILE_ALPN)
+      .await
+      .map_err(|e| NetError::Connect(e.to_string()))?;
+    let answer = exchange(&connection, &profile::encode_request()?, MAX_PROFILE).await?;
+    answer.map(|bytes| Profile::decode(&bytes)).transpose()
   }
 
   /// Does the work the holder at `addr` asks of its readers while they

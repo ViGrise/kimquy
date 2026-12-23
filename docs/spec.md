@@ -179,6 +179,14 @@ Vectors: `tests/vectors/work-v1.json`.
 
 Vectors: `tests/vectors/ratings-v1.json`.
 
+### Profile, `kimquy/profile/1`
+
+- **Request:** the closed map `{profile: true}`. The answer is found with the node's profile, or not found when its operator chose no name.
+- **Profile** (open, at most 2 KiB): `name`, 1 to 64 Unicode scalar values that neither start nor end with whitespace. A node refuses a name with control characters, or with characters that show nothing or reorder the text around them: U+00AD, U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F, U+200B-200F, U+2028-202E, U+2060-206F, U+3164, U+FE00-FE0F, U+FEFF, U+FFA0, U+FFF0-FFFB and U+E0000-E0FFF.
+- The profile carries no signature: the connection proves the key of the node that answers. A node that does not speak the protocol has no name.
+
+Vectors: `tests/vectors/profile-v1.json`.
+
 ## 5. Placement
 
 Every node that knows a catalog's holders computes the same placement from the same holders. A holder is its NodeID, its capacity, and the country and network it counts under: those its holder record declares, or those a node saw where it checks declarations with IP data ([replication](replication.md#diversity-limit)).

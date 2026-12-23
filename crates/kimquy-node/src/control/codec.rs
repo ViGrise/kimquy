@@ -12,8 +12,8 @@ use kimquy_content::ContentId;
 use kimquy_content::cbor::{Fields, MapBuilder, as_text, canonical_bytes, decode_canonical};
 
 use super::transfers::{
-  decode_details, decode_flow, decode_map, decode_seeds, decode_transfers, encode_details,
-  encode_map, encode_seeds, encode_transfers,
+  decode_details, decode_flow, decode_map, decode_names_of, decode_seeds, decode_transfers,
+  encode_details, encode_map, encode_names_of, encode_seeds, encode_transfers,
 };
 use crate::locate::Location;
 use crate::{
@@ -212,6 +212,7 @@ pub(super) fn encode_request(
     Request::Needs => map.text("op", "needs"),
     Request::Restart => map.text("op", "restart"),
     Request::Overview => map.text("op", "overview"),
+    Request::Names => map.text("op", "names"),
     Request::Seeds => map.text("op", "seeds"),
     Request::NetworkMap => map.text("op", "network-map"),
     Request::FileTransfers { with } => map
@@ -408,6 +409,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     "needs" => Request::Needs,
     "restart" => Request::Restart,
     "overview" => Request::Overview,
+    "names" => Request::Names,
     "seeds" => Request::Seeds,
     "network-map" => Request::NetworkMap,
     "file-transfers" => Request::FileTransfers {
@@ -484,6 +486,7 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
     Ok(Reply::FileTransfers(transfers)) => {
       MapBuilder::new().value("transfers", encode_transfers(transfers))
     }
+    Ok(Reply::Names(names)) => MapBuilder::new().value("names", encode_names_of(names)),
     Ok(Reply::Seeds(seeds)) => MapBuilder::new().value("seeds", encode_seeds(seeds)),
     Ok(Reply::NetworkMap(map)) => MapBuilder::new().value("map", encode_map(map)),
     Ok(Reply::FileTransfer(details)) => MapBuilder::new()
@@ -687,6 +690,9 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(transfers) = fields.array_opt("transfers").map_err(cbor)? {
     return Ok(Reply::FileTransfers(decode_transfers(transfers)?));
+  }
+  if let Some(names) = fields.take_opt("names") {
+    return Ok(Reply::Names(decode_names_of(names)?));
   }
   if let Some(seeds) = fields.array_opt("seeds").map_err(cbor)? {
     return Ok(Reply::Seeds(decode_seeds(seeds)?));

@@ -251,6 +251,8 @@ pub enum Request {
   NetworkMap,
   /// The seeds the node joins through, and which answer.
   Seeds,
+  /// What the nodes this node knows call themselves.
+  Names,
   /// One of them, with its peers.
   FileTransfer {
     /// The file.
@@ -324,6 +326,8 @@ pub enum Reply {
   NetworkMap(crate::NetworkMap),
   /// The seeds, each asked whether it is there.
   Seeds(Vec<crate::SeedStatus>),
+  /// The names of other nodes.
+  Names(crate::NodeNames),
   /// A catalog's holders and durability.
   Status(crate::CatalogStatus),
   /// Catalogs that need holders.

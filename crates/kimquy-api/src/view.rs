@@ -3,8 +3,8 @@
 use kimquy_node::locate::Place;
 use kimquy_node::{
   Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
-  HolderStanding, Names, Need, NetworkMap, Origin, Overview, Route, SeedStatus, StoredFile,
-  TransferDetails, Value, Waiting, option_info,
+  HolderStanding, Names, Need, NetworkMap, NodeNames, Origin, Overview, Route, SeedStatus,
+  StoredFile, TransferDetails, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -85,6 +85,15 @@ fn route(route: &Route) -> Json {
     Route::Direct(address) => json!({ "address": address.to_string(), "relay": null }),
     Route::Relay(url) => json!({ "address": null, "relay": url }),
   }
+}
+
+pub(crate) fn names(names: &NodeNames) -> Json {
+  let by_key: serde_json::Map<String, Json> = names
+    .names
+    .iter()
+    .map(|(key, name)| (hex(key), json!(name)))
+    .collect();
+  json!({ "names": by_key, "more": names.more })
 }
 
 pub(crate) fn seed(seed: &SeedStatus) -> Json {

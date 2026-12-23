@@ -487,6 +487,14 @@ impl NodeConfig {
     &self.folders
   }
 
+  /// `network.name`: what the node calls itself to others.
+  pub fn node_name(&self) -> Result<Option<String>, NodeError> {
+    Ok(match self.get("network.name", Scope::Global)?.0 {
+      Value::Text(name) => Some(name),
+      _ => None,
+    })
+  }
+
   /// `network.seeds`.
   pub(crate) fn own_seeds(&self) -> Result<Vec<String>, NodeError> {
     self.list("network.seeds")

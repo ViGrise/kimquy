@@ -28,6 +28,7 @@ mod index;
 mod ip_download;
 mod leftovers;
 mod locations;
+mod names;
 mod needs;
 mod network_map;
 mod overview;
@@ -44,6 +45,8 @@ mod survey;
 
 pub(crate) use file_transfers::TransferBook;
 pub use file_transfers::{FileTransfer, Flow, PeerId, TransferDetails, TransferPeer};
+pub use names::NodeNames;
+pub(crate) use names::SharedProfile;
 pub use needs::{ESTABLISHED_AFTER, Need};
 pub use network_map::{MapNode, MapRelay, NetworkMap};
 pub use overview::{Activity, CatalogOverview, Event, Overview};
@@ -155,6 +158,10 @@ pub struct Node {
   reads: reads::SharedReads,
   /// What the node moves at the moment.
   transfers: Arc<TransferBook>,
+  /// What other nodes call themselves.
+  names: names::NameBook,
+  /// What this node calls itself, for peers that ask.
+  profile: SharedProfile,
   /// Where the files of recent transfers are listed.
   listed: Mutex<HashMap<ContentId, (CatalogId, String, u64)>>,
   /// What happened since the node started.
@@ -261,13 +268,15 @@ impl Node {
     let shared_ratings = SharedRatings::default();
     let standing = Arc::new(Mutex::new(ratings::load_standing(folder)));
     let transfers = Arc::new(TransferBook::default());
+    let profile: SharedProfile = Arc::new(Mutex::new(names::profile_of(&config)?));
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
         .with_reads(Some(Arc::clone(reads.store())))
         .with_blocklist(Arc::clone(&blocklist))
         .with_standing(Arc::clone(&standing))
         .with_ratings(Arc::clone(&shared_ratings))
-        .with_transfers(Arc::clone(&transfers)),
+        .with_transfers(Arc::clone(&transfers))
+        .with_profile(Arc::clone(&profile)),
     );
     let network = Network::bind(&net_config, provider).await?;
     if !net_config.relays.is_empty() {
@@ -341,6 +350,8 @@ impl Node {
       store,
       reads,
       transfers,
+      names: Mutex::default(),
+      profile,
       listed: Mutex::default(),
       activity: overview::ActivityLog::default(),
     })
@@ -451,6 +462,7 @@ impl Node {
     let shared_limit = config.shared_reads()?;
     let trusted = config.trusted_nodes()?;
     let threads = config.compute_threads()?;
+    let profile = names::profile_of(&config)?;
     let ip_data = if ip_download::ip_files(&self.folder, &config)? != self.ip_data().0 {
       Some(ip_download::open(&self.folder, &config)?)
     } else {
@@ -477,6 +489,7 @@ impl Node {
       }
     }
     self.network.set_serve(serve);
+    *lock(&self.profile) = profile;
     self.reads.set_limit(shared_limit)?;
     self.trusted.trust(&trusted);
     self.publisher.set_threads(threads);

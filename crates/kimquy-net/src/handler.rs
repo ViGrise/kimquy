@@ -185,6 +185,38 @@ impl ProtocolHandler for RatingsHandler {
 }
 
 #[derive(Clone)]
+pub(crate) struct ProfileHandler {
+  pub(crate) guard: Guard,
+  pub(crate) provider: Arc<dyn Provider>,
+}
+
+impl fmt::Debug for ProfileHandler {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("ProfileHandler")
+  }
+}
+
+impl ProtocolHandler for ProfileHandler {
+  async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+    let visitor = self.guard.visitor(connection);
+    while let Some((send, mut recv)) = visitor.next().await {
+      let Ok(request) = visitor.read(&mut recv, MAX_REQUEST).await else {
+        continue;
+      };
+      let (status, payload) = match crate::profile::decode_request(&request) {
+        Err(e) => refuse(&visitor, &e),
+        Ok(()) => match self.provider.profile() {
+          Some(bytes) => (FOUND, bytes),
+          None => (NOT_FOUND, Vec::new()),
+        },
+      };
+      let _ = respond(send, status, &payload).await;
+    }
+    Ok(())
+  }
+}
+
+#[derive(Clone)]
 pub(crate) struct AuditHandler {
   pub(crate) guard: Guard,
   pub(crate) provider: Arc<dyn Provider>,

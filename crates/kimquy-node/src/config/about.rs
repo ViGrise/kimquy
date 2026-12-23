@@ -34,6 +34,7 @@ pub fn option_info(name: &str) -> Option<OptionInfo> {
   let spec = spec(name)?;
   let (kind, choices) = match spec.kind {
     Kind::Word(choices) => ("word", choices),
+    Kind::Name => ("text", &[][..]),
     Kind::SocketAddr => ("address", &[][..]),
     Kind::List => ("list", &[][..]),
     Kind::Count => ("count", &[][..]),

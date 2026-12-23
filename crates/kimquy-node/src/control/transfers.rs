@@ -1,4 +1,4 @@
-//! Transfers, the network map and seeds on the control channel.
+//! Transfers, the network map, seeds and names on the control channel.
 
 use ciborium::Value;
 use kimquy_catalog::CatalogId;
@@ -8,7 +8,7 @@ use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
 use super::codec::{decode_route, direct_of, invalid, relay_of};
 use crate::locate::Place;
 use crate::{
-  FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, SeedNode, SeedStatus,
+  FileTransfer, Flow, MapNode, MapRelay, NetworkMap, NodeError, NodeNames, SeedNode, SeedStatus,
   TransferDetails, TransferPeer,
 };
 
@@ -263,4 +263,36 @@ pub(super) fn decode_seeds(values: Vec<Value>) -> Result<Vec<SeedStatus>, NodeEr
     })
   };
   values.into_iter().map(seed).collect()
+}
+
+pub(super) fn encode_names_of(names: &NodeNames) -> Value {
+  let pairs = names.names.iter().map(|(key, name)| {
+    MapBuilder::new()
+      .bytes("public_key", key)
+      .text("name", name)
+      .build()
+  });
+  MapBuilder::new()
+    .value("nodes", Value::Array(pairs.collect()))
+    .bool("more", names.more)
+    .build()
+}
+
+pub(super) fn decode_names_of(value: Value) -> Result<NodeNames, NodeError> {
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let pair = |value: Value| {
+    let mut n = Fields::new(value).map_err(cbor)?;
+    Ok((
+      n.hash("public_key").map_err(cbor)?,
+      n.text("name").map_err(cbor)?,
+    ))
+  };
+  let nodes = fields.array("nodes").map_err(cbor)?;
+  Ok(NodeNames {
+    names: nodes
+      .into_iter()
+      .map(pair)
+      .collect::<Result<_, NodeError>>()?,
+    more: fields.bool_opt("more").map_err(cbor)? == Some(true),
+  })
 }

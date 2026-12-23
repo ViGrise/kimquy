@@ -22,6 +22,9 @@ bind = "0.0.0.0:4433"
 # Seeds to join through, in addition to the seeds of the public network: invite
 # strings, as `kimquy run` prints them, or DNS names whose TXT records hold them.
 #seeds = []
+# A name others see beside this node's key, at most 64 characters. Anyone who
+# knows the node can ask for it, and nobody checks it.
+#name = "City Library"
 # "relay-only" hides this node's IP address behind the relays above.
 #address = "public"
 # How relays are reached where they are blocked: "direct", "obfs4" or

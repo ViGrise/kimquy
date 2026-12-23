@@ -169,6 +169,10 @@ impl Api {
           _ => Err(unexpected()),
         }
       }
+      Call::Names => match self.ask(&Request::Names)? {
+        Reply::Names(names) => Ok(view::names(&names)),
+        _ => Err(unexpected()),
+      },
       Call::Seeds => match self.ask(&Request::Seeds)? {
         Reply::Seeds(seeds) => Ok(seeds.iter().map(view::seed).collect()),
         _ => Err(unexpected()),

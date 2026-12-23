@@ -13,6 +13,8 @@ pub(super) enum Kind {
   Flag,
   Path,
   Proxy,
+  /// A name shown to others.
+  Name,
 }
 
 /// When a changed value takes effect in a running node.
@@ -81,6 +83,14 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: false,
     file: false,
     default: |_| Value::List(vec![]),
+  },
+  OptionSpec {
+    name: "network.name",
+    applies: Applies::Live,
+    kind: Kind::Name,
+    catalog: false,
+    file: false,
+    default: |_| Value::None,
   },
   OptionSpec {
     name: "network.bind",

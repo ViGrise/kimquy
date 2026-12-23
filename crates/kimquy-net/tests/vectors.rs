@@ -11,6 +11,7 @@ use kimquy_net::audit::{Answer, Challenge};
 use kimquy_net::dht::{
   AddressRecord, DhtRequest, DhtResponse, HolderRecord, NodeId, Query, ValueKind, find_pow,
 };
+use kimquy_net::profile::{self, Profile};
 use kimquy_net::ratings::{self, Ratings};
 use kimquy_net::work::{Offer, WorkMessage};
 use kimquy_net::{Request, decode_held, encode_held};
@@ -204,6 +205,29 @@ fn ratings_vectors_match() -> Result<(), Box<dyn Error>> {
     "ratings": hex(&bytes),
   });
   let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/ratings-v1.json");
+  let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+  assert_eq!(
+    actual,
+    expected,
+    "actual vectors:\n{}",
+    serde_json::to_string_pretty(&actual)?
+  );
+  Ok(())
+}
+
+#[test]
+fn profile_vectors_match() -> Result<(), Box<dyn Error>> {
+  let profile = Profile {
+    name: "Thư viện Đà Nẵng".into(),
+  };
+  let encoded = profile.encode()?;
+  assert_eq!(Profile::decode(&encoded)?, profile);
+  let actual = json!({
+    "name": profile.name,
+    "request": hex(&profile::encode_request()?),
+    "profile": hex(&encoded),
+  });
+  let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/profile-v1.json");
   let expected: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
   assert_eq!(
     actual,

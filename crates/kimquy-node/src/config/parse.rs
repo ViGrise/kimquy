@@ -59,6 +59,11 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
   let wrong = |expected: &str| config_error(format!("{name} must be {expected}"));
   Ok(match (kind, value) {
     (Kind::Word(words), Toml::String(word)) if words.contains(&word.as_str()) => Value::Text(word),
+    (Kind::Name, Toml::String(name)) => {
+      kimquy_net::profile::check_name(&name).map_err(|e| wrong(&format!("a name: {e}")))?;
+      Value::Text(name)
+    }
+    (Kind::Name, _) => return Err(wrong("a name")),
     (Kind::Word(words), _) => return Err(wrong(&format!("one of {words:?}"))),
     (Kind::SocketAddr, Toml::String(addr)) if addr.parse::<SocketAddr>().is_ok() => {
       Value::Text(addr)

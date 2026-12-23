@@ -32,6 +32,8 @@ pub enum Call {
   /// The contacts of the node and the peers it transfers files with, with
   /// their countries and rates.
   NetworkMap,
+  /// What the nodes this node knows call themselves. Asks a few of them.
+  Names,
   /// The seeds the node joins through, and which answer. Asks each.
   Seeds,
   /// One of them, with its peers and progress; `null` once it ended.

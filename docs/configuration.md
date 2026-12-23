@@ -52,6 +52,7 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `network.relays` (the node's home relay is the one it reaches fastest) | global | the relays of the public network while `network.public_network` is on, none otherwise |
 | `network.transport` (`direct`, `obfs4`, `snowflake`), `network.bridges`, `network.transport_command` (the transport program) | global | `direct` |
 | `network.seeds` (invite strings, or DNS names whose TXT records hold invite strings; in addition to the seeds of the public network) | global | none |
+| `network.name` (what the node calls itself to the nodes that ask, at most 64 characters; [names](network.md#names)) | global | none |
 | `network.bind` (local address and port for direct connections) | global | any |
 | `network.dht_per_range` (DHT contacts per bucket from one IP range or relay; raise only on a private network) | global | 2 |
 

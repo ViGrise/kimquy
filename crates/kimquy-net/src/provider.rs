@@ -68,6 +68,11 @@ pub trait Provider: Send + Sync + 'static {
   fn ratings(&self) -> Option<Vec<u8>> {
     None
   }
+  /// The node's [`crate::profile::Profile`], encoded, when its operator chose
+  /// a name. Answers without blocking.
+  fn profile(&self) -> Option<Vec<u8>> {
+    None
+  }
   /// Merges a catalog head received from the DHT with the one kept for
   /// `catalog`, after checking it. Returns the head to keep, or `None` to
   /// refuse `incoming` and keep `existing`.

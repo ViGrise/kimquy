@@ -17,6 +17,7 @@ mod handler;
 mod limits;
 mod network;
 mod peer;
+pub mod profile;
 mod protocol;
 mod provider;
 pub mod ratings;

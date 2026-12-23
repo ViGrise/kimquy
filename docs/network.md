@@ -8,6 +8,12 @@ A node is a key pair. A new node joins through several independent paths, none m
 - Catalog: an owner key, one signer key per publishing machine and an offline recovery key, all unlinkable to node keys, and a CatalogID that survives key changes ([keys and identity](catalogs.md#keys-and-identity)).
 - No accounts, registration or CA.
 
+### Names
+
+An operator may give its node a name (`network.name`), such as "City Library". Any node that knows the key can ask for it on the protocol `kimquy/profile/1` ([specification](spec.md#profile-kimquyprofile1)). Nobody checks a name and any node may take any, so the interfaces show it beside the start of the key, and placement, audits, ratings and trust go by the key alone. Names with characters that are not seen, or that reorder text, are refused on both sides.
+
+A node asks for names only while its interface is open, at most 64 nodes at a time, and keeps them in memory: a name for six hours, and the lack of one for an hour. Names travel outside the DHT, whose messages carry address records that take no further fields.
+
 ## Connection encryption
 
 Connections between nodes are QUIC with TLS 1.3, encrypted end to end, also when a relay forwards them. Each side proves its node key, and the connection keys come from a fresh key exchange.
