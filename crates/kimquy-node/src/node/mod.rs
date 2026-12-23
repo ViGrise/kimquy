@@ -66,8 +66,8 @@ use crate::locate::{IpData, Location};
 use crate::mount::Mounts;
 use crate::updates::Updates;
 use crate::{
-  Blocklist, Catalogs, Commands, FolderReport, Importer, NodeConfig, NodeError, NodeProvider,
-  PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
+  Blocklist, Catalogs, Commands, FolderReport, Guests, Importer, NodeConfig, NodeError,
+  NodeProvider, PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
 };
 
 const KEY_FILE: &str = "node.key";
@@ -222,6 +222,8 @@ pub struct Node {
   seen: Mutex<HashMap<[u8; 32], Location>>,
   /// Locations of relays by URL, with when they were looked up.
   relays: Mutex<HashMap<String, locations::RelaySeen>>,
+  /// What answers guests while the node runs, when it has a page for them.
+  guests: Option<Arc<Guests>>,
 }
 
 impl Node {
@@ -335,6 +337,7 @@ impl Node {
       checked: Mutex::new(HashMap::new()),
       seen: Mutex::new(HashMap::new()),
       relays: Mutex::new(HashMap::new()),
+      guests: None,
       wire,
       relay_proxy,
       folder: folder.to_path_buf(),
@@ -421,6 +424,21 @@ impl Node {
   /// The configuration the node runs with.
   pub fn config(&self) -> Arc<NodeConfig> {
     Arc::clone(&self.config.read().unwrap_or_else(|p| p.into_inner()))
+  }
+
+  /// What answers guests once [`Node::run_until`] runs the node.
+  pub fn guests(&mut self) -> Arc<Guests> {
+    Arc::clone(self.guests.get_or_insert_default())
+  }
+
+  /// Whether the node refuses `content`.
+  pub(crate) fn blocks(&self, content: &ContentId) -> bool {
+    self.blocklist.contains(content)
+  }
+
+  /// Differs once the blocklist changed.
+  pub(crate) fn blocklist_revision(&self) -> u64 {
+    self.blocklist.revision()
   }
 
   /// Notified when a command asks for a restart. The program that runs
@@ -762,6 +780,9 @@ impl Node {
     let stopping = Arc::new(Notify::new());
     let node = Arc::new(self);
     let mounts = Arc::new(Mounts::default());
+    if let Some(guests) = &node.guests {
+      guests.open(&node);
+    }
     let control = tokio::spawn(control.serve(
       Arc::clone(&node),
       Arc::clone(&changed),
@@ -798,6 +819,9 @@ impl Node {
         Err(e) => break Err(e),
       }
     };
+    if let Some(guests) = &node.guests {
+      guests.close();
+    }
     surveying.abort();
     let _ = surveying.await;
     node.publisher.stop();

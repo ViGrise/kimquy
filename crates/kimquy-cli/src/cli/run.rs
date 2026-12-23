@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kimquy_api::{Api, Host, NodeState, Places, Restart, http};
-use kimquy_node::{Node, Upkeep};
+use kimquy_api::{Api, Host, NodeState, Places, Restart, guest, http};
+use kimquy_node::{Guests, Node, Upkeep};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
@@ -151,6 +151,7 @@ async fn run_node(
   if let Ok(program) = std::env::current_exe() {
     config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
   }
+  let files = config.web_files().map_err(error)?;
   tokio::pin!(until);
   let started = async {
     if again {
@@ -159,9 +160,13 @@ async fn run_node(
       Node::start(store, config).await
     }
   };
-  let node = tokio::select! {
+  let mut node = tokio::select! {
     node = started => node.map_err(error)?,
     () = &mut until => return Ok(()),
+  };
+  let page = match node.config().guest_listen().map_err(error)? {
+    Some(listen) => Some(serve_guests(node.guests(), listen, files).await?),
+    None => None,
   };
   running.set(NodeState::Running { external: false });
   println!("node {}", hex(&node.network().public_key()));
@@ -179,7 +184,7 @@ async fn run_node(
     }
   };
   let mut troubles = Troubles::default();
-  node
+  let ran = node
     .run_until(Duration::from_secs(interval.max(1)), until, |report| {
       for folder in &report.folders {
         if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
@@ -207,7 +212,31 @@ async fn run_node(
       }
     })
     .await
-    .map_err(error)
+    .map_err(error);
+  if let Some(page) = page {
+    page.abort();
+    let _ = page.await;
+  }
+  ran
+}
+
+/// Serves the page for guests until the task is aborted.
+async fn serve_guests(
+  guests: Arc<Guests>,
+  listen: SocketAddr,
+  files: Option<PathBuf>,
+) -> Result<JoinHandle<()>, String> {
+  let listener = tokio::net::TcpListener::bind(listen)
+    .await
+    .map_err(|e| format!("guest.listen = \"{listen}\": {e}"))?;
+  let address = listener.local_addr().map_err(|e| e.to_string())?;
+  println!("guests http://{address}/");
+  let router = guest::router(guests, files.or_else(installed_interface));
+  Ok(tokio::spawn(async move {
+    if let Err(e) = http::serve(listener, router, std::future::pending()).await {
+      eprintln!("the page for guests stopped: {e}");
+    }
+  }))
 }
 
 /// What went wrong in the last round, so a trouble that lasts is told once

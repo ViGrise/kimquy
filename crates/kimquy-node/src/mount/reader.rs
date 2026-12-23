@@ -6,11 +6,11 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Weak};
 
+use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::{Codec, FRAME_SIZE, OriginalReader};
 use tokio::runtime::Handle;
 
 use super::cache::GroupCache;
-use super::tree::MountedFile;
 use crate::node::FoundFile;
 use crate::{Node, NodeError};
 
@@ -18,8 +18,8 @@ pub(super) fn gone() -> NodeError {
   NodeError::Unavailable("the node is shutting down".into())
 }
 
-/// An open file of the mount.
-pub(super) enum FileReader {
+/// An open file of a catalog, read at any position.
+pub(crate) enum FileReader {
   Whole(OriginalReader<File>),
   Groups(Box<Decoded>),
 }
@@ -29,7 +29,7 @@ pub(super) enum FileReader {
 const KEPT_BLOCKS: usize = 8;
 
 /// A file read through its stored stream, with the blocks decoded last.
-pub(super) struct Decoded {
+pub(crate) struct Decoded {
   reader: OriginalReader<StoredGroups>,
   blocks: VecDeque<(u64, Vec<u8>)>,
 }
@@ -70,10 +70,11 @@ impl FileReader {
   pub(super) fn open(
     node: &Arc<Node>,
     runtime: &Handle,
-    file: &MountedFile,
+    catalog: CatalogId,
+    record: &Record,
     cache: Arc<GroupCache>,
   ) -> Result<Self, NodeError> {
-    let content = file.record.content_id;
+    let content = record.content_id;
     node.check_blocklist(&content)?;
     let unreadable = |e: kimquy_content::ContentError| NodeError::Unavailable(e.to_string());
     let whole = node
@@ -81,11 +82,11 @@ impl FileReader {
       .open_whole_file(content)
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     if let Some(whole) = whole {
-      return OriginalReader::new(&Codec::None, whole, file.record.size)
+      return OriginalReader::new(&Codec::None, whole, record.size)
         .map(Self::Whole)
         .map_err(unreadable);
     }
-    let found = runtime.block_on(node.locate(file.catalog, file.record.clone()))?;
+    let found = runtime.block_on(node.locate(catalog, record.clone()))?;
     let (codec, length) = (found.layout.codec().clone(), found.layout.original_len());
     let groups = StoredGroups {
       node: Arc::downgrade(node),
@@ -106,7 +107,7 @@ impl FileReader {
   }
 
   /// Reads up to `length` bytes at `offset`; fewer only at the end of the file.
-  pub(super) fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+  pub(crate) fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
     match self {
       Self::Whole(reader) => reader.read_at(offset, length),
       Self::Groups(reader) => reader.read_at(offset, length),

@@ -85,6 +85,25 @@ bind = "0.0.0.0:4433"
 # ones installed with the program.
 #files = "/usr/share/kimquy/web"
 
+[guest]
+# Serves a page for guests here while `kimquy run` runs. Anyone who opens it
+# sees the catalogs with `show`, without an access token, and can change
+# nothing. There is no encryption, so put a proxy with HTTPS in front of it.
+# "relay-only" nodes cannot have one.
+#listen = "127.0.0.1:8434"
+# Whether guests see a catalog. Set it for each catalog, or here for all.
+#show = false
+# Which files guests may download: "none" to look only, "whole" for files this
+# node keeps whole, or "all" for the others too, which this node reads from
+# other holders as a guest asks.
+#downloads = "whole"
+# Bytes per second of all downloads of guests together; 0 for no limit.
+#total_rate = 0
+# Bytes per second of each download; 0 for no limit.
+#download_rate = 0
+# How many downloads may run side by side. Further guests are asked to wait.
+#downloads_at_once = 8
+
 [compute]
 # Threads that encode files to publish and compute which node holds each
 # shard. 0 takes half of the machine's threads.

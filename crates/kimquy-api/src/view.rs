@@ -190,7 +190,7 @@ pub(crate) fn transfer_details(details: &TransferDetails) -> Json {
   })
 }
 
-fn files(files: &Files) -> Json {
+pub(crate) fn files(files: &Files) -> Json {
   json!({ "count": files.count, "bytes": files.bytes })
 }
 

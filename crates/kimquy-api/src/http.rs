@@ -83,8 +83,8 @@ impl Server {
   }
 }
 
-/// The routes: `/api/session`, `/api/call`, `/api/files/{content}`, and the
-/// interface in the folder `files`, when it is given.
+/// The routes: `/api/site`, `/api/session`, `/api/call`,
+/// `/api/files/{content}`, and the interface in the folder `files`, when it is given.
 pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
   let server = Server {
     api,
@@ -98,10 +98,17 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Router {
     .route("/api/call", post(call))
     .route("/api/files/{content}", get(download))
     .route_layer(from_fn_with_state(server.clone(), admit));
-  let mut router = Router::new()
+  let router = Router::new()
     .route("/api/session", post(session))
+    .route("/api/site", get(async || Json(json!({ "guest": false }))))
     .merge(guarded)
     .with_state(server);
+  with_interface(router, files)
+}
+
+/// Adds the interface in the folder `files`, when it is given, and the
+/// headers every answer carries.
+pub(crate) fn with_interface(mut router: Router, files: Option<PathBuf>) -> Router {
   if let Some(files) = files {
     let page = ServeFile::new(files.join("index.html"));
     router = router.fallback_service(ServeDir::new(files).fallback(page));
@@ -125,7 +132,7 @@ pub async fn serve(
     .await
 }
 
-fn failure(status: StatusCode, message: impl std::fmt::Display) -> Response {
+pub(crate) fn failure(status: StatusCode, message: impl std::fmt::Display) -> Response {
   (status, Json(json!({ "error": message.to_string() }))).into_response()
 }
 
@@ -187,6 +194,20 @@ async fn download(State(server): State<Server>, UrlPath(content): UrlPath<String
     Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, e),
   };
   let name = path.rsplit('/').next().unwrap_or("file");
+  let body = Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)));
+  (
+    [
+      (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+      (header::CONTENT_LENGTH, length.to_string()),
+      (header::CONTENT_DISPOSITION, attachment(name)),
+    ],
+    body,
+  )
+    .into_response()
+}
+
+/// The header value that has a browser save a file as `name`.
+pub(crate) fn attachment(name: &str) -> String {
   // RFC 5987, so any name travels as ASCII.
   let encoded: String = name
     .bytes()
@@ -195,17 +216,5 @@ async fn download(State(server): State<Server>, UrlPath(content): UrlPath<String
       _ => format!("%{b:02X}"),
     })
     .collect();
-  let body = Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)));
-  (
-    [
-      (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-      (header::CONTENT_LENGTH, length.to_string()),
-      (
-        header::CONTENT_DISPOSITION,
-        format!("attachment; filename*=UTF-8''{encoded}"),
-      ),
-    ],
-    body,
-  )
-    .into_response()
+  format!("attachment; filename*=UTF-8''{encoded}")
 }

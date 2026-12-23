@@ -2,6 +2,7 @@
 //! page, so a listing of any size fits the control channel.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::ContentId;
@@ -146,14 +147,10 @@ pub(crate) fn folder(
   // Publishers may each list a file at the same path.
   files.sort_by_cached_key(|(name, record)| (name.to_lowercase(), *name, record.content_id.0));
 
-  let skip = usize::try_from(skip).unwrap_or(usize::MAX);
-  let more = folders.len() + files.len() > skip.saturating_add(FOLDER_PAGE);
-  let skip_files = skip.saturating_sub(folders.len());
-  let folders: Vec<Subfolder> = folders.into_iter().skip(skip).take(FOLDER_PAGE).collect();
+  let (shown_folders, shown_files, more) = page(folders.len(), files.len(), skip);
+  let folders = folders.drain(shown_folders).collect();
   let files = files
-    .into_iter()
-    .skip(skip_files)
-    .take(FOLDER_PAGE - folders.len())
+    .drain(shown_files)
     .map(|(_, record)| stored(store, catalog, record))
     .collect::<Result<_, _>>()?;
   Ok(CatalogFolder {
@@ -161,6 +158,20 @@ pub(crate) fn folder(
     files,
     more,
   })
+}
+
+/// The page of a folder after its first `skip` entries, as ranges of its
+/// folders and of its files, which follow them, and whether more follows.
+pub(crate) fn page(folders: usize, files: usize, skip: u64) -> (Range<usize>, Range<usize>, bool) {
+  let all = folders + files;
+  let from = usize::try_from(skip).unwrap_or(usize::MAX).min(all);
+  let to = all.min(from.saturating_add(FOLDER_PAGE));
+  let in_files = |at: usize| at.saturating_sub(folders);
+  (
+    from.min(folders)..to.min(folders),
+    in_files(from)..in_files(to),
+    to < all,
+  )
 }
 
 /// What `store` keeps of the file of `record`.

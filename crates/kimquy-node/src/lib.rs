@@ -13,6 +13,7 @@ mod downloaded;
 mod editing;
 mod entries;
 mod folder;
+mod guests;
 mod import;
 mod license;
 mod listing;
@@ -30,8 +31,8 @@ pub use blocklist::Blocklist;
 pub use catalogs::Catalogs;
 pub use commands::Commands;
 pub use config::{
-  Applies, BLOCK_SIZES, ConfigEdit, NodeConfig, OPTIONS, OptionInfo, OptionSpec, Origin, Scope,
-  Value, option_info, parse_block_size, parse_size,
+  Applies, BLOCK_SIZES, ConfigEdit, GuestDownloads, NodeConfig, OPTIONS, OptionInfo, OptionSpec,
+  Origin, Scope, Value, option_info, parse_block_size, parse_size,
 };
 pub use control::{CONTROL_FILE, ControlClient};
 pub use editing::{CatalogDetails, CatalogEdit, SignerDetails};
@@ -39,6 +40,9 @@ pub use entries::ListingInfo;
 pub use folder::{
   FileSettings, FolderReport, IGNORE_FILE, Names, PublishFolder, PublishFolders, Retire,
   SIDECAR_SUFFIX,
+};
+pub use guests::{
+  GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth, Guests,
 };
 pub use import::{Imported, Importer};
 pub use kimquy_net::Route;

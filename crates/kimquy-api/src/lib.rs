@@ -10,6 +10,8 @@ mod api;
 mod call;
 mod error;
 #[cfg(feature = "http")]
+pub mod guest;
+#[cfg(feature = "http")]
 pub mod http;
 mod view;
 

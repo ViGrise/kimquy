@@ -223,3 +223,18 @@ fn the_example_configuration_shows_every_option_with_its_default() -> Result<(),
   }
   Ok(())
 }
+
+#[test]
+fn a_page_for_guests_needs_an_address_of_its_own_on_a_node_that_shows_itself()
+-> Result<(), NodeError> {
+  let config =
+    NodeConfig::parse("[web]\nlisten = \"127.0.0.1:1\"\n[guest]\nlisten = \"127.0.0.1:2\"\n")?;
+  assert_eq!(config.guest_listen()?.map(|at| at.port()), Some(2));
+  for refused in [
+    "[web]\nlisten = \"127.0.0.1:1\"\n[guest]\nlisten = \"127.0.0.1:1\"\n",
+    "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n[guest]\nlisten = \"127.0.0.1:2\"\n",
+  ] {
+    assert!(NodeConfig::parse(refused).is_err(), "{refused}");
+  }
+  Ok(())
+}

@@ -652,6 +652,61 @@ pub const OPTIONS: &[OptionSpec] = &[
     file: false,
     default: |_| Value::None,
   },
+  // Where `kimquy run` serves a page for guests, who need no access token
+  // and can only look, nowhere when unset.
+  OptionSpec {
+    name: "guest.listen",
+    applies: Applies::Restart,
+    kind: Kind::SocketAddr,
+    catalog: false,
+    file: false,
+    default: |_| Value::None,
+  },
+  // Whether guests see a catalog, and which of its files they may download:
+  // none, those the node keeps whole, or also those it reads for them from
+  // other holders.
+  OptionSpec {
+    name: "guest.show",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: true,
+    file: false,
+    default: |_| Value::Flag(false),
+  },
+  OptionSpec {
+    name: "guest.downloads",
+    applies: Applies::Live,
+    kind: Kind::Word(&["none", "whole", "all"]),
+    catalog: true,
+    file: false,
+    default: |_| Value::Text("whole".into()),
+  },
+  // Bytes per second of all downloads of guests together, and of each one; 0
+  // for no limit. Then how many may run side by side.
+  OptionSpec {
+    name: "guest.total_rate",
+    applies: Applies::Live,
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(0),
+  },
+  OptionSpec {
+    name: "guest.download_rate",
+    applies: Applies::Live,
+    kind: Kind::Size,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(0),
+  },
+  OptionSpec {
+    name: "guest.downloads_at_once",
+    applies: Applies::Live,
+    kind: Kind::Count,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(8),
+  },
   // Threads that encode files and compute placement; 0 for half of the
   // machine's.
   OptionSpec {

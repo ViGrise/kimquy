@@ -130,6 +130,17 @@ pub struct Transport {
 /// Built-in sources that show the node's address.
 const EXPOSING_SOURCES: [&str; 3] = ["http", "iroh-blobs", "bittorrent"];
 
+/// The files of a catalog that guests may download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestDownloads {
+  /// None: guests only look.
+  None,
+  /// Those the node keeps whole.
+  Whole,
+  /// Also those the node reads from holders and sources as a guest asks.
+  All,
+}
+
 /// The `licenses.allow` entry for every SPDX license and public domain.
 pub(super) const OPEN_LICENSES: &str = "open";
 
@@ -216,6 +227,7 @@ impl NodeConfig {
     config.trusted_nodes()?;
     config.check_sources()?;
     config.check_source_order()?;
+    config.check_guests()?;
     config.transport()?;
     Ok(config)
   }
@@ -288,11 +300,69 @@ impl NodeConfig {
     let listen = listen
       .parse()
       .map_err(|e| config_error(format!("web.listen: {e}")))?;
-    let files = match self.get("web.files", Scope::Global)?.0 {
+    Ok(Some((listen, self.web_files()?)))
+  }
+
+  /// `web.files`: the folder with the files of the web interface, which the
+  /// page for guests uses too.
+  pub fn web_files(&self) -> Result<Option<std::path::PathBuf>, NodeError> {
+    Ok(match self.get("web.files", Scope::Global)?.0 {
       Value::Text(folder) => Some(folder.into()),
       _ => None,
+    })
+  }
+
+  /// `guest.listen`: where to serve the page for guests.
+  pub fn guest_listen(&self) -> Result<Option<SocketAddr>, NodeError> {
+    let Value::Text(listen) = self.get("guest.listen", Scope::Global)?.0 else {
+      return Ok(None);
     };
-    Ok(Some((listen, files)))
+    let listen = listen
+      .parse()
+      .map_err(|e| config_error(format!("guest.listen: {e}")))?;
+    Ok(Some(listen))
+  }
+
+  /// `guest.downloads`: the files of `catalog` guests may download.
+  pub fn guest_downloads(&self, catalog: CatalogId) -> Result<GuestDownloads, NodeError> {
+    let word = self.get("guest.downloads", Scope::Catalog(catalog))?.0;
+    Ok(match word {
+      Value::Text(word) if word == "all" => GuestDownloads::All,
+      Value::Text(word) if word == "whole" => GuestDownloads::Whole,
+      _ => GuestDownloads::None,
+    })
+  }
+
+  /// `guest.total_rate` and `guest.download_rate`: bytes per second of all
+  /// downloads of guests together, and of each one; 0 for no limit.
+  pub fn guest_rates(&self) -> Result<(u64, u64), NodeError> {
+    Ok((
+      self.number("guest.total_rate", Scope::Global)?,
+      self.number("guest.download_rate", Scope::Global)?,
+    ))
+  }
+
+  /// `guest.downloads_at_once`: downloads of guests that run side by side.
+  pub fn guest_downloads_at_once(&self) -> Result<u64, NodeError> {
+    self.number("guest.downloads_at_once", Scope::Global)
+  }
+
+  /// Refuses a page for guests that would undo what other options promise.
+  fn check_guests(&self) -> Result<(), NodeError> {
+    let Some(listen) = self.guest_listen()? else {
+      return Ok(());
+    };
+    if self.relay_only()? {
+      return Err(config_error(
+        "guest.listen shows this node to anyone who opens its page, which network.address = \"relay-only\" forbids".into(),
+      ));
+    }
+    if self.web()?.is_some_and(|(web, _)| web == listen) {
+      return Err(config_error(
+        "guest.listen and web.listen name the same address: guests need one of their own".into(),
+      ));
+    }
+    Ok(())
   }
 
   /// `compute.threads`: threads that encode files and compute placement.

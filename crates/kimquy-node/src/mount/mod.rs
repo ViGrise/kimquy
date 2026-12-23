@@ -13,12 +13,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
-use kimquy_catalog::{CatalogId, CatalogKind};
+use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use self::cache::GroupCache;
-use self::reader::FileReader;
+pub(crate) use self::reader::FileReader;
 use self::tree::{MountedFile, Tree};
 use crate::{Node, NodeError, lock};
 
@@ -27,6 +27,24 @@ const CACHE_FOLDER: &str = "cache";
 
 /// How often a mount looks for catalogs that changed.
 const REFRESH: Duration = Duration::from_secs(15);
+
+/// Where the groups that were read are kept for the next reader.
+fn group_cache(node: &Node) -> Result<GroupCache, NodeError> {
+  let folder = node.folder().join(CACHE_FOLDER);
+  Ok(GroupCache::new(&folder, node.config().mount_cache()?))
+}
+
+/// Opens the file `catalog` lists with `record`, to read it without a mount.
+/// Blocks on the network, so it is called from a blocking thread.
+pub(crate) fn open_file(
+  node: &Arc<Node>,
+  runtime: &Handle,
+  catalog: CatalogId,
+  record: &Record,
+) -> Result<FileReader, NodeError> {
+  let cache = Arc::new(group_cache(node)?);
+  FileReader::open(node, runtime, catalog, record, cache)
+}
 
 /// The mounts of a running node, by folder.
 #[derive(Default)]
@@ -134,16 +152,12 @@ struct Files {
 
 impl Files {
   fn new(node: &Arc<Node>) -> Result<Self, NodeError> {
-    let cache = GroupCache::new(
-      &node.folder().join(CACHE_FOLDER),
-      node.config().mount_cache()?,
-    );
     let files = Self {
       node: Arc::downgrade(node),
       runtime: Handle::current(),
       tree: RwLock::new(Arc::new(Tree::new())),
       heads: Mutex::default(),
-      cache: Arc::new(cache),
+      cache: Arc::new(group_cache(node)?),
       ended: AtomicBool::new(false),
     };
     files.load(node)?;
@@ -202,6 +216,7 @@ impl Files {
   /// a blocking thread.
   fn open(&self, file: &MountedFile) -> Result<FileReader, NodeError> {
     let node = self.node.upgrade().ok_or_else(reader::gone)?;
-    FileReader::open(&node, &self.runtime, file, Arc::clone(&self.cache))
+    let cache = Arc::clone(&self.cache);
+    FileReader::open(&node, &self.runtime, file.catalog, &file.record, cache)
   }
 }
