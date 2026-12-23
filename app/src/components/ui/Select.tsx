@@ -2,7 +2,7 @@ import { twMerge } from "tailwind-merge"
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { isRtl } from "@/utils/direction"
 import { INPUT_CLASS } from "./Field"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export type SelectOption = [value: string, text: string]
 
@@ -20,6 +20,8 @@ export function SelectBox({
   change,
   disabled,
   className,
+  icon,
+  compact,
 }: {
   id?: string
   /** The id of the element that names the choice. */
@@ -29,6 +31,10 @@ export function SelectBox({
   change: (value: string) => void
   disabled?: boolean
   className?: string
+  /** Shown before the text of the choice. */
+  icon?: IconName
+  /** Shows the icon alone on a phone. */
+  compact?: boolean
 }) {
   const own = useId()
   const box = useRef<HTMLButtonElement>(null)
@@ -119,8 +125,14 @@ export function SelectBox({
           className,
         )}
       >
-        <span id={`${own}-value`} className='min-w-0 truncate'>
-          {options[chosen]?.[1] ?? value}
+        <span className='relative flex min-w-0 items-center gap-2'>
+          {icon && <Icon name={icon} />}
+          <span
+            id={`${own}-value`}
+            className={twMerge("min-w-0 truncate", compact && "max-md:sr-only")}
+          >
+            {options[chosen]?.[1] ?? value}
+          </span>
         </span>
         <span className={twMerge("shrink-0 text-muted", open && "rotate-180")}>
           <Icon name='chevron' size={14} />
@@ -243,11 +255,13 @@ function Options({
 /** A choice with its label. */
 export function Select({
   label,
+  icon,
   value,
   options,
   change,
 }: {
   label: string
+  icon?: IconName
   value: string
   options: SelectOption[]
   change: (value: string) => void
@@ -260,6 +274,7 @@ export function Select({
       </label>
       <SelectBox
         id={id}
+        icon={icon}
         labelledBy={`${id}-label`}
         value={value}
         options={options}

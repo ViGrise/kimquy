@@ -58,6 +58,7 @@ export function General() {
         <div className='flex max-w-xs flex-col gap-1'>
           <Select
             label={t("settings.app.language")}
+            icon='globe'
             value={language}
             options={[
               ["system", t("settings.app.languageSystem")],
