@@ -11,7 +11,7 @@ use kimquy_content::replace_file_synced;
 
 use crate::ownership::{self, KEYS_FOLDER, key_folder};
 use crate::publish::now;
-use crate::{Catalogs, NodeError};
+use crate::{Catalogs, Given, NodeError};
 
 /// File beside the keys of a catalog with what is known of its recovery key.
 const RECOVERY_FILE: &str = "recovery";
@@ -154,37 +154,67 @@ impl CatalogKeys {
     }))
   }
 
-  /// Checks that the file `copy` holds the recovery key in effect of
-  /// `catalog`, which this node has a key of, and remembers that somebody has
-  /// it.
+  /// Checks that `copy` is the recovery key in effect of `catalog`, which this
+  /// node has a key of, and remembers that somebody has it.
   pub fn check_recovery_key(
     store: &Path,
     catalog: CatalogId,
-    copy: &Path,
+    copy: impl Into<Given>,
   ) -> Result<(), NodeError> {
+    let copy = copy.into();
     if !ownership::has_keys(store, &catalog) {
       return Err(NodeError::Refused(format!(
         "this node holds no key of catalog {catalog}"
       )));
     }
-    let real = fs::canonicalize(copy)
-      .map_err(|e| NodeError::Refused(format!("cannot read {}: {e}", copy.display())))?;
-    if fs::canonicalize(store).is_ok_and(|store| real.starts_with(store)) {
+    if let Given::File(file) = &copy
+      && let (Ok(real), Ok(store)) = (fs::canonicalize(file), fs::canonicalize(store))
+      && real.starts_with(store)
+    {
       return Err(NodeError::Refused(format!(
-        "{} is in the store folder: whoever steals the owner key from there takes the recovery key, too; keep it on another machine or drive",
-        copy.display()
+        "{copy} is in the store folder: whoever steals the owner key from there takes the recovery key, too; keep it on another machine or drive"
       )));
     }
     let (_, verified, _) = ownership::verified_head(&Catalogs::open(store)?, catalog)?;
-    ownership::recovery_key(copy, &verified)?;
+    ownership::recovery_key(&copy, &verified)?;
     let known = Known::load(store, &catalog).filter(|known| known.key == verified.recovery);
     Known {
       key: verified.recovery,
       written: known.and_then(|known| known.written),
       checked: Some(now()),
     }
-    .save(store, &catalog)
+    .save(store, &catalog)?;
+    shown_for_all(store, &verified.recovery)
   }
+}
+
+/// Remembers a copy of the recovery key `key` for every catalog it serves.
+fn shown_for_all(store: &Path, key: &KeyId) -> Result<(), NodeError> {
+  for one in CatalogKeys::list(store)? {
+    let Some(recovery) = one.recovery.filter(|recovery| recovery.id == *key) else {
+      continue;
+    };
+    let known = Known {
+      key: *key,
+      written: recovery.written,
+      checked: Some(now()),
+    };
+    known.save(store, &one.catalog)?;
+  }
+  Ok(())
+}
+
+/// Refuses a key of this store as a recovery key: whoever steals the store
+/// would have both.
+pub(crate) fn refuse_key_of_store(store: &Path, key: &KeyId) -> Result<(), NodeError> {
+  let own = CatalogKeys::list(store)?;
+  if own.iter().any(|one| one.key == *key) {
+    return Err(NodeError::Refused(
+      "this key signs for a catalog on this node: take a recovery key, which is kept elsewhere"
+        .into(),
+    ));
+  }
+  Ok(())
 }
 
 fn recovery_of(store: &Path, verified: &VerifiedCatalog) -> RecoveryKey {
@@ -198,17 +228,27 @@ fn recovery_of(store: &Path, verified: &VerifiedCatalog) -> RecoveryKey {
   }
 }
 
-/// Remembers that this node wrote the recovery key `key` of `catalog` to
-/// `file`. The catalog works without the note, so a failure only leaves the
-/// place unknown.
-pub(crate) fn wrote_recovery_key(store: &Path, catalog: &CatalogId, key: KeyId, file: &Path) {
+/// Remembers the recovery key `key` that `catalog` got: the file this node
+/// wrote it to, and whether somebody showed a copy of it. The catalog works
+/// without the note, so a failure only leaves this unknown.
+pub(crate) fn note_recovery_key(
+  store: &Path,
+  catalog: &CatalogId,
+  key: KeyId,
+  file: Option<&Path>,
+  shown: bool,
+) {
   let known = Known {
     key,
-    written: Some(file.to_path_buf()),
-    checked: None,
+    written: file.map(Path::to_path_buf),
+    checked: shown.then(now),
   };
-  if let Err(error) = known.save(store, catalog) {
-    tracing::warn!(%catalog, %error, "The place of the recovery key could not be noted");
+  let noted = known.save(store, catalog).and_then(|()| match shown {
+    true => shown_for_all(store, &key),
+    false => Ok(()),
+  });
+  if let Err(error) = noted {
+    tracing::warn!(%catalog, %error, "What is known of the recovery key could not be noted");
   }
 }
 

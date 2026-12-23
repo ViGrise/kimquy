@@ -2,8 +2,9 @@ import { useState } from "react"
 import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
 import { RecoverDialog, SignDialog } from "@/app/catalog/components/dialogs"
-import { PathField } from "@/components/PathField"
+import { GivenFileField, isGiven } from "@/components/KeyFiles"
 import { Button, Loading, Note, Pill, Problem } from "@/components/ui"
+import type { GivenFile } from "@/services/catalogs/catalogs.type"
 import { useCheckRecoveryKey, useKeys } from "@/services/keys/keys.hook"
 import type { CatalogKey } from "@/services/keys/keys.type"
 import { useNode } from "@/services/node/node.hook"
@@ -101,20 +102,21 @@ function CheckDialog({
 }) {
   const { t } = useTranslation()
   const check = useCheckRecoveryKey(catalog)
-  const [copy, setCopy] = useState("")
+  const [copy, setCopy] = useState<GivenFile>()
   return (
     <SignDialog
       title={t("keys.check.title", { name })}
       close={close}
       submit={t("keys.check.submit")}
-      disabled={!copy.trim()}
+      disabled={!isGiven(copy)}
       action={async () => {
-        await check.mutateAsync(copy.trim())
+        if (!isGiven(copy)) return false
+        await check.mutateAsync(copy)
         toast.success(t("keys.check.done"))
       }}
     >
       <p>{t("keys.check.text")}</p>
-      <PathField label={t("catalog.recover.key")} kind='file' value={copy} change={setCopy} />
+      <GivenFileField label={t("catalog.recover.key")} value={copy} change={setCopy} />
     </SignDialog>
   )
 }

@@ -17,6 +17,7 @@ import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { followAppearance } from "@/utils/appearance"
 import { fileIcon } from "@/utils/fileType"
+import { isPrivateWay } from "@/utils/files"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { groupOf, readValue } from "@/utils/options"
@@ -861,7 +862,7 @@ test("a catalog goes to a new owner only with its request, its key and the recov
 })
 
 test("asking to own a catalog shows the key its owner compares", async () => {
-  const [client, asked] = recording({ desktop: false })
+  const [client, asked] = recording({ desktop: false, pick: null })
   show(client, `/catalog/${"01".repeat(32)}/about`)
   fireEvent.click(await screen.findByRole("button", { name: "Ask to own it" }))
   const dialog = within(screen.getByRole("dialog"))
@@ -1079,4 +1080,60 @@ test("the overview leads to a publish folder whose files wait", async () => {
   await screen.findByText("2 files wait for a license")
   fireEvent.click(screen.getByRole("link", { name: "See the folder" }))
   expect(window.location.pathname).toBe(`/catalog/${"06".repeat(32)}/folders`)
+})
+
+test("a new recovery key goes to the person, and one they have serves another catalog", async () => {
+  const kept: [string, string][] = []
+  const [client, asked] = recording({
+    pick: null,
+    keep: async (name, data) => {
+      kept.push([name, data])
+      return true
+    },
+  })
+  const fill = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Create a catalog" }))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } })
+    fireEvent.change(screen.getByLabelText("Contact for complaints"), {
+      target: { value: "a@example.org" },
+    })
+  }
+  const create = () => screen.getByRole("button", { name: "Create", hidden: true })
+  show(client, "/catalogs")
+  await fill("River/Sea")
+  fireEvent.click(create())
+  // The dialog holds the key until the person goes on.
+  fireEvent.click(await screen.findByRole("button", { name: "Save again", hidden: true }))
+  await waitFor(() => expect(kept).toHaveLength(2))
+  expect(kept[0]).toEqual(["River-Sea recovery.key", btoa("a made-up key")])
+  expect(sent(asked, "createCatalog")).toMatchObject({ name: "River/Sea" })
+  expect(sent(asked, "createCatalog")).not.toHaveProperty("recovery", expect.anything())
+
+  cleanup()
+  show(client, "/catalogs")
+  await fill("Delta")
+  fireEvent.click(screen.getByRole("button", { name: "Use a key I have", hidden: true }))
+  expect((create() as HTMLButtonElement).disabled).toBe(true)
+  const file = new File([new Uint8Array([0, 255, 7])], "old.key")
+  fireEvent.change(screen.getByLabelText("File of the recovery key"), {
+    target: { files: [file] },
+  })
+  await waitFor(() => expect((create() as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(create())
+  await waitFor(() =>
+    expect(sent(asked, "createCatalog")).toMatchObject({
+      name: "Delta",
+      recovery: { name: "old.key", data: "AP8H" },
+    }),
+  )
+  expect(kept).toHaveLength(2)
+})
+
+test("keys cross the network only where nobody on the way can read them", () => {
+  for (const address of ["https://node.example.org", "http://127.0.0.1:8433", "http://localhost"]) {
+    expect(isPrivateWay(address), address).toBe(true)
+  }
+  for (const address of ["http://192.168.1.5:8433", "http://127.example.org", "http://node.lan"]) {
+    expect(isPrivateWay(address), address).toBe(false)
+  }
 })

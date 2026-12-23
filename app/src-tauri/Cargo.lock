@@ -3617,6 +3617,7 @@ dependencies = [
 name = "kimquy-api"
 version = "2.1.0"
 dependencies = [
+ "data-encoding",
  "kimquy-catalog",
  "kimquy-content",
  "kimquy-node",
@@ -3631,6 +3632,7 @@ dependencies = [
 name = "kimquy-app"
 version = "0.0.0"
 dependencies = [
+ "data-encoding",
  "kimquy-api",
  "kimquy-net",
  "kimquy-node",

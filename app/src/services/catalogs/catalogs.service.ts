@@ -7,6 +7,7 @@ import type {
   FolderPage,
   ListedCatalog,
   NewCatalog,
+  OwnerRequest,
   OwnerRequestFiles,
   WaitingFiles,
 } from "./catalogs.type"
@@ -30,8 +31,10 @@ export const followCatalog = (client: Client, catalog: string, space: number): P
 export const unfollowCatalog = (client: Client, catalog: string): Promise<Changed> =>
   client.call("unfollow", { catalog })
 
-export const createCatalog = (client: Client, catalog: NewCatalog): Promise<{ id: string }> =>
-  client.call("createCatalog", catalog)
+export const createCatalog = (
+  client: Client,
+  catalog: NewCatalog,
+): Promise<{ id: string; recoveryKey: string | null }> => client.call("createCatalog", catalog)
 
 export const readDetails = (client: Client, catalog: string): Promise<Details> =>
   client.call("details", { catalog })
@@ -58,7 +61,7 @@ export const requestOwner = (
   client: Client,
   catalog: string,
   files: OwnerRequestFiles,
-): Promise<{ key: string }> => client.call("requestOwner", { catalog, ...files })
+): Promise<OwnerRequest> => client.call("requestOwner", { catalog, ...files })
 
 export const signerKey = (client: Client, catalog: string): Promise<{ key: string }> =>
   client.call("signerKey", { catalog })

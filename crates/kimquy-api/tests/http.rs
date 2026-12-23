@@ -153,6 +153,39 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   run("checkRecoveryKey", copy)?;
   assert!(checked(&run("keys", Value::Null)?).is_u64());
 
+  // Keys travel between the page and the node without a file on its machine.
+  let new = |name: &str| json!({ "name": name, "contact": "takedown@example.org" });
+  let made = run("createCatalog", new("Gió"))?;
+  let named = |id: &Value| -> Result<Value, Box<dyn Error>> {
+    let keys = run("keys", Value::Null)?;
+    let all = keys["catalogs"].as_array().ok_or("no list")?;
+    let found = all.iter().find(|one| one["id"] == *id);
+    Ok(found.ok_or("not listed")?["recovery"].clone())
+  };
+  let first = named(&made["id"])?;
+  assert_eq!(
+    (&first["checked"], &first["file"]),
+    (&Value::Null, &Value::Null)
+  );
+  let kept = json!({ "data": made["recoveryKey"] });
+  let mut shared = new("Mây");
+  shared["recovery"] = kept.clone();
+  let second = run("createCatalog", shared)?;
+  assert_eq!(
+    second["recoveryKey"],
+    Value::Null,
+    "the person has this one"
+  );
+  let (first, other) = (named(&made["id"])?, named(&second["id"])?);
+  assert_eq!(first["key"], other["key"]);
+  // A key that was sent is there, for every catalog it serves.
+  assert!(first["checked"].is_u64() && other["checked"].is_u64());
+  let copy = json!({ "catalog": made["id"], "recovery": kept });
+  run("checkRecoveryKey", copy.clone())?;
+  let next = run("recoverCatalog", copy.clone())?;
+  assert!(next["recoveryKey"].is_string());
+  assert!(run("checkRecoveryKey", copy).is_err(), "a spent key");
+
   // A person picks the place of a file that is not there yet.
   fs::create_dir(work.join("thư mục"))?;
   let picked = run("browse", json!({ "path": work.join("chưa có.key") }))?;

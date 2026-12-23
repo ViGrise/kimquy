@@ -20,9 +20,9 @@ use super::transfers::{
 use crate::locate::Location;
 use crate::{
   Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileInfo,
-  FileStatus, Files, FolderReport, HolderStanding, HolderStatus, Imported, Listing, ListingInfo,
-  Names, Need, NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder,
-  Waiting, WaitingFile,
+  FileStatus, Files, FolderReport, Given, HolderStanding, HolderStatus, Imported, Listing,
+  ListingInfo, Names, Need, NewRecovery, NodeError, Overview, ReadReport, Reply, Request, Spread,
+  StoredFile, Subfolder, Waiting, WaitingFile,
 };
 use kimquy_net::Route;
 use kimquy_store::ReindexReport;
@@ -55,6 +55,48 @@ fn absolute(text: String) -> Result<PathBuf, NodeError> {
   Ok(path)
 }
 
+/// A path as text, or content as bytes.
+fn given_value(given: &Given) -> Result<Value, NodeError> {
+  Ok(match given {
+    Given::File(path) => path_text(path)?.into(),
+    Given::Content(bytes) => Value::Bytes(bytes.clone()),
+  })
+}
+
+fn read_given(value: Value) -> Result<Given, NodeError> {
+  match value {
+    Value::Text(path) => Ok(Given::File(absolute(path)?)),
+    Value::Bytes(bytes) => Ok(Given::Content(bytes)),
+    _ => Err(invalid("a file is a path or its content")),
+  }
+}
+
+/// The path of a new file as text, or a key held elsewhere as its KeyID and
+/// whether it was shown.
+fn new_recovery_value(recovery: &NewRecovery) -> Result<Value, NodeError> {
+  Ok(match recovery {
+    NewRecovery::File(path) => path_text(path)?.into(),
+    NewRecovery::Held { key, shown } => {
+      Value::Array(vec![Value::Bytes(key.0.to_vec()), Value::Bool(*shown)])
+    }
+  })
+}
+
+fn read_new_recovery(value: Value) -> Result<NewRecovery, NodeError> {
+  let wrong = || invalid("a recovery key is a path or a KeyID");
+  match value {
+    Value::Text(path) => Ok(NewRecovery::File(absolute(path)?)),
+    Value::Array(held) => match <[Value; 2]>::try_from(held) {
+      Ok([Value::Bytes(key), Value::Bool(shown)]) => Ok(NewRecovery::Held {
+        key: KeyId(key.try_into().map_err(|_| wrong())?),
+        shown,
+      }),
+      _ => Err(wrong()),
+    },
+    _ => Err(wrong()),
+  }
+}
+
 pub(super) fn encode_request(
   cookie: &[u8; COOKIE_LEN],
   request: &Request,
@@ -66,14 +108,14 @@ pub(super) fn encode_request(
       name,
       contact,
       defaults,
-      recovery_out,
+      recovery,
     } => map
       .text("op", "create-catalog")
       .text("kind", kind.name())
       .text("name", name)
       .text("contact", contact)
       .value("defaults", defaults.encode()?)
-      .text("recovery_out", path_text(recovery_out)?),
+      .value("recovery", new_recovery_value(recovery)?),
     Request::EditCatalog { catalog, edit } => {
       let text = |text: &Option<String>| text.clone().map(Value::Text);
       map
@@ -156,12 +198,15 @@ pub(super) fn encode_request(
     Request::RequestOwner {
       catalog,
       out,
-      next_recovery_out,
+      next_recovery,
     } => map
       .text("op", "request-owner")
       .bytes("catalog", &catalog.0)
-      .text("out", path_text(out)?)
-      .text("next_recovery_out", path_text(next_recovery_out)?),
+      .opt(
+        "out",
+        out.as_deref().map(path_text).transpose()?.map(Value::from),
+      )
+      .value("next_recovery", new_recovery_value(next_recovery)?),
     Request::TransferOwner {
       catalog,
       request,
@@ -170,18 +215,18 @@ pub(super) fn encode_request(
     } => map
       .text("op", "transfer-owner")
       .bytes("catalog", &catalog.0)
-      .text("request", path_text(request)?)
+      .value("request", given_value(request)?)
       .bytes("key", &key.0)
-      .text("recovery", path_text(recovery)?),
+      .value("recovery", given_value(recovery)?),
     Request::RecoverCatalog {
       catalog,
       recovery,
-      next_recovery_out,
+      next_recovery,
     } => map
       .text("op", "recover-catalog")
       .bytes("catalog", &catalog.0)
-      .text("recovery", path_text(recovery)?)
-      .text("next_recovery_out", path_text(next_recovery_out)?),
+      .value("recovery", given_value(recovery)?)
+      .value("next_recovery", new_recovery_value(next_recovery)?),
     Request::Publish {
       catalog,
       file,
@@ -289,7 +334,7 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
       name: fields.text("name").map_err(cbor)?,
       contact: fields.text("contact").map_err(cbor)?,
       defaults: PublisherParams::decode(fields.take("defaults").map_err(cbor)?)?,
-      recovery_out: absolute(fields.text("recovery_out").map_err(cbor)?)?,
+      recovery: read_new_recovery(fields.take("recovery").map_err(cbor)?)?,
     },
     "edit-catalog" => Request::EditCatalog {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
@@ -358,19 +403,23 @@ pub(super) fn decode_request(bytes: &[u8], cookie: &blake3::Hash) -> Result<Requ
     },
     "request-owner" => Request::RequestOwner {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
-      out: absolute(fields.text("out").map_err(cbor)?)?,
-      next_recovery_out: absolute(fields.text("next_recovery_out").map_err(cbor)?)?,
+      out: fields
+        .text_opt("out")
+        .map_err(cbor)?
+        .map(absolute)
+        .transpose()?,
+      next_recovery: read_new_recovery(fields.take("next_recovery").map_err(cbor)?)?,
     },
     "transfer-owner" => Request::TransferOwner {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
-      request: absolute(fields.text("request").map_err(cbor)?)?,
+      request: read_given(fields.take("request").map_err(cbor)?)?,
       key: KeyId(fields.hash("key").map_err(cbor)?),
-      recovery: absolute(fields.text("recovery").map_err(cbor)?)?,
+      recovery: read_given(fields.take("recovery").map_err(cbor)?)?,
     },
     "recover-catalog" => Request::RecoverCatalog {
       catalog: CatalogId(fields.hash("catalog").map_err(cbor)?),
-      recovery: absolute(fields.text("recovery").map_err(cbor)?)?,
-      next_recovery_out: absolute(fields.text("next_recovery_out").map_err(cbor)?)?,
+      recovery: read_given(fields.take("recovery").map_err(cbor)?)?,
+      next_recovery: read_new_recovery(fields.take("next_recovery").map_err(cbor)?)?,
     },
     "publish" => {
       let catalog = CatalogId(fields.hash("catalog").map_err(cbor)?);
@@ -474,6 +523,9 @@ pub(super) fn encode_reply(reply: &Result<Reply, String>) -> Result<Vec<u8>, Nod
   let map = match reply {
     Ok(Reply::Catalog(catalog)) => MapBuilder::new().bytes("catalog", &catalog.0),
     Ok(Reply::Key(key)) => MapBuilder::new().bytes("key", &key.0),
+    Ok(Reply::Requested(key, request)) => MapBuilder::new()
+      .bytes("asking", &key.0)
+      .bytes("request", request),
     Ok(Reply::Content(content)) => MapBuilder::new().bytes("content", &content.0),
     Ok(Reply::Removed) => MapBuilder::new().bool("removed", true),
     Ok(Reply::Mounted) => MapBuilder::new().bool("mounted", true),
@@ -685,6 +737,10 @@ pub(super) fn decode_reply(bytes: &[u8]) -> Result<Reply, NodeError> {
   }
   if let Some(key) = fields.hash_opt("key").map_err(cbor)? {
     return Ok(Reply::Key(KeyId(key)));
+  }
+  if let Some(key) = fields.hash_opt("asking").map_err(cbor)? {
+    let request = fields.bytes("request").map_err(cbor)?;
+    return Ok(Reply::Requested(KeyId(key), request));
   }
   if let Some(content) = fields.hash_opt("content").map_err(cbor)? {
     return Ok(Reply::Content(ContentId(content)));

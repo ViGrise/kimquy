@@ -169,34 +169,39 @@ pub enum Call {
     discard: bool,
   },
   /// Asks to own a catalog that another node owns. Answers with the key that
-  /// asks, for its owner to compare.
+  /// asks, for its owner to compare, with the request, and with the recovery
+  /// key when no file is named for it.
   RequestOwner {
     /// The catalog.
     catalog: String,
     /// New file for the request, on the node's machine.
-    out: String,
+    #[serde(default)]
+    out: Option<String>,
     /// New file for the next recovery key, on the node's machine.
-    recovery_out: String,
+    #[serde(default)]
+    recovery_out: Option<String>,
   },
   /// Hands a catalog this node owns to the node that made a request.
   TransferOwner {
     /// The catalog.
     catalog: String,
-    /// The file of the request, on the node's machine.
-    request: String,
+    /// The request.
+    request: GivenFile,
     /// The KeyID the new owner told.
     key: String,
-    /// The file of the recovery key, on the node's machine.
-    recovery: String,
+    /// The recovery key.
+    recovery: GivenFile,
   },
   /// Gives a catalog a new owner key on this node with its recovery key.
+  /// Answers with the next recovery key when no file is named for it.
   RecoverCatalog {
     /// The catalog.
     catalog: String,
-    /// The file of the recovery key, on the node's machine.
-    recovery: String,
+    /// The recovery key.
+    recovery: GivenFile,
     /// New file for the next recovery key, on the node's machine.
-    recovery_out: String,
+    #[serde(default)]
+    recovery_out: Option<String>,
   },
   /// The keys this node holds: its own, and those of catalogs.
   Keys,
@@ -205,8 +210,8 @@ pub enum Call {
   CheckRecoveryKey {
     /// The catalog.
     catalog: String,
-    /// The file of the recovery key, on the node's machine.
-    recovery: String,
+    /// The recovery key.
+    recovery: GivenFile,
   },
   /// What a folder of the node's machine holds, to pick a path from.
   Browse {
@@ -312,8 +317,36 @@ pub struct NewCatalog {
   pub name: String,
   /// Address for copyright complaints.
   pub contact: String,
-  /// New file for the recovery key, on the node's machine.
-  pub recovery_out: String,
+  /// New file for a recovery key that the node makes, on its machine. The
+  /// answer carries the key when neither this nor `recovery` is there.
+  #[serde(default)]
+  pub recovery_out: Option<String>,
+  /// A recovery key made before, to use for this catalog too.
+  #[serde(default)]
+  pub recovery: Option<GivenFile>,
+}
+
+/// A file that a person gives to the node.
+#[derive(Clone, Deserialize)]
+#[serde(untagged)]
+pub enum GivenFile {
+  /// Its path on the node's machine.
+  Path(String),
+  /// What it holds, from the person's own machine.
+  Content {
+    /// In base64.
+    data: String,
+  },
+}
+
+impl std::fmt::Debug for GivenFile {
+  /// Leaves the content out, which may be a secret key.
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
+      Self::Content { data } => write!(f, "Content({} characters)", data.len()),
+    }
+  }
 }
 
 /// What to change in a catalog; what is left out stays.

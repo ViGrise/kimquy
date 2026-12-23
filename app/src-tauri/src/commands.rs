@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use data_encoding::BASE64;
 use kimquy_api::{Api, ApiError, Call};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
@@ -83,6 +84,16 @@ pub async fn save_file(api: State<'_, Api>, content: String, out: PathBuf) -> Re
     Ok(())
   })
   .await
+}
+
+/// Writes a key that a remote node made for this person, in base64, where they
+/// chose to save it. Only they may read the file.
+#[tauri::command]
+pub async fn save_key(data: String, out: PathBuf) -> Result<(), String> {
+  let bytes = BASE64.decode(data.as_bytes()).map_err(|e| e.to_string())?;
+  tauri::async_runtime::spawn_blocking(move || crate::remote::write_private(&out, &bytes))
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Runs work with the remote nodes, which waits for the network.

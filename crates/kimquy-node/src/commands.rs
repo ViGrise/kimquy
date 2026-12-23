@@ -10,6 +10,7 @@ use crate::updates::Updates;
 
 use crate::{
   Blocklist, Catalogs, Importer, NodeConfig, NodeError, PublishFolders, Publisher, Reply, Request,
+  ownership,
 };
 
 /// Applies [`Request`]s: publishing through a [`Publisher`], importing
@@ -103,9 +104,9 @@ impl Commands {
         name,
         contact,
         defaults,
-        recovery_out,
+        recovery,
       } => publisher
-        .create(kind, &name, &contact, defaults, &recovery_out)
+        .create(kind, &name, &contact, defaults, recovery)
         .map(Reply::Catalog),
       Request::EditCatalog { catalog, edit } => publisher
         .edit_catalog(catalog, edit)
@@ -161,24 +162,28 @@ impl Commands {
       Request::RequestOwner {
         catalog,
         out,
-        next_recovery_out,
-      } => publisher
-        .request_owner(catalog, &out, &next_recovery_out)
-        .map(Reply::Key),
+        next_recovery,
+      } => {
+        let (key, request) = publisher.owner_request(catalog, next_recovery)?;
+        if let Some(out) = out {
+          ownership::write_request(&out, &request)?;
+        }
+        Ok(Reply::Requested(key, request))
+      }
       Request::TransferOwner {
         catalog,
         request,
         key,
         recovery,
       } => publisher
-        .transfer_owner(catalog, &request, key, &recovery)
+        .transfer_owner(catalog, request, key, recovery)
         .map(|()| Reply::Catalog(catalog)),
       Request::RecoverCatalog {
         catalog,
         recovery,
-        next_recovery_out,
+        next_recovery,
       } => publisher
-        .recover_catalog(catalog, &recovery, &next_recovery_out)
+        .recover_catalog(catalog, recovery, next_recovery)
         .map(|()| Reply::Catalog(catalog)),
       Request::Publish {
         catalog,

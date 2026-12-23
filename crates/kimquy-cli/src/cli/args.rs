@@ -289,8 +289,12 @@ pub enum CatalogCommand {
     kind: CatalogKind,
     /// New file for the recovery key. Move it offline: it is the only way
     /// to take the catalog back if the owner key is lost or stolen.
-    #[arg(long)]
-    recovery_key_out: PathBuf,
+    #[arg(long, required_unless_present = "recovery_key")]
+    recovery_key_out: Option<PathBuf>,
+    /// The file of a recovery key made before, to use for this catalog too.
+    /// Whoever has it can take every catalog it serves.
+    #[arg(long, conflicts_with = "recovery_key_out")]
+    recovery_key: Option<PathBuf>,
     /// Data and parity shards per group, such as 10+30.
     #[arg(long)]
     coding: Option<String>,

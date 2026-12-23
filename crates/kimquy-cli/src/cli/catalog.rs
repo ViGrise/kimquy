@@ -8,8 +8,8 @@ use kimquy_catalog::{
 use kimquy_erasure::CodingParams;
 use kimquy_node::locate::Location;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, CatalogKeys, CatalogStatus, Catalogs, ControlClient, HolderStanding,
-  Node, RecoveryKey, Reply, Request,
+  CatalogDetails, CatalogEdit, CatalogKeys, CatalogStatus, Catalogs, ControlClient, Given,
+  HolderStanding, NewRecovery, Node, RecoveryKey, Reply, Request,
 };
 
 use super::args::CatalogCommand;
@@ -23,12 +23,21 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       contact,
       kind,
       recovery_key_out,
+      recovery_key,
       coding,
       block_size,
       healing_threshold,
       audits_per_day,
     } => {
       let coding = coding.as_deref().map(parse_coding).transpose()?;
+      let recovery = match (&recovery_key_out, &recovery_key) {
+        (Some(out), _) => NewRecovery::File(absolute(out)?),
+        (None, Some(kept)) => NewRecovery::Held {
+          key: Given::from(kept).key_id().map_err(error)?,
+          shown: true,
+        },
+        (None, None) => return Err("name the file of the recovery key".into()),
+      };
       let request = Request::CreateCatalog {
         kind,
         name,
@@ -40,16 +49,18 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
           audits_per_holder_per_day: audits_per_day,
           ..PublisherParams::default()
         },
-        recovery_out: absolute(&recovery_key_out)?,
+        recovery,
       };
       let Reply::Catalog(id) = change(store, config_path, request)? else {
         return Err("the node sent no catalog".into());
       };
       println!("{id}");
-      eprintln!(
-        "recovery key written to {}\nmove it to a USB stick or another computer: without it nobody can replace a lost or stolen owner key, or hand the catalog over\nthen check your copy: kimquy catalog check-recovery-key {id} --recovery-key <file>",
-        recovery_key_out.display()
-      );
+      if let Some(out) = recovery_key_out {
+        eprintln!(
+          "recovery key written to {}\nmove it to a USB stick or another computer: without it nobody can replace a lost or stolen owner key, or hand the catalog over\nthen check your copy: kimquy catalog check-recovery-key {id} --recovery-key <file>",
+          out.display()
+        );
+      }
       Ok(())
     }
     CatalogCommand::Keys => {
@@ -130,10 +141,10 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     } => {
       let request = Request::RequestOwner {
         catalog,
-        out: absolute(&out)?,
-        next_recovery_out: absolute(&new_recovery_key_out)?,
+        out: Some(absolute(&out)?),
+        next_recovery: NewRecovery::File(absolute(&new_recovery_key_out)?),
       };
-      let Reply::Key(key) = change(store, config_path, request)? else {
+      let Reply::Requested(key, _) = change(store, config_path, request)? else {
         return Err("the node sent no key".into());
       };
       println!("{key}");
@@ -152,9 +163,9 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     } => {
       let request = Request::TransferOwner {
         catalog,
-        request: absolute(&to)?,
+        request: Given::File(absolute(&to)?),
         key,
-        recovery: absolute(&recovery_key)?,
+        recovery: Given::File(absolute(&recovery_key)?),
       };
       change(store, config_path, request)?;
       eprintln!(
@@ -169,8 +180,8 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
     } => {
       let request = Request::RecoverCatalog {
         catalog,
-        recovery: absolute(&recovery_key)?,
-        next_recovery_out: absolute(&new_recovery_key_out)?,
+        recovery: Given::File(absolute(&recovery_key)?),
+        next_recovery: NewRecovery::File(absolute(&new_recovery_key_out)?),
       };
       change(store, config_path, request)?;
       eprintln!(

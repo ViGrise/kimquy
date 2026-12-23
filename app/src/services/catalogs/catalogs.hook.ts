@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import toast from "react-hot-toast"
 import { useChangeNotice } from "@/hooks/useChangeNotice"
 import { useClient } from "@/providers/ClientProvider"
+import type { Signed } from "@/services/common/client.type"
 import {
   approveFiles,
   createCatalog,
@@ -154,8 +155,9 @@ export function useSign() {
     done: string,
   ) => {
     try {
-      await client.call(method, params as never)
+      const answer = (await client.call(method, params as never)) as Signed
       toast.success(done)
+      return answer
     } finally {
       await queryClient.invalidateQueries()
     }

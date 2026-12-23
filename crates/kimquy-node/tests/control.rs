@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use kimquy_catalog::License;
 use kimquy_node::{
-  CONTROL_FILE, Catalogs, ControlClient, Event, FileInfo, Node, NodeConfig, Reply, Request,
+  CONTROL_FILE, Catalogs, ControlClient, Event, FileInfo, NewRecovery, Node, NodeConfig, Reply,
+  Request,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -47,7 +48,7 @@ async fn a_running_node_applies_requests_that_carry_its_cookie() -> TestResult {
     name: name.into(),
     contact: "takedown@example.org".into(),
     defaults: Default::default(),
-    recovery_out: offline.path().join(format!("{name}.key")),
+    recovery: NewRecovery::File(offline.path().join(format!("{name}.key"))),
   };
   let real = fs::read_to_string(&control_file)?;
   let (port, _) = real.trim().split_once(' ').ok_or("control file")?;
@@ -156,7 +157,7 @@ async fn a_folder_of_a_catalog_lists_its_folders_then_its_files() -> TestResult 
     name: "reels".into(),
     contact: "takedown@example.org".into(),
     defaults: Default::default(),
-    recovery_out: offline.path().join("recovery.key"),
+    recovery: NewRecovery::File(offline.path().join("recovery.key")),
   })?
   else {
     return Err("no catalog".into());
@@ -253,7 +254,7 @@ async fn a_running_node_takes_a_changed_configuration_without_a_restart() -> Tes
     name: "owned".into(),
     contact: "takedown@example.org".into(),
     defaults: Default::default(),
-    recovery_out: offline.path().join("owned.key"),
+    recovery: NewRecovery::File(offline.path().join("owned.key")),
   })?
   else {
     return Err("no catalog".into());

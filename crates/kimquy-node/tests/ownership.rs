@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use kimquy_catalog::{CatalogId, KeyId, License, PublisherParams, Record, SECRET_KEY_LEN};
 use kimquy_content::ContentId;
 use kimquy_node::{
-  CatalogEdit, CatalogKeys, FileInfo, KeyRole, Node, NodeConfig, NodeError, RecoveryKey,
+  CatalogEdit, CatalogKeys, FileInfo, Given, KeyRole, NewRecovery, Node, NodeConfig, NodeError,
+  RecoveryKey,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -394,6 +395,45 @@ async fn another_node_takes_a_catalog_over_with_its_recovery_key() -> TestResult
   for node in [old, new] {
     node.shutdown().await?;
   }
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_key_serves_several_catalogs_and_is_never_one_that_signs() -> TestResult {
+  let (work, store) = (tempfile::tempdir()?, tempfile::tempdir()?);
+  let owner = node(store.path(), "").await?;
+  let publisher = owner.publisher();
+  let kept = work.path().join("recovery.key");
+  let create = |name: &str, recovery: NewRecovery| {
+    publisher.create_catalog(name, "takedown@example.org", Default::default(), recovery)
+  };
+  let first = create("Sử thi", NewRecovery::File(kept.clone()))?;
+  let shared = Given::from(&kept).key_id()?;
+  let held = |key| NewRecovery::Held { key, shown: true };
+  let second = create("Ca dao", held(shared))?;
+  let listed = CatalogKeys::list(store.path())?;
+  let checked = |one: &CatalogKeys| one.recovery.as_ref().is_some_and(|r| r.checked.is_some());
+  assert!(
+    listed.len() == 2 && listed.iter().all(checked),
+    "{listed:?}"
+  );
+
+  // Spent for one catalog, it still works for the other, once for each.
+  let next = work.path().join("next.key");
+  publisher.recover_catalog(first, &kept, &next)?;
+  let again = publisher.recover_catalog(first, &kept, &work.path().join("a.key"));
+  assert!(again.is_err());
+  let same = publisher.recover_catalog(second, &kept, held(shared));
+  assert!(same.is_err(), "the spent key cannot be the next one");
+  publisher.recover_catalog(
+    second,
+    Given::Content(fs::read(&kept)?),
+    &work.path().join("b.key"),
+  )?;
+
+  let signs = CatalogKeys::list(store.path())?[0].key;
+  assert!(create("Chèo", held(signs)).is_err());
+  owner.shutdown().await?;
   Ok(())
 }
 

@@ -24,7 +24,8 @@ use kimquy_erasure::{CodingParams, EncodeOptions, ShardId, ShardSink, encode_fil
 use kimquy_store::{Owner, Store};
 
 use crate::{
-  Blocklist, CatalogEdit, Catalogs, ListingInfo, NodeError, editing, lock, ownership, parallel,
+  Blocklist, CatalogEdit, Catalogs, Given, ListingInfo, NewRecovery, NodeError, editing, lock,
+  ownership, parallel,
 };
 
 /// How a published file is encoded and kept, and which earlier version it
@@ -87,8 +88,8 @@ pub enum Request {
     contact: String,
     /// Publisher parameters signed into the header.
     defaults: PublisherParams,
-    /// New file for the recovery key.
-    recovery_out: PathBuf,
+    /// The recovery key it gets.
+    recovery: NewRecovery,
   },
   /// Changes a catalog's header; see [`Publisher::edit_catalog`].
   EditCatalog {
@@ -174,30 +175,30 @@ pub enum Request {
   RequestOwner {
     /// The catalog.
     catalog: CatalogId,
-    /// New file for the request.
-    out: PathBuf,
-    /// New file for the recovery key that counts after the handover.
-    next_recovery_out: PathBuf,
+    /// New file for the request, which the reply carries anyway.
+    out: Option<PathBuf>,
+    /// The recovery key that counts after the handover.
+    next_recovery: NewRecovery,
   },
   /// Hands a catalog to another node; see [`Publisher::transfer_owner`].
   TransferOwner {
     /// The catalog.
     catalog: CatalogId,
-    /// The file of the other node's request.
-    request: PathBuf,
+    /// The other node's request.
+    request: Given,
     /// The key that asks.
     key: KeyId,
-    /// The file of the recovery key of the catalog.
-    recovery: PathBuf,
+    /// The recovery key of the catalog.
+    recovery: Given,
   },
   /// Gives a catalog a new owner key; see [`Publisher::recover_catalog`].
   RecoverCatalog {
     /// The catalog.
     catalog: CatalogId,
-    /// The file of its recovery key.
-    recovery: PathBuf,
-    /// New file for the next recovery key.
-    next_recovery_out: PathBuf,
+    /// Its recovery key.
+    recovery: Given,
+    /// The next recovery key.
+    next_recovery: NewRecovery,
   },
   /// Publishes a file; see [`Publisher::publish_file`].
   Publish {
@@ -352,6 +353,8 @@ pub enum Reply {
   Catalog(CatalogId),
   /// The key with which this node publishes in a catalog.
   Key(KeyId),
+  /// The key that asks to own a catalog, and the request for its owner.
+  Requested(KeyId, Vec<u8>),
   /// The published file.
   Content(ContentId),
   /// The file was removed.
@@ -495,17 +498,17 @@ impl Publisher {
   }
 
   /// Creates a catalog whose owner key, used as its only signer, stays in
-  /// the store folder, with `defaults` signed into its header, and writes
-  /// its recovery key to `recovery_out`, a new file the operator moves
-  /// offline. Returns the CatalogID.
+  /// the store folder, with `defaults` signed into its header and the recovery
+  /// key `recovery`, which a path has written to a new file for the operator
+  /// to move offline. Returns the CatalogID.
   pub fn create_catalog(
     &self,
     name: &str,
     contact: &str,
     defaults: PublisherParams,
-    recovery_out: &Path,
+    recovery: impl Into<NewRecovery>,
   ) -> Result<CatalogId, NodeError> {
-    self.create(CatalogKind::Content, name, contact, defaults, recovery_out)
+    self.create(CatalogKind::Content, name, contact, defaults, recovery)
   }
 
   /// Creates a catalog of `kind`; see [`Publisher::create_catalog`].
@@ -515,7 +518,7 @@ impl Publisher {
     name: &str,
     contact: &str,
     defaults: PublisherParams,
-    recovery_out: &Path,
+    recovery: impl Into<NewRecovery>,
   ) -> Result<CatalogId, NodeError> {
     let _changing = self.changing();
     ownership::create(
@@ -525,7 +528,7 @@ impl Publisher {
       name,
       contact,
       defaults,
-      recovery_out,
+      &recovery.into(),
     )
   }
 
@@ -576,66 +579,71 @@ impl Publisher {
 
   /// Asks to own `catalog`, which another node owns: writes a request for its
   /// owner to the new file `out` and returns the KeyID of the key that asks.
-  /// The key stays in the store folder. The recovery key that counts once the
-  /// owner hands the catalog over goes to `next_recovery_out`, a new file the
-  /// operator moves offline.
+  /// See [`Publisher::owner_request`].
   pub fn request_owner(
     &self,
     catalog: CatalogId,
     out: &Path,
-    next_recovery_out: &Path,
+    next_recovery: impl Into<NewRecovery>,
   ) -> Result<KeyId, NodeError> {
-    let _changing = lock(&self.changing);
-    ownership::request(
-      &self.folder,
-      &self.catalogs,
-      catalog,
-      out,
-      next_recovery_out,
-    )
+    let (key, request) = self.owner_request(catalog, next_recovery)?;
+    ownership::write_request(out, &request)?;
+    Ok(key)
   }
 
-  /// Hands `catalog`, which this node owns, to the node whose request is in
-  /// the file `request` and whose key is `key`. This node can no longer
-  /// publish in it; what it published stays. The recovery key in the file
+  /// Makes a request to own `catalog` and returns it with the KeyID of the key
+  /// that asks. The key stays in the store folder. `next_recovery` is the
+  /// recovery key that counts once the owner hands the catalog over.
+  pub fn owner_request(
+    &self,
+    catalog: CatalogId,
+    next_recovery: impl Into<NewRecovery>,
+  ) -> Result<(KeyId, Vec<u8>), NodeError> {
+    let _changing = lock(&self.changing);
+    ownership::request(&self.folder, &self.catalogs, catalog, &next_recovery.into())
+  }
+
+  /// Hands `catalog`, which this node owns, to the node that made
+  /// `request`, whose key is `key`. This node can no longer
+  /// publish in it; what it published stays. The recovery key
   /// `recovery` is spent, and the new owner holds the next one.
   pub fn transfer_owner(
     &self,
     catalog: CatalogId,
-    request: &Path,
+    request: impl Into<Given>,
     key: KeyId,
-    recovery: &Path,
+    recovery: impl Into<Given>,
   ) -> Result<(), NodeError> {
     let _changing = lock(&self.changing);
     ownership::transfer(
       &self.folder,
       &self.catalogs,
       catalog,
-      request,
+      &request.into(),
       key,
-      recovery,
+      &recovery.into(),
     )
   }
 
   /// Gives `catalog` a new owner key on this node, such as after the old one
-  /// was lost, stolen or read by someone who left, with the recovery key in
-  /// the file `recovery`. The catalog continues from the
+  /// was lost, stolen or read by someone who left, with the recovery key
+  /// `recovery`. The catalog continues from the
   /// version this node holds, with a new owner key in the store folder in
-  /// place of the old one. The recovery key is spent; the next one goes to
-  /// `next_recovery_out`, a new file the operator moves offline.
+  /// place of the old one. The recovery key is spent; `next_recovery`
+  /// is the next one.
   pub fn recover_catalog(
     &self,
     catalog: CatalogId,
-    recovery: &Path,
-    next_recovery_out: &Path,
+    recovery: impl Into<Given>,
+    next_recovery: impl Into<NewRecovery>,
   ) -> Result<(), NodeError> {
     let _changing = lock(&self.changing);
     ownership::recover(
       &self.folder,
       &self.catalogs,
       catalog,
-      recovery,
-      next_recovery_out,
+      &recovery.into(),
+      &next_recovery.into(),
     )
   }
 

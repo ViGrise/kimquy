@@ -14,6 +14,7 @@ mod editing;
 mod entries;
 mod folder;
 mod guests;
+mod handed;
 mod import;
 mod keys;
 mod license;
@@ -46,6 +47,7 @@ pub use guests::{
   AboutNode, GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth,
   GuestMap, GuestNode, Guests,
 };
+pub use handed::{Given, NewRecovery};
 pub use import::{Imported, Importer};
 pub use keys::{CatalogKeys, KeyRole, RecoveryKey};
 pub use kimquy_net::Route;

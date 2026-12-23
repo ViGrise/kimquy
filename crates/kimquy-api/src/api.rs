@@ -7,20 +7,23 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use data_encoding::BASE64;
 use kimquy_catalog::{
-  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, KeyId, Record, RemovalReason,
+  BlockEntry, CatalogId, CatalogKind, DirectoryEntry, KeyId, PublicKey, Record, RemovalReason,
+  SigningKey,
 };
 use kimquy_content::ContentId;
 use kimquy_node::{
   CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, FileInfo, Flow,
-  ListingInfo, NODE_KEY_FILE, NodeConfig, NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value,
-  parse_license,
+  Given, ListingInfo, NODE_KEY_FILE, NewRecovery, NodeConfig, NodeError, Reply, Request,
+  SEARCH_FOLDER, Scope, Value, parse_license,
 };
 use kimquy_search::{Search, SearchIndex};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 
 use crate::browse::browse;
+use crate::call::GivenFile;
 use crate::error::refused;
 use crate::{ApiError, Call, NewCatalog, NewFile, SearchFor, view};
 
@@ -121,6 +124,32 @@ fn path(text: &str) -> Result<PathBuf, ApiError> {
   } else {
     Err(refused(format!("{text} is not a full path")))
   }
+}
+
+/// What a person gives to the node, as a path or as content.
+fn given(file: GivenFile) -> Result<Given, ApiError> {
+  Ok(match file {
+    GivenFile::Path(file) => Given::File(path(&file)?),
+    GivenFile::Content { data } => {
+      let content = BASE64.decode(data.as_bytes());
+      Given::Content(content.map_err(|_| refused("the file is not in base64"))?)
+    }
+  })
+}
+
+/// The next recovery key of a catalog: one the node writes to the new file
+/// `out`, or else one made here, whose secret goes back in base64 to the
+/// person alone. The node learns the KeyID of that one.
+fn new_recovery(out: Option<String>) -> Result<(NewRecovery, Option<String>), ApiError> {
+  if let Some(out) = out {
+    return Ok((NewRecovery::File(path(&out)?), None));
+  }
+  let made = SigningKey::generate()?;
+  let held = NewRecovery::Held {
+    key: PublicKey::of(&made).id(),
+    shown: false,
+  };
+  Ok((held, Some(BASE64.encode(&made.to_bytes()))))
 }
 
 fn option_value(name: &str, value: &Json) -> Result<Value, ApiError> {
@@ -354,13 +383,18 @@ impl Api {
         out,
         recovery_out,
       } => {
+        let (next_recovery, made) = new_recovery(recovery_out)?;
         let request = Request::RequestOwner {
           catalog: catalog_id(&catalog)?,
-          out: path(&out)?,
-          next_recovery_out: path(&recovery_out)?,
+          out: out.as_deref().map(path).transpose()?,
+          next_recovery,
         };
         match self.ask(&request)? {
-          Reply::Key(key) => Ok(json!({ "key": key.to_string() })),
+          Reply::Requested(key, request) => Ok(json!({
+            "key": key.to_string(),
+            "request": BASE64.encode(&request),
+            "recoveryKey": made,
+          })),
           _ => Err(unexpected()),
         }
       }
@@ -371,19 +405,23 @@ impl Api {
         recovery,
       } => self.sign(Request::TransferOwner {
         catalog: catalog_id(&catalog)?,
-        request: path(&request)?,
+        request: given(request)?,
         key: key_id(&key)?,
-        recovery: path(&recovery)?,
+        recovery: given(recovery)?,
       }),
       Call::RecoverCatalog {
         catalog,
         recovery,
         recovery_out,
-      } => self.sign(Request::RecoverCatalog {
-        catalog: catalog_id(&catalog)?,
-        recovery: path(&recovery)?,
-        next_recovery_out: path(&recovery_out)?,
-      }),
+      } => {
+        let (next_recovery, made) = new_recovery(recovery_out)?;
+        self.sign(Request::RecoverCatalog {
+          catalog: catalog_id(&catalog)?,
+          recovery: given(recovery)?,
+          next_recovery,
+        })?;
+        Ok(json!({ "signed": true, "recoveryKey": made }))
+      }
       Call::Keys => {
         let keys = CatalogKeys::list(&self.places.store)?;
         Ok(json!({
@@ -393,7 +431,7 @@ impl Api {
       }
       Call::CheckRecoveryKey { catalog, recovery } => {
         let catalog = catalog_id(&catalog)?;
-        CatalogKeys::check_recovery_key(&self.places.store, catalog, &path(&recovery)?)?;
+        CatalogKeys::check_recovery_key(&self.places.store, catalog, given(recovery)?)?;
         Ok(json!({ "checked": true }))
       }
       Call::Browse { path: at } => {
@@ -651,15 +689,30 @@ impl Api {
   }
 
   fn create_catalog(&self, new: NewCatalog) -> Result<Json, ApiError> {
+    let (recovery, made) = match (new.recovery, new.recovery_out) {
+      (Some(_), Some(_)) => {
+        return Err(refused(
+          "a catalog gets a recovery key made before or a new one, not both",
+        ));
+      }
+      (Some(kept), None) => {
+        let held = NewRecovery::Held {
+          key: given(kept)?.key_id()?,
+          shown: true,
+        };
+        (held, None)
+      }
+      (None, out) => new_recovery(out)?,
+    };
     let request = Request::CreateCatalog {
       kind: CatalogKind::from_name(&new.kind)?,
       name: new.name,
       contact: new.contact,
       defaults: Default::default(),
-      recovery_out: path(&new.recovery_out)?,
+      recovery,
     };
     match self.ask(&request)? {
-      Reply::Catalog(catalog) => Ok(json!({ "id": catalog.to_string() })),
+      Reply::Catalog(catalog) => Ok(json!({ "id": catalog.to_string(), "recoveryKey": made })),
       _ => Err(unexpected()),
     }
   }

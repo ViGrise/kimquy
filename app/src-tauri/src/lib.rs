@@ -60,6 +60,7 @@ pub fn run() -> Result<(), String> {
       commands::start_node,
       commands::open_file,
       commands::save_file,
+      commands::save_key,
       commands::nodes,
       commands::add_node,
       commands::remove_node,

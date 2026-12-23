@@ -15,6 +15,9 @@ import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/t
 import type { Calls, Client } from "./client.type"
 
 const now = () => Math.floor(Date.now() / 1000)
+/** Stands for a key or a request, in base64. */
+const KEY = btoa("a made-up key")
+
 const id = (n: number) => n.toString(16).padStart(2, "0").repeat(32)
 
 const catalog = (
@@ -565,15 +568,22 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
       ],
     }),
     approve: ({ files }) => ({ approved: files?.length ?? 2 }),
-    requestOwner: () => ({ key: id(63) }),
+    requestOwner: ({ recoveryOut }) => ({
+      key: id(63),
+      request: KEY,
+      recoveryKey: recoveryOut ? null : KEY,
+    }),
     transferOwner: () => signed,
-    recoverCatalog: () => signed,
+    recoverCatalog: ({ recoveryOut }) => ({ ...signed, recoveryKey: recoveryOut ? null : KEY }),
     listCatalog: () => signed,
     unlistCatalog: () => signed,
     block: () => signed,
     unblock: () => signed,
     unpublishFile: () => signed,
-    createCatalog: () => ({ id: id(8) }),
+    createCatalog: ({ recovery, recoveryOut }) => ({
+      id: id(8),
+      recoveryKey: recovery || recoveryOut ? null : KEY,
+    }),
     publishFile: () => ({ content: id(9) }),
     folders: () => [
       {
@@ -691,6 +701,7 @@ export function sampleClient(): Client {
     pick: desktop
       ? async (kind, from) => (kind === "new" ? `/media/usb/${from}` : `/home/library/${kind}`)
       : null,
+    keep: desktop ? null : async () => true,
     watch: () => () => {},
   }
 }

@@ -1,13 +1,15 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
+import { GivenFileField, MadeFilesDialog, NewKeyField, isGiven } from "@/components/KeyFiles"
 import { PathField } from "@/components/PathField"
-import { ActionButton, Field, Modal, Note, Select } from "@/components/ui"
+import { ActionButton, Field, Modal, Note, Segmented, Select } from "@/components/ui"
 import { catalogPath } from "@/config/router"
+import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
 import { AS_IS } from "@/i18n"
 import { CONTACT_EXAMPLE, KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
-import type { CatalogKind } from "@/services/catalogs/catalogs.type"
+import type { CatalogKind, GivenFile } from "@/services/catalogs/catalogs.type"
 import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE, LICENSES } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePublishFile } from "@/services/publishing/publishing.hook"
@@ -34,7 +36,47 @@ export function CatalogDialog({
   const [kind, setKind] = useState<CatalogKind>("content")
   const [name, setName] = useState("")
   const [contact, setContact] = useState("")
-  const [key, setKey] = useState("")
+  const [source, setSource] = useState<"new" | "kept">("new")
+  const [kept, setKept] = useState<GivenFile>()
+  const [path, setPath] = useState("")
+  const [made, setMade] = useState<{ id: string; files: MadeFile[] }>()
+  const { way, place, save } = useKeyFiles()
+  const keyName = t("publishing.catalog.keyName", { name: name.trim() || "catalog", ...AS_IS })
+  const hasKey = source === "kept" ? isGiven(kept) : way !== "path" || !!path.trim()
+
+  const show = (id: string) => {
+    close()
+    navigate(catalogPath(id))
+  }
+  const submit = async () => {
+    const recoveryOut = source === "new" ? await place(keyName, path) : undefined
+    if (recoveryOut === null) return
+    const { id, recoveryKey } = await create.mutateAsync({
+      catalog: {
+        kind,
+        name: name.trim(),
+        contact: contact.trim(),
+        recoveryOut,
+        recovery: source === "kept" ? kept : undefined,
+      },
+      done: t(source === "kept" ? "publishing.catalog.doneKept" : "publishing.catalog.done"),
+    })
+    if (!recoveryKey) return show(id)
+    const files = [{ name: keyName, data: recoveryKey }]
+    // The key is nowhere else, so the dialog keeps it until the person goes on.
+    setMade({ id, files })
+    await save(files)
+  }
+
+  if (made) {
+    return (
+      <MadeFilesDialog
+        title={t("publishing.catalog.title")}
+        files={made.files}
+        close={() => show(made.id)}
+      />
+    )
+  }
   return (
     <Modal title={t("publishing.catalog.title")} close={close}>
       <div className='flex flex-col gap-3'>
@@ -58,33 +100,47 @@ export function CatalogDialog({
           onChange={(e) => setContact(e.target.value)}
           note={t("publishing.catalog.contactNote")}
         />
-        <PathField
-          label={t("publishing.catalog.key")}
-          kind='new'
-          name={t("publishing.catalog.keyName", { name: name || "catalog", ...AS_IS })}
-          value={key}
-          change={setKey}
-        />
-        <Note tone='warn' title={t("publishing.catalog.keyWarning")}>
-          <p className='text-sm'>{t("publishing.catalog.keyNote")}</p>
-        </Note>
+        <div className='flex flex-col items-start gap-1'>
+          <span className='text-sm font-semibold'>{t("catalog.recover.key")}</span>
+          <Segmented
+            label={t("catalog.recover.key")}
+            value={source}
+            options={[
+              ["new", t("publishing.catalog.newKey")],
+              ["kept", t("publishing.catalog.keptKey")],
+            ]}
+            change={setSource}
+          />
+        </div>
+        {source === "kept" ? (
+          <>
+            <GivenFileField
+              label={t("publishing.catalog.keptFile")}
+              value={kept}
+              change={setKept}
+            />
+            <Note tone='warn' title={t("publishing.catalog.keptWarning")}>
+              <p className='text-sm'>{t("publishing.catalog.keptNote")}</p>
+            </Note>
+          </>
+        ) : (
+          <>
+            <NewKeyField
+              label={t("publishing.catalog.key")}
+              name={keyName}
+              value={path}
+              change={setPath}
+            />
+            <Note tone='warn' title={t("publishing.catalog.keyWarning")}>
+              <p className='text-sm'>{t("publishing.catalog.keyNote")}</p>
+            </Note>
+          </>
+        )}
         <div className='flex justify-end'>
           <ActionButton
             look='main'
-            disabled={!name.trim() || !contact.trim() || !key.trim()}
-            action={async () => {
-              const { id } = await create.mutateAsync({
-                catalog: {
-                  kind,
-                  name: name.trim(),
-                  contact: contact.trim(),
-                  recoveryOut: key.trim(),
-                },
-                done: t("publishing.catalog.done"),
-              })
-              close()
-              navigate(catalogPath(id))
-            }}
+            disabled={!name.trim() || !contact.trim() || !hasKey}
+            action={submit}
           >
             {t("publishing.catalog.submit")}
           </ActionButton>

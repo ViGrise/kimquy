@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use kimquy_api::guest;
 use kimquy_catalog::{CatalogKind, License, RemovalReason};
-use kimquy_node::{ControlClient, FileInfo, Node, NodeConfig, Reply, Request};
+use kimquy_node::{ControlClient, FileInfo, NewRecovery, Node, NodeConfig, Reply, Request};
 use serde_json::{Value, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -112,7 +112,7 @@ fn look(store: &Path, work: &Path, config: &Path, base_config: &str, base: &str)
         name: name.into(),
         contact: "takedown@example.org".into(),
         defaults: Default::default(),
-        recovery_out: work.join(format!("{name}.key")),
+        recovery: NewRecovery::File(work.join(format!("{name}.key"))),
       },
     )?
     else {

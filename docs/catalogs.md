@@ -13,7 +13,7 @@ Each catalog has its own keys, unlinkable to node keys. A key is a hybrid of ML-
 - **Owner key:** signs the header, which names the signers. It is used rarely and can be kept offline.
 - **Genesis:** the KeyIDs of the first owner key and the first recovery key. `CatalogID = BLAKE3(genesis)`; subscriptions, holder records, configuration and `kimquy` commands name catalogs by CatalogID, so the ID stays the same when keys change. Because the recovery KeyID is part of the ID, a stolen owner key cannot name another recovery key.
 - **Signer keys:** each machine that publishes into the catalog has one, and signs its own branch. A catalog run from one machine uses the owner key as its only signer.
-- **Recovery key:** kept offline; only its KeyID is published, first in the genesis, then in each reset. It replaces a lost or stolen owner key, and only a reset can change it.
+- **Recovery key:** kept offline, one for each catalog unless the publisher [shares it](production.md#backing-up-the-recovery-key); only its KeyID is published, first in the genesis, then in each reset. It replaces a lost or stolen owner key, and only a reset can change it.
 
 Signers never coordinate: each branch has its own version numbers, so two machines can publish at the same moment without conflicting versions.
 

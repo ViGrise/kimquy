@@ -3,8 +3,10 @@ import type {
   Entry,
   FilesPage,
   FolderPage,
+  GivenFile,
   ListedCatalog,
   NewCatalog,
+  OwnerRequest,
   OwnerRequestFiles,
   SignedChanges,
   WaitingFiles,
@@ -30,8 +32,14 @@ import type { Folder, NewFile, NewFolder } from "@/services/publishing/publishin
 import type { Hit, SearchQuery } from "@/services/search/search.type"
 import type { FileTransfer, Flow, TransferDetails } from "@/services/transfers/transfers.type"
 
+/** The answer to a signed change, with the next recovery key when that is for the person to keep. */
+export interface Signed {
+  signed: true
+  recoveryKey?: string | null
+}
+
 type SignedCalls = {
-  [M in keyof SignedChanges]: [SignedChanges[M], { signed: true }]
+  [M in keyof SignedChanges]: [SignedChanges[M], Signed]
 }
 
 /** Every call of kimquy-api, with its parameters and its answer. */
@@ -62,12 +70,12 @@ export interface Calls extends SignedCalls {
   signerKey: [{ catalog: string }, { key: string }]
   review: [{ catalog: string }, WaitingFiles]
   approve: [{ catalog: string; version: string; files?: string[] }, { approved: number }]
-  requestOwner: [{ catalog: string } & OwnerRequestFiles, { key: string }]
-  createCatalog: [NewCatalog, { id: string }]
+  requestOwner: [{ catalog: string } & OwnerRequestFiles, OwnerRequest]
+  createCatalog: [NewCatalog, { id: string; recoveryKey: string | null }]
   publishFile: [NewFile, { content: string }]
   folders: [undefined, Folder[]]
   keys: [undefined, Keys]
-  checkRecoveryKey: [{ catalog: string; recovery: string }, { checked: true }]
+  checkRecoveryKey: [{ catalog: string; recovery: GivenFile }, { checked: true }]
   browse: [{ path?: string }, Browsed]
   addFolder: [NewFolder, Changed]
   removeFolder: [{ path: string }, Changed]
@@ -94,6 +102,12 @@ export interface Client {
    * The client has it only where paths are on this computer.
    */
   pick: ((kind: PathKind, from: string) => Promise<string | null>) | null
+  /**
+   * Saves a small file such as a key, in base64, on this computer, and tells
+   * whether it did. The client has it only where the node runs elsewhere and
+   * nobody on the way can read what it sends.
+   */
+  keep: ((name: string, data: string) => Promise<boolean>) | null
   /** Calls `changed` when the node did something. Returns how to stop. */
   watch(changed: () => void): () => void
 }

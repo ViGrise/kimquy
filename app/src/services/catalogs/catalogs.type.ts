@@ -39,11 +39,17 @@ export interface FolderPage {
 
 export type CatalogKind = "content" | "directory" | "blocklist"
 
+/** A file for the node: its path on the node's machine, or what it holds in base64. */
+export type GivenFile = string | { name: string; data: string }
+
 export interface NewCatalog {
   kind: CatalogKind
   name: string
   contact: string
-  recoveryOut: string
+  /** New file for a new recovery key on the node's machine; the answer has the key when left out. */
+  recoveryOut?: string
+  /** A recovery key made before, to use in place of a new one. */
+  recovery?: GivenFile
 }
 
 export interface Signer {
@@ -93,10 +99,18 @@ export interface Entry {
 
 export type Reason = "copyright" | "legal" | "error" | "superseded" | "other"
 
-/** New files for a request to own a catalog, and for the recovery key that comes with it. */
+/** New files on the node's machine for a request to own a catalog, and for the recovery key that comes with it. */
 export interface OwnerRequestFiles {
-  out: string
-  recoveryOut: string
+  out?: string
+  recoveryOut?: string
+}
+
+/** The key that asks for a catalog, and what the person takes with them, in base64. */
+export interface OwnerRequest {
+  key: string
+  request: string
+  /** The next recovery key, when no file was named for it. */
+  recoveryKey: string | null
 }
 
 /** The calls that sign a change to a catalog, with their parameters. */
@@ -111,8 +125,8 @@ export interface SignedChanges {
   }
   addSigner: { catalog: string; key: string; label: string }
   revokeSigner: { catalog: string; key: string; discard: boolean }
-  transferOwner: { catalog: string; request: string; key: string; recovery: string }
-  recoverCatalog: { catalog: string; recovery: string; recoveryOut: string }
+  transferOwner: { catalog: string; request: GivenFile; key: string; recovery: GivenFile }
+  recoverCatalog: { catalog: string; recovery: GivenFile; recoveryOut?: string }
   listCatalog: { directory: string; catalog: string; name?: string; description?: string }
   unlistCatalog: { directory: string; catalog: string }
   block: { blocklist: string; content: string; reason: Reason; note?: string }

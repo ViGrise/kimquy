@@ -12,7 +12,7 @@ use kimquy_catalog::{
 };
 
 use crate::publish::now;
-use crate::{Catalogs, NodeError, keys};
+use crate::{Catalogs, Given, NewRecovery, NodeError, keys};
 
 /// Label of the owner key in a catalog's list of signers.
 const OWNER_LABEL: &str = "owner";
@@ -152,6 +152,51 @@ pub(crate) fn owner_key(store: &Path, verified: &VerifiedCatalog) -> Result<Sign
   Ok(key)
 }
 
+/// A recovery key that a catalog is about to name.
+struct Recovery<'a> {
+  id: KeyId,
+  /// The key and its new file, when this node made it.
+  made: Option<(SigningKey, &'a Path)>,
+  shown: bool,
+}
+
+impl<'a> Recovery<'a> {
+  fn prepare(store: &Path, wanted: &'a NewRecovery) -> Result<Self, NodeError> {
+    Ok(match wanted {
+      NewRecovery::File(file) => {
+        let key = SigningKey::generate()?;
+        Self {
+          id: PublicKey::of(&key).id(),
+          made: Some((key, file)),
+          shown: false,
+        }
+      }
+      NewRecovery::Held { key, shown } => {
+        keys::refuse_key_of_store(store, key)?;
+        Self {
+          id: *key,
+          made: None,
+          shown: *shown,
+        }
+      }
+    })
+  }
+
+  /// Writes a key this node made to its file.
+  fn write(&self) -> Result<(), NodeError> {
+    match &self.made {
+      Some((key, file)) => write_secret(file, &key.to_bytes()),
+      None => Ok(()),
+    }
+  }
+
+  /// Notes what is known of the key once the catalog names it.
+  fn note(&self, store: &Path, catalog: &CatalogId) {
+    let file = self.made.as_ref().map(|(_, file)| *file);
+    keys::note_recovery_key(store, catalog, self.id, file, self.shown);
+  }
+}
+
 pub(crate) fn verified_head(
   catalogs: &Catalogs,
   catalog: CatalogId,
@@ -166,7 +211,7 @@ pub(crate) fn verified_head(
 }
 
 /// Creates a catalog whose owner key, used as its only signer, stays in
-/// `store`, and writes its recovery key to the new file `recovery_out`.
+/// `store`, and gives it the recovery key `recovery`.
 pub(crate) fn create(
   store: &Path,
   catalogs: &Catalogs,
@@ -174,13 +219,13 @@ pub(crate) fn create(
   name: &str,
   contact: &str,
   defaults: PublisherParams,
-  recovery_out: &Path,
+  recovery: &NewRecovery,
 ) -> Result<CatalogId, NodeError> {
   let owner = SigningKey::generate()?;
-  let recovery = SigningKey::generate()?;
+  let recovery = Recovery::prepare(store, recovery)?;
   let genesis = Genesis {
     owner: PublicKey::of(&owner).id(),
-    recovery: PublicKey::of(&recovery).id(),
+    recovery: recovery.id,
   };
   let catalog = genesis.id()?;
   let mut header = Header::new(catalog, 1, now(), name, contact);
@@ -194,26 +239,23 @@ pub(crate) fn create(
   }
   .verify()?;
 
-  write_secret(recovery_out, &recovery.to_bytes())?;
+  recovery.write()?;
   write_secret(&owner_key_path(store, &catalog), &owner.to_bytes())?;
-  let recovery = PublicKey::of(&recovery).id();
-  keys::wrote_recovery_key(store, &catalog, recovery, recovery_out);
+  recovery.note(store, &catalog);
   catalogs.merge_head(&CatalogHead::new(&verified, genesis, []))?;
   Ok(catalog)
 }
 
-/// Asks to own `catalog`: writes to the new file `out` what its owner needs
-/// to hand it over, and returns the KeyID of the key that asks, which waits in
-/// `store`. The recovery key that counts after the handover goes to the new
-/// file `next_recovery_out`. The request holds for the version of the catalog
-/// that `store` has.
+/// Asks to own `catalog`: returns the KeyID of the key that asks, which waits
+/// in `store`, and what the owner needs to hand the catalog over.
+/// `next_recovery` is the recovery key that counts after the handover. The
+/// request holds for the version of the catalog that `store` has.
 pub(crate) fn request(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  out: &Path,
-  next_recovery_out: &Path,
-) -> Result<KeyId, NodeError> {
+  next_recovery: &NewRecovery,
+) -> Result<(KeyId, Vec<u8>), NodeError> {
   let (_, verified, roots) = verified_head(catalogs, catalog)?;
   if let Some(found) = find_key(store, &verified)?
     && PublicKey::of(&found.key).id() == verified.owner
@@ -231,25 +273,35 @@ pub(crate) fn request(
   let key = read_key(&waiting)?;
   let asking = PublicKey::of(&key).id();
   let header = handed_over(&verified, &roots, asking)?.sign(&key)?;
-  let next_recovery = SigningKey::generate()?;
-  let request = OwnerRequest::sign(
-    &key,
-    verified.epoch + 1,
-    PublicKey::of(&next_recovery).id(),
-    header,
-  )?
-  .encode()?;
-  write_secret(next_recovery_out, &next_recovery.to_bytes())?;
-  let next_recovery = PublicKey::of(&next_recovery).id();
-  keys::wrote_recovery_key(store, &catalog, next_recovery, next_recovery_out);
+  let next_recovery = Recovery::prepare(store, next_recovery)?;
+  unspent(next_recovery.id, &verified)?;
+  let request = OwnerRequest::sign(&key, verified.epoch + 1, next_recovery.id, header)?.encode()?;
+  next_recovery.write()?;
+  next_recovery.note(store, &catalog);
+  Ok((asking, request))
+}
+
+/// Writes a request for the owner of a catalog to the new file `out`. It holds
+/// no secret.
+pub(crate) fn write_request(out: &Path, request: &[u8]) -> io::Result<()> {
   let mut file = fs::OpenOptions::new()
     .write(true)
     .create_new(true)
     .open(out)?;
-  file.write_all(&request)?;
-  Ok(asking)
+  file.write_all(request)
 }
 
+/// Refuses the recovery key in effect as the next one: whoever has a copy of
+/// it, such as the owner before, could take the catalog back.
+fn unspent(next: KeyId, verified: &VerifiedCatalog) -> Result<(), NodeError> {
+  if next == verified.recovery {
+    return Err(NodeError::Refused(
+      "this is the recovery key the catalog has now, and a recovery key works once: take another"
+        .into(),
+    ));
+  }
+  Ok(())
+}
 /// The first header of the new owner `next` of the catalog as `verified` has
 /// it: `next` may publish, and the key of the former owner may not, whose
 /// files stay.
@@ -300,16 +352,15 @@ pub(crate) fn name_kept_roots(
   Ok(())
 }
 
-/// Reads the recovery key in the file `path`, which must be the one in effect.
+/// Reads the recovery key `given`, which must be the one in effect.
 pub(crate) fn recovery_key(
-  path: &Path,
+  given: &Given,
   verified: &VerifiedCatalog,
 ) -> Result<SigningKey, NodeError> {
-  let key = read_key(path)?;
+  let key = given.key()?;
   if PublicKey::of(&key).id() != verified.recovery {
     return Err(NodeError::Refused(format!(
-      "{} is not the current recovery key of catalog {}: it belongs to another catalog, or it gave this one a new owner before",
-      path.display(),
+      "{given} is not the current recovery key of catalog {}: it belongs to another catalog, or it gave this one a new owner before",
       verified.id
     )));
   }
@@ -317,20 +368,21 @@ pub(crate) fn recovery_key(
 }
 
 /// Hands `catalog` to the node that made the request in the file `request`,
-/// whose key must be `key`, and spends the recovery key in the file
+/// whose key must be `key`, and spends the recovery key
 /// `recovery` on it. The new owner holds the next one.
 pub(crate) fn transfer(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  request: &Path,
+  request: &Given,
   key: KeyId,
-  recovery: &Path,
+  recovery: &Given,
 ) -> Result<(), NodeError> {
   let (head, verified, roots) = verified_head(catalogs, catalog)?;
   owner_key(store, &verified)?;
   let recovery = recovery_key(recovery, &verified)?;
-  let request = OwnerRequest::decode(&fs::read(request)?)?;
+  let request = OwnerRequest::decode(&request.read()?)?;
+  unspent(request.next_recovery, &verified)?;
   if request.header.catalog != catalog {
     return Err(NodeError::Refused(format!(
       "the request is for catalog {}",
@@ -364,26 +416,26 @@ pub(crate) fn transfer(
 /// Gives `catalog` a new owner key on this node with the recovery key in the
 /// file `recovery`: it takes the place of the old one and continues from the
 /// version of the catalog that `store` holds, with its other signers. The
-/// recovery key is spent, and the next one is written to the new file
-/// `next_recovery_out`.
+/// recovery key is spent, and `next_recovery` is the next one.
 pub(crate) fn recover(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
-  recovery: &Path,
-  next_recovery_out: &Path,
+  recovery: &Given,
+  next_recovery: &NewRecovery,
 ) -> Result<(), NodeError> {
   let (head, verified, roots) = verified_head(catalogs, catalog)?;
   let recovery = recovery_key(recovery, &verified)?;
   let owner = SigningKey::generate()?;
-  let next_recovery = SigningKey::generate()?;
+  let next_recovery = Recovery::prepare(store, next_recovery)?;
+  unspent(next_recovery.id, &verified)?;
   let reset = Reset::sign(
     &recovery,
     catalog,
     verified.epoch + 1,
     verified.header.seq,
     PublicKey::of(&owner).id(),
-    PublicKey::of(&next_recovery).id(),
+    next_recovery.id,
     now(),
   )?;
   let mut header = verified.header.clone();
@@ -405,7 +457,7 @@ pub(crate) fn recover(
   let roots: Vec<_> = roots.into_iter().chain(own).collect();
 
   // Both keys are on disk before the catalog names them.
-  write_secret(next_recovery_out, &next_recovery.to_bytes())?;
+  next_recovery.write()?;
   let next = next_key_path(store, &catalog);
   match fs::remove_file(&next) {
     Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
@@ -413,8 +465,7 @@ pub(crate) fn recover(
   }
   write_secret(&next, &owner.to_bytes())?;
   name_owner(catalogs, head, reset, header, &roots)?;
-  let next_recovery = PublicKey::of(&next_recovery).id();
-  keys::wrote_recovery_key(store, &catalog, next_recovery, next_recovery_out);
+  next_recovery.note(store, &catalog);
   // The catalog may have changed hands since it was read.
   let (_, kept, _) = verified_head(catalogs, catalog)?;
   signing_key(store, &kept).map(|_| ())

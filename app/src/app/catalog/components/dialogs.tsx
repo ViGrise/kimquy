@@ -1,5 +1,12 @@
 import { type ReactNode, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
+import {
+  GivenFileField,
+  MadeFiles,
+  MadeFilesDialog,
+  NewKeyField,
+  isGiven,
+} from "@/components/KeyFiles"
 import { PathField } from "@/components/PathField"
 import {
   ActionButton,
@@ -13,14 +20,21 @@ import {
   Toggle,
 } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
+import { type MadeFile, useKeyFiles } from "@/hooks/useKeyFiles"
 import { AS_IS } from "@/i18n"
 import { CONTACT_EXAMPLE, REASONS } from "@/services/catalogs/catalogs.constant"
 import { useRequestOwner, useSign, useSignerKey } from "@/services/catalogs/catalogs.hook"
-import type { Details, Reason, Signer, StoredFile } from "@/services/catalogs/catalogs.type"
+import type {
+  Details,
+  GivenFile,
+  Reason,
+  Signer,
+  StoredFile,
+} from "@/services/catalogs/catalogs.type"
 import { codesIn, fileName } from "@/utils/format"
 import { readId } from "@/utils/id"
 
-/** A dialog that asks for something and signs a change with it. */
+/** A dialog that asks for something and signs a change with it. It stays open when the action answers `false`. */
 export function SignDialog({
   title,
   close,
@@ -49,8 +63,7 @@ export function SignDialog({
             look={look}
             disabled={disabled}
             action={async () => {
-              await action()
-              close()
+              if ((await action()) !== false) close()
             }}
           >
             {submit}
@@ -227,7 +240,7 @@ export function AskDialog({ catalog, close }: { catalog: string; close: () => vo
   )
 }
 
-/** Writes a request to own a catalog and shows the key its owner compares. */
+/** Makes a request to own a catalog and shows the key its owner compares. */
 export function RequestOwnerDialog({
   catalog,
   name,
@@ -239,43 +252,66 @@ export function RequestOwnerDialog({
 }) {
   const { t } = useTranslation()
   const copy = useCopy()
-  const { mutate, data, error, isPending } = useRequestOwner(catalog)
+  const ask = useRequestOwner(catalog)
+  const { way, place, save } = useKeyFiles()
   const [out, setOut] = useState("")
   const [next, setNext] = useState("")
+  const [files, setFiles] = useState<MadeFile[]>([])
+  const outName = t("catalog.requestOwner.outName", { name, ...AS_IS })
+  const nextName = t("catalog.recover.nextName", { name, ...AS_IS })
+  const submit = async () => {
+    const requestOut = await place(outName, out)
+    if (requestOut === null) return
+    const recoveryOut = await place(nextName, next)
+    if (recoveryOut === null) return
+    const { request, recoveryKey } = await ask.mutateAsync({ out: requestOut, recoveryOut })
+    if (!recoveryKey) return
+    const made = [
+      { name: outName, data: request },
+      { name: nextName, data: recoveryKey },
+    ]
+    setFiles(made)
+    await save(made)
+  }
   return (
     <Modal title={t("catalog.requestOwner.title")} close={close}>
       <div className='flex flex-col gap-3'>
         <p>{t("catalog.requestOwner.text")}</p>
-        {error && <Problem>{error.message}</Problem>}
-        {data ? (
+        {ask.data ? (
           <>
+            {files.length > 0 && <MadeFiles files={files} />}
             <p>{t("catalog.requestOwner.tell")}</p>
-            <code className='bg-paper p-2.5 break-all'>{data.key}</code>
+            <code className='bg-paper p-2.5 break-all'>{ask.data.key}</code>
             <div className='flex justify-end'>
-              <Button look='main' onClick={() => copy(data.key, t("catalog.askToPublish.copied"))}>
+              <Button
+                look='main'
+                onClick={() => copy(ask.data.key, t("catalog.askToPublish.copied"))}
+              >
                 {t("catalog.askToPublish.copy")}
               </Button>
             </div>
           </>
         ) : (
           <>
-            <PathField
-              label={t("catalog.requestOwner.out")}
-              kind='new'
-              name={t("catalog.requestOwner.outName", { name, ...AS_IS })}
-              value={out}
-              change={setOut}
-            />
-            <NextRecovery name={name} value={next} change={setNext} />
+            {way === "path" && (
+              <PathField
+                label={t("catalog.requestOwner.out")}
+                kind='new'
+                name={outName}
+                value={out}
+                change={setOut}
+              />
+            )}
+            <NextRecovery name={nextName} value={next} change={setNext} />
             <div className='flex justify-end gap-2'>
               <Button onClick={close}>{t("common.cancel")}</Button>
-              <Button
+              <ActionButton
                 look='main'
-                disabled={!out.trim() || !next.trim() || isPending}
-                onClick={() => mutate({ out: out.trim(), recoveryOut: next.trim() })}
+                disabled={way === "path" && (!out.trim() || !next.trim())}
+                action={submit}
               >
                 {t("catalog.requestOwner.submit")}
-              </Button>
+              </ActionButton>
             </div>
           </>
         )}
@@ -288,9 +324,9 @@ export function RequestOwnerDialog({
 export function TransferDialog({ catalog, close }: { catalog: string; close: () => void }) {
   const { t } = useTranslation()
   const sign = useSign()
-  const [request, setRequest] = useState("")
+  const [request, setRequest] = useState<GivenFile>()
   const [typed, setTyped] = useState("")
-  const [recovery, setRecovery] = useState("")
+  const [recovery, setRecovery] = useState<GivenFile>()
   const key = readId(typed)
   return (
     <SignDialog
@@ -298,59 +334,32 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
       close={close}
       look='danger'
       submit={t("catalog.transfer.submit")}
-      disabled={!request.trim() || !key || !recovery.trim()}
-      action={() =>
-        sign(
-          "transferOwner",
-          { catalog, request: request.trim(), key: key ?? "", recovery: recovery.trim() },
-          t("catalog.transfer.done"),
-        )
-      }
+      disabled={!isGiven(request) || !key || !isGiven(recovery)}
+      action={async () => {
+        if (!isGiven(request) || !key || !isGiven(recovery)) return false
+        await sign("transferOwner", { catalog, request, key, recovery }, t("catalog.transfer.done"))
+      }}
     >
       <p>{t("catalog.transfer.text")}</p>
-      <PathField
-        label={t("catalog.transfer.request")}
-        kind='file'
-        value={request}
-        change={setRequest}
-      />
+      <GivenFileField label={t("catalog.transfer.request")} value={request} change={setRequest} />
       <Field
         label={t("catalog.transfer.key")}
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         note={typed.trim() && !key ? t("common.follow.idInvalid") : t("catalog.transfer.keyNote")}
       />
-      <PathField
-        label={t("catalog.recover.key")}
-        kind='file'
-        value={recovery}
-        change={setRecovery}
-      />
+      <GivenFileField label={t("catalog.recover.key")} value={recovery} change={setRecovery} />
       <p className='text-sm text-warn-ink'>{t("catalog.transfer.recovery")}</p>
     </SignDialog>
   )
 }
 
 /** Where the recovery key goes that counts from the next owner key on. */
-function NextRecovery({
-  name,
-  value,
-  change,
-}: {
-  name: string
-  value: string
-  change: (path: string) => void
-}) {
+function NextRecovery(props: { name: string; value: string; change: (path: string) => void }) {
   const { t } = useTranslation()
   return (
     <>
-      <PathField
-        label={t("catalog.recover.next")}
-        kind='new'
-        name={t("catalog.recover.nextName", { name, ...AS_IS })}
-        value={value}
-        change={change}
-      />
+      <NewKeyField label={t("catalog.recover.next")} {...props} />
       <p className='text-sm text-muted'>{t("catalog.recover.nextNote")}</p>
     </>
   )
@@ -370,30 +379,37 @@ export function RecoverDialog({
 }) {
   const { t } = useTranslation()
   const sign = useSign()
-  const [recovery, setRecovery] = useState("")
+  const { way, place, save } = useKeyFiles()
+  const [recovery, setRecovery] = useState<GivenFile>()
   const [next, setNext] = useState("")
+  const [files, setFiles] = useState<MadeFile[]>()
+  const nextName = t("catalog.recover.nextName", { name, ...AS_IS })
+  const title = t(owned ? "catalog.rotate.title" : "catalog.recover.title")
+  if (files) return <MadeFilesDialog title={title} files={files} close={close} />
   return (
     <SignDialog
-      title={t(owned ? "catalog.rotate.title" : "catalog.recover.title")}
+      title={title}
       close={close}
       submit={t(owned ? "catalog.rotate.submit" : "catalog.recover.submit")}
-      disabled={!recovery.trim() || !next.trim()}
-      action={() =>
-        sign(
+      disabled={!isGiven(recovery) || (way === "path" && !next.trim())}
+      action={async () => {
+        const recoveryOut = await place(nextName, next)
+        if (recoveryOut === null || !isGiven(recovery)) return false
+        const { recoveryKey } = await sign(
           "recoverCatalog",
-          { catalog, recovery: recovery.trim(), recoveryOut: next.trim() },
+          { catalog, recovery, recoveryOut },
           t("catalog.recover.done"),
         )
-      }
+        if (!recoveryKey) return true
+        const made = [{ name: nextName, data: recoveryKey }]
+        setFiles(made)
+        await save(made)
+        return false
+      }}
     >
       <p>{t(owned ? "catalog.rotate.text" : "catalog.recover.text")}</p>
-      <PathField
-        label={t("catalog.recover.key")}
-        kind='file'
-        value={recovery}
-        change={setRecovery}
-      />
-      <NextRecovery name={name} value={next} change={setNext} />
+      <GivenFileField label={t("catalog.recover.key")} value={recovery} change={setRecovery} />
+      <NextRecovery name={nextName} value={next} change={setNext} />
       {!owned && <p className='text-sm text-warn-ink'>{t("catalog.recover.stolen")}</p>}
     </SignDialog>
   )

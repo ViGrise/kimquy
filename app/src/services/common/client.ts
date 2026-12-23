@@ -1,6 +1,7 @@
 // Where calls go: to the app's own process in the desktop app, through it to
 // a node on another machine, or over HTTP to the node that served this page.
 import { chosenNode, inDesktopApp } from "@/services/nodes/nodes.service"
+import { isPrivateWay, saveBase64 } from "@/utils/files"
 import { LOOK_AGAIN, NODE_CHANGED_EVENT } from "./client.constant"
 import type { Client } from "./client.type"
 
@@ -41,6 +42,13 @@ async function desktopClient(): Promise<Client> {
       openFile: async (content) => void (await save(content, content)),
       saveFile: save,
       pick: null,
+      keep: isPrivateWay(remote)
+        ? async (name, data) => {
+            const out = await dialog.save({ defaultPath: name })
+            if (out) await run("save_key", { data, out })
+            return out !== null
+          }
+        : null,
       watch: lookAgain,
     }
   }
@@ -63,6 +71,7 @@ async function desktopClient(): Promise<Client> {
             multiple: false,
             defaultPath: from || undefined,
           }),
+    keep: null,
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())
@@ -115,6 +124,12 @@ async function webClient(): Promise<Client> {
     openFile: async (content) => void (await download(content)),
     saveFile: download,
     pick: null,
+    keep: window.isSecureContext
+      ? async (name, data) => {
+          saveBase64(name, data)
+          return true
+        }
+      : null,
     watch: lookAgain,
   }
 }

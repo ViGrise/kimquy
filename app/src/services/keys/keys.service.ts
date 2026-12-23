@@ -1,3 +1,4 @@
+import type { GivenFile } from "@/services/catalogs/catalogs.type"
 import type { Client } from "@/services/common/client.type"
 import type { Keys } from "./keys.type"
 
@@ -7,5 +8,5 @@ export const listKeys = (client: Client): Promise<Keys> => client.call("keys", u
 export const checkRecoveryKey = (
   client: Client,
   catalog: string,
-  recovery: string,
+  recovery: GivenFile,
 ): Promise<{ checked: true }> => client.call("checkRecoveryKey", { catalog, recovery })

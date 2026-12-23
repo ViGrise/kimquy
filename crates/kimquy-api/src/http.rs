@@ -165,7 +165,8 @@ async fn session(State(server): State<Server>, Json(login): Json<Login>) -> Resp
 
 async fn call(State(server): State<Server>, Json(call): Json<Call>) -> Response {
   match tokio::task::spawn_blocking(move || server.api.call(call)).await {
-    Ok(Ok(answer)) => Json(answer).into_response(),
+    // An answer may carry a key made for the person who asked.
+    Ok(Ok(answer)) => ([(header::CACHE_CONTROL, "no-store")], Json(answer)).into_response(),
     Ok(Err(e)) => failure(StatusCode::UNPROCESSABLE_ENTITY, e),
     Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
   }

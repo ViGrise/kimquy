@@ -10,7 +10,7 @@ publish.workspace = true
 
 [features]
 # Serves the same calls, and the user interface, over HTTP.
-http = ["dep:axum", "dep:tower-http", "dep:tokio-util", "dep:blake3", "dep:getrandom", "dep:data-encoding"]
+http = ["dep:axum", "dep:tower-http", "dep:tokio-util", "dep:blake3", "dep:getrandom"]
 
 [dependencies]
 kimquy-node.workspace = true
@@ -26,7 +26,7 @@ tokio-util = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
 blake3 = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
-data-encoding = { workspace = true, optional = true }
+data-encoding.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

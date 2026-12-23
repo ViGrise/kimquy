@@ -180,14 +180,15 @@ impl Remotes {
   }
 }
 
-/// The address and token of a node's web interface, from the line `kimquy
-/// run` prints, such as `web http://127.0.0.1:8433/#<token>`.
+/// The address and token of a node's web interface, alone or in the line that
+/// `kimquy run` logs, which ends with `http://127.0.0.1:8433/#<token>`.
 fn parse_address(address: &str) -> Result<(String, String), String> {
   let line = address.trim();
-  let line = line.strip_prefix("web").map_or(line, str::trim_start);
+  let start = ["http://", "https://"].iter().filter_map(|s| line.find(s));
+  let line = &line[start.min().unwrap_or(0)..];
   let (url, token) = line
     .split_once('#')
-    .ok_or("the address has no access token after #; copy the whole line `kimquy run` prints")?;
+    .ok_or("the address has no access token after #; copy the whole address `kimquy run` logs")?;
   let token = token.trim();
   if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
     return Err("the access token after # is not 64 hexadecimal digits".into());
@@ -220,7 +221,14 @@ fn write(file: &Path, nodes: &[Saved]) -> Result<(), String> {
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
   }
   let text = serde_json::to_string_pretty(nodes).map_err(|e| e.to_string())?;
-  let partial = file.with_extension("json.partial");
+  write_private(file, text.as_bytes())
+}
+
+/// Writes `file` as a whole, readable by this user alone.
+pub fn write_private(file: &Path, bytes: &[u8]) -> Result<(), String> {
+  let mut partial = file.to_path_buf().into_os_string();
+  partial.push(".partial");
+  let partial = PathBuf::from(partial);
   // One left by a write that did not end may have other permissions.
   let _ = fs::remove_file(&partial);
   let mut options = fs::OpenOptions::new();
@@ -229,7 +237,7 @@ fn write(file: &Path, nodes: &[Saved]) -> Result<(), String> {
   std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
   options
     .open(&partial)
-    .and_then(|mut new| new.write_all(text.as_bytes()))
+    .and_then(|mut new| new.write_all(bytes).and_then(|()| new.sync_all()))
     .and_then(|()| fs::rename(&partial, file))
     .map_err(|e| e.to_string())
 }
@@ -268,10 +276,10 @@ mod tests {
   }
 
   #[test]
-  fn the_line_kimquy_run_prints_is_an_address() {
+  fn the_line_kimquy_run_logs_is_an_address() {
     let token = "3acb8d5071cebc2114587422534519d9bfdf532612c96d900eea985ba5c96de2";
     for line in [
-      format!("web http://127.0.0.1:8433/#{token}"),
+      format!("INFO kimquy::terminal: Open the web interface at http://127.0.0.1:8433/#{token}"),
       format!("  https://node.example.org/#{}  ", token.to_uppercase()),
     ] {
       let (url, read) = parse_address(&line).unwrap_or_default();
