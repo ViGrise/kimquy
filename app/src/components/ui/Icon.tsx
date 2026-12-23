@@ -1,3 +1,5 @@
+import { twMerge } from "tailwind-merge"
+
 const PATHS = {
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   search: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM16 16l5 5",
@@ -44,7 +46,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       strokeWidth={1.7}
       strokeLinejoin='miter'
       strokeLinecap='square'
-      className='shrink-0'
+      className={twMerge("shrink-0", name === "back" && "rtl:-scale-x-100")}
     >
       <path d={PATHS[name]} />
     </svg>

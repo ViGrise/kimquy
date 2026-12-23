@@ -157,7 +157,7 @@ function SeedNodes({ seed, asking }: { seed: Seed; asking: boolean }) {
           <span className='pt-0.5 md:pt-0'>
             {asking ? (
               <Pill tone='quiet'>
-                <Spinner size={10} className='mr-1' />
+                <Spinner size={10} className='me-1' />
                 {t("network.seeds.asked")}
               </Pill>
             ) : (

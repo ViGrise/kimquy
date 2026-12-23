@@ -45,6 +45,8 @@
   "common.peer.declared": "(tự khai)",
   "common.dock.resize": "Chiều cao của khung chi tiết",
   "common.dock.hint": "Kéo để thay đổi chiều cao. Nhấp đúp để về mặc định.",
+  "common.units": "B KB MB GB TB PB",
+  "common.rate": "{{size}}/s",
   "common.wait.seconds": "{{count}} giây",
   "common.wait.minutes": "{{count}} phút",
   "common.wait.hours": "{{count}} giờ",

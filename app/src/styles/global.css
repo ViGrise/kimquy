@@ -131,6 +131,31 @@
   }
 }
 
+/* DM Sans has no Cyrillic letters, and Manrope has. */
+:lang(ru),
+:lang(uk) {
+  --font-sans: "Manrope Variable", system-ui, sans-serif;
+}
+/* Urdu falls back to a Nastaliq face, whose slanted lines need twice the height
+   that rows and buttons have. */
+:lang(ur) {
+  --font-sans: "DM Sans Variable", "Geeza Pro", "Segoe UI", "Noto Sans Arabic", sans-serif;
+  --font-display: "Manrope Variable", "Geeza Pro", "Segoe UI", "Noto Sans Arabic", sans-serif;
+}
+/* Joined letters stay joined. */
+:lang(ar, fa, ur) * {
+  letter-spacing: 0 !important;
+}
+/* Keys, paths and commands read from left to right in every language. */
+code,
+pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+[dir="rtl"] :is(input, textarea) {
+  unicode-bidi: plaintext;
+}
+
 /* One focus treatment, in the forest accent: an outline for links, buttons and
    toggles, and an accent border with a soft ring for text controls. A field
    whose border is on a wrapper (`.field`) shows it there, around its input
@@ -174,6 +199,13 @@ dialog:focus-visible {
       )
       center / 100% 4px no-repeat;
   }
+  .slider:dir(rtl) {
+    background-image: linear-gradient(
+      to left,
+      var(--color-forest-500) var(--filled),
+      var(--color-empty) var(--filled)
+    );
+  }
   .slider::-webkit-slider-thumb {
     appearance: none;
     width: 10px;
@@ -199,7 +231,12 @@ dialog:focus-visible {
   padding-top: calc(var(--titlebar) + 0.5rem);
 }
 [data-frame="custom"] main > header {
-  padding-right: calc(3 * 2.875rem);
+  padding-inline-end: calc(3 * 2.875rem);
+}
+/* macOS keeps its window buttons on the left, where the header of a page
+   read from right to left ends. */
+[dir="rtl"] [data-frame="overlay"] main > header {
+  padding-left: 4.5rem;
 }
 
 /* Pulses that run along a line of the network map. The line is 100 long and

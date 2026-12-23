@@ -62,13 +62,13 @@ export function Files({ catalog }: { catalog: Catalog }) {
               <th scope='col' className={th}>
                 {t("explore.column.license")}
               </th>
-              <th scope='col' className={`${th} text-right`}>
+              <th scope='col' className={`${th} text-end`}>
                 {t("explore.column.size")}
               </th>
               <th scope='col' className={th}>
                 {t("catalog.files.where")}
               </th>
-              <th scope='col' className={`${th} text-right`}>
+              <th scope='col' className={`${th} text-end`}>
                 {t("explore.column.read")}
               </th>
             </tr>
@@ -143,7 +143,7 @@ function FolderRow({
   return (
     <>
       <tr onClick={toggle} className='cursor-pointer hover:bg-paper'>
-        <th scope='row' className={`${td} text-left font-semibold`}>
+        <th scope='row' className={`${td} text-start font-semibold`}>
           <Indent depth={depth}>
             <button
               type='button'
@@ -152,9 +152,9 @@ function FolderRow({
                 event.stopPropagation()
                 toggle()
               }}
-              className='inline-flex min-h-6 items-center gap-2 text-left wrap-anywhere'
+              className='inline-flex min-h-6 items-center gap-2 text-start wrap-anywhere'
             >
-              <span className={twMerge("shrink-0", !open && "-rotate-90")}>
+              <span className={twMerge("shrink-0", !open && "-rotate-90 rtl:rotate-90")}>
                 <Icon name='chevron' size={14} />
               </span>
               <span className='shrink-0 text-muted'>
@@ -166,7 +166,7 @@ function FolderRow({
           </Indent>
         </th>
         <td className={td} />
-        <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{size(folder.bytes)}</td>
+        <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(folder.bytes)}</td>
         <td className={td} />
         <td className={td} />
       </tr>
@@ -175,10 +175,10 @@ function FolderRow({
   )
 }
 
-/** Moves a name to the right by the folders it is in. */
+/** Moves a name in by the folders it is in. */
 function Indent({ depth, children }: { depth: number; children: ReactNode }) {
   return (
-    <span className='block' style={{ paddingLeft: depth * 22 }}>
+    <span className='block' style={{ paddingInlineStart: depth * 22 }}>
       {children}
     </span>
   )
@@ -230,10 +230,10 @@ function FileRow({
   const [removing, setRemoving] = useState(false)
   return (
     <tr>
-      <th scope='row' className={`${td} text-left font-semibold wrap-anywhere`}>
+      <th scope='row' className={`${td} text-start font-semibold wrap-anywhere`}>
         <Indent depth={depth ?? 0}>
           {/* In a folder, the room of the arrow puts icons below each other. */}
-          <span className={twMerge("block", depth !== undefined && "pl-5.5")}>
+          <span className={twMerge("block", depth !== undefined && "ps-5.5")}>
             <FileLabel path={file.path}>
               {depth === undefined ? file.path : fileName(file.path)}
             </FileLabel>
@@ -241,9 +241,9 @@ function FileRow({
         </Indent>
       </th>
       <td className={td}>{license(file.license)}</td>
-      <td className={`${td} text-right whitespace-nowrap tabular-nums`}>{size(file.size)}</td>
+      <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(file.size)}</td>
       <td className={`${td} text-muted`}>{t(`catalog.files.held.${file.held}`)}</td>
-      <td className={`${td} text-right`}>
+      <td className={`${td} text-end`}>
         <span className='inline-flex gap-1.5'>
           <FileActions content={file.content} path={file.path} />
           {catalog.published && (

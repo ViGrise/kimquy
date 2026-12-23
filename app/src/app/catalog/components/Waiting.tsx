@@ -40,7 +40,7 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
                 <th scope='col' className={th}>
                   {t("explore.column.license")}
                 </th>
-                <th scope='col' className={`${th} text-right`}>
+                <th scope='col' className={`${th} text-end`}>
                   {t("explore.column.size")}
                 </th>
                 <th scope='col' className={th}>
@@ -51,7 +51,7 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
             <tbody>
               {waiting.files.map((file) => (
                 <tr key={file.content}>
-                  <th scope='row' className={`${td} text-left font-semibold wrap-anywhere`}>
+                  <th scope='row' className={`${td} text-start font-semibold wrap-anywhere`}>
                     <FileLabel path={file.path}>
                       {file.path}
                       {file.replaces && (
@@ -62,10 +62,10 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
                     </FileLabel>
                   </th>
                   <td className={td}>{license(file.license)}</td>
-                  <td className={`${td} text-right whitespace-nowrap tabular-nums`}>
+                  <td className={`${td} text-end whitespace-nowrap tabular-nums`}>
                     {size(file.size)}
                   </td>
-                  <td className={`${td} text-right`}>
+                  <td className={`${td} text-end`}>
                     <ActionButton
                       action={() =>
                         approve.mutateAsync({

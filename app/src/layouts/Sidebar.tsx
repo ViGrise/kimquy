@@ -66,8 +66,8 @@ export function Sidebar({
               to={item.to}
               aria-current={shown ? "page" : undefined}
               className={twMerge(
-                "flex min-h-[max(32px,var(--spacing-control))] items-center gap-2.5 border-l-3 px-3 font-medium",
-                "max-md:h-10 max-md:min-h-0 max-md:min-w-fit max-md:flex-1 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:border-l-0 max-md:px-0.5",
+                "flex min-h-[max(32px,var(--spacing-control))] items-center gap-2.5 border-s-3 px-3 font-medium",
+                "max-md:h-10 max-md:min-h-0 max-md:min-w-fit max-md:flex-1 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:border-s-0 max-md:px-0.5",
                 shown
                   ? "border-mint-200 bg-forest-750 text-white"
                   : "border-transparent text-[#c6d6ca] hover:bg-forest-850",
@@ -80,7 +80,7 @@ export function Sidebar({
                 {t(item.name)}
               </span>
               {item.to === ROUTER.TRANSFERS && !!transfers.data?.length && (
-                <span className='ml-auto text-xs font-semibold text-mint-200 tabular-nums max-md:hidden'>
+                <span className='ms-auto text-xs font-semibold text-mint-200 tabular-nums max-md:hidden'>
                   {number(transfers.data.length)}
                 </span>
               )}

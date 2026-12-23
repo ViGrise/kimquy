@@ -47,6 +47,8 @@
   "common.peer.declared": "(declared)",
   "common.dock.resize": "Height of the details",
   "common.dock.hint": "Drag to resize. Double-click for the default height.",
+  "common.units": "B KB MB GB TB PB",
+  "common.rate": "{{size}}/s",
   "common.wait.seconds": "{{count}} s",
   "common.wait.minutes": "{{count}} min",
   "common.wait.hours": "{{count}} h",

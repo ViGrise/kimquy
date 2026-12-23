@@ -26,7 +26,7 @@ export function written(value: OptionValue, kind: OptionKind): string {
 /** What the person wrote, as a value of the option's kind. */
 export function readValue(text: string, kind: OptionKind): OptionValue {
   const trimmed = text.trim()
-  if (kind === "list") return trimmed ? trimmed.split(/\s*[\n,]\s*/).filter(Boolean) : []
+  if (kind === "list") return trimmed ? trimmed.split(/\s*[\n,，、،]\s*/).filter(Boolean) : []
   if (trimmed === "") return null
   if ((kind === "count" || kind === "seconds" || kind === "size") && /^\d+$/.test(trimmed)) {
     return Number(trimmed)

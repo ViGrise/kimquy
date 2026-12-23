@@ -461,7 +461,7 @@ export function WorldMap({
           )
         })}
       </svg>
-      <div className='absolute bottom-1 left-1 flex border border-line-strong bg-surface/60 backdrop-blur-xs hover:bg-surface/90'>
+      <div className='absolute bottom-1 start-1 flex border border-line-strong bg-surface/60 backdrop-blur-xs hover:bg-surface/90'>
         {(
           [
             ["zoomIn", "+", () => zoom(1.8, homeAt), view.zoom < MOST_ZOOM],
@@ -476,7 +476,7 @@ export function WorldMap({
             title={t(`network.map.${name}`)}
             disabled={!usable}
             onClick={act}
-            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-l not-first:border-line hover:bg-tint disabled:text-muted/50 disabled:hover:bg-transparent'
+            className='grid h-control min-w-control place-items-center px-1.5 text-sm font-semibold not-first:border-s not-first:border-line hover:bg-tint disabled:text-muted/50 disabled:hover:bg-transparent'
           >
             {sign}
           </button>

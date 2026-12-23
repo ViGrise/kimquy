@@ -2,7 +2,7 @@ import { twMerge } from "tailwind-merge"
 import type { ReactNode } from "react"
 
 export const th =
-  "border-b border-line-strong px-2 py-1.5 text-left text-xs font-semibold text-muted whitespace-nowrap"
+  "border-b border-line-strong px-2 py-1.5 text-start text-xs font-semibold text-muted whitespace-nowrap"
 export const td = "border-b border-line-soft px-2 py-1 align-middle h-[34px]"
 
 export function Table({
@@ -28,9 +28,9 @@ export function Table({
       <table
         aria-label={label}
         className={twMerge(
-          "w-full border-separate border-spacing-0 [&_tr>*:first-child]:pl-0 [&_tr>*:last-child]:pr-0",
+          "w-full border-separate border-spacing-0 [&_tr>*:first-child]:ps-0 [&_tr>*:last-child]:pe-0",
           fill
-            ? "[&_tr>*:first-child]:pl-3.5 [&_tr>*:last-child]:pr-3.5"
+            ? "[&_tr>*:first-child]:ps-3.5 [&_tr>*:last-child]:pe-3.5"
             : "[&_tbody_tr:last-child>*]:border-b-0",
         )}
         style={{ minWidth }}

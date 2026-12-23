@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { PathField } from "@/components/PathField"
 import { ActionButton, Field, Modal, Select } from "@/components/ui"
+import { AS_IS } from "@/i18n"
 import { KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
 import type { CatalogKind } from "@/services/catalogs/catalogs.type"
@@ -9,6 +10,7 @@ import type { Catalog } from "@/services/node/node.type"
 import { DEFAULT_LICENSE, LICENSES } from "@/services/publishing/publishing.constant"
 import { useAddFolder, usePublishFile } from "@/services/publishing/publishing.hook"
 import { catalogName } from "@/utils/catalog"
+import { codesIn } from "@/utils/format"
 
 function useLicenseChoices(): [string, string][] {
   const { t } = useTranslation()
@@ -46,7 +48,7 @@ export function CatalogDialog({ close }: { close: () => void }) {
         <PathField
           label={t("publishing.catalog.key")}
           kind='new'
-          name={t("publishing.catalog.keyName", { name: name || "catalog" })}
+          name={t("publishing.catalog.keyName", { name: name || "catalog", ...AS_IS })}
           value={key}
           change={setKey}
         />
@@ -164,10 +166,7 @@ export function FileDialog({ catalogs, close }: { catalogs: Catalog[]; close: ()
                   license,
                   basis: free ? basis.trim() : undefined,
                   jurisdictions: free
-                    ? where
-                        .split(/[\s,]+/)
-                        .filter(Boolean)
-                        .map((code) => code.toUpperCase())
+                    ? codesIn(where).map((code) => code.toUpperCase())
                     : undefined,
                   attribution: credit.trim() || undefined,
                 },

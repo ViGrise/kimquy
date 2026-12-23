@@ -16,7 +16,10 @@ export function IconLabel({
       <span className='shrink-0 text-muted'>
         <Icon name={icon} size={size} />
       </span>
-      <span className='min-w-0'>{children}</span>
+      {/* A name reads in its own direction, whatever that of the page. */}
+      <span dir='auto' className='min-w-0'>
+        {children}
+      </span>
     </span>
   )
 }

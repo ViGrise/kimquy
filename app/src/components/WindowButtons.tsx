@@ -24,7 +24,8 @@ const BUTTON =
   "grid h-full w-11.5 place-items-center text-ink hover:bg-black/8 focus-visible:bg-black/8 focus-visible:outline-none"
 
 /**
- * The window buttons the app draws itself, in the top right corner. The
+ * The window buttons the app draws itself, in the top corner
+ * where a line of text ends. The
  * sidebar and the page header move the window, so no bar spans the top.
  */
 export function WindowButtons({ frame }: { frame: WindowFrame }) {
@@ -32,7 +33,7 @@ export function WindowButtons({ frame }: { frame: WindowFrame }) {
   if (frame !== "custom") return null
   const appWindow = getCurrentWindow()
   return (
-    <div className='fixed top-0 right-0 z-40 flex h-(--titlebar)'>
+    <div className='fixed top-0 end-0 z-40 flex h-(--titlebar)'>
       <button
         type='button'
         aria-label={t("layout.window.minimize")}

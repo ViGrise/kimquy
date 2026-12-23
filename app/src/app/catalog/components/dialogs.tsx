@@ -13,10 +13,11 @@ import {
   Toggle,
 } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
+import { AS_IS } from "@/i18n"
 import { REASONS } from "@/services/catalogs/catalogs.constant"
 import { useRequestOwner, useSign, useSignerKey } from "@/services/catalogs/catalogs.hook"
 import type { Details, Reason, Signer, StoredFile } from "@/services/catalogs/catalogs.type"
-import { fileName } from "@/utils/format"
+import { codesIn, fileName } from "@/utils/format"
 import { readId } from "@/utils/id"
 
 /** A dialog that asks for something and signs a change with it. */
@@ -91,7 +92,7 @@ export function EditDialog({
             contact: contact.trim(),
             description: description.trim(),
             homepage: homepage.trim(),
-            languages: languages.split(/[\s,]+/).filter(Boolean),
+            languages: codesIn(languages),
           },
           t("catalog.edit.done"),
         )
@@ -274,7 +275,7 @@ export function RequestOwnerDialog({
             <PathField
               label={t("catalog.requestOwner.out")}
               kind='new'
-              name={t("catalog.requestOwner.outName", { name })}
+              name={t("catalog.requestOwner.outName", { name, ...AS_IS })}
               value={out}
               change={setOut}
             />
@@ -372,7 +373,7 @@ export function RecoverDialog({
       <PathField
         label={t("catalog.recover.next")}
         kind='new'
-        name={t("catalog.recover.nextName", { name })}
+        name={t("catalog.recover.nextName", { name, ...AS_IS })}
         value={next}
         change={setNext}
       />

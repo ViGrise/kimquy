@@ -99,7 +99,9 @@ function Folders({ catalogs, add }: { catalogs: Catalog[]; add: () => void }) {
           <article key={folder.path} className='flex flex-col gap-2'>
             <div className='flex flex-wrap items-center justify-between gap-3'>
               <div className='min-w-0'>
-                <h3 className='font-semibold break-all'>{folder.path}</h3>
+                <h3 className='font-semibold break-all'>
+                  <bdi>{folder.path}</bdi>
+                </h3>
                 <p className='text-sm text-muted'>
                   {t("publishing.folders.published", {
                     count: folder.published,

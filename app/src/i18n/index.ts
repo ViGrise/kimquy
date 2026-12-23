@@ -1,6 +1,6 @@
 import i18next, { type InitOptions } from "i18next"
 import { initReactI18next } from "react-i18next"
-import { type LOCALE, defaultLanguage, supportedLanguages } from "./constant"
+import { type LOCALE, defaultLanguage, numberLocale, supportedLanguages } from "./constant"
 import enUS from "./locales/en-US.json"
 
 /** The texts of the other languages, each loaded when it is first spoken. */
@@ -9,12 +9,20 @@ const TEXTS = import.meta.glob<Record<string, string>>(
   { import: "default" },
 )
 
+/** Puts values in without direction marks, for file names and texts that have their own. */
+export const AS_IS = { interpolation: { escapeValue: false } }
+
+/** A value that keeps its own direction. Numbers have none, so signs between them stay between. */
+const isolated = (value: string) => (/\p{L}/u.test(value) ? `\u2068${value}\u2069` : value)
+
 export const i18nConfig: InitOptions = {
   lng: defaultLanguage,
   fallbackLng: defaultLanguage,
   supportedLngs: supportedLanguages,
   load: "currentOnly",
-  interpolation: { escapeValue: false },
+  // React escapes the texts; this keeps names and paths apart from the text
+  // around them where that runs the other way.
+  interpolation: { escape: (value) => (i18next.dir() === "rtl" ? isolated(value) : value) },
   // The files hold one flat list of keys such as "common.close".
   keySeparator: false,
   resources: { [defaultLanguage]: { translation: enUS } },
@@ -23,6 +31,9 @@ export const i18nConfig: InitOptions = {
 
 if (!i18next.isInitialized) {
   void i18next.use(initReactI18next).init(i18nConfig)
+  i18next.services.formatter?.add("number", (value: number, language) =>
+    value.toLocaleString(numberLocale(language ?? defaultLanguage)),
+  )
 }
 
 let wanted: LOCALE = defaultLanguage
@@ -42,6 +53,7 @@ export async function speak(language: LOCALE): Promise<void> {
   if (wanted !== language) return
   await i18next.changeLanguage(language)
   document.documentElement.lang = language
+  document.documentElement.dir = i18next.dir(language)
 }
 
 export default i18next

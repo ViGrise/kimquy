@@ -33,8 +33,12 @@ export function General() {
             </span>
           </Fact>
           <Fact name={t("settings.version")}>{state.version}</Fact>
-          <Fact name={t("settings.mode.file")}>{state.config}</Fact>
-          <Fact name={t("settings.store")}>{state.store}</Fact>
+          <Fact name={t("settings.mode.file")}>
+            <bdi>{state.config}</bdi>
+          </Fact>
+          <Fact name={t("settings.store")}>
+            <bdi>{state.store}</bdi>
+          </Fact>
         </dl>
       </section>
       <section className='flex min-w-0 flex-col gap-3'>

@@ -22,7 +22,7 @@ export function Segmented<T extends string>({
           aria-pressed={value === option}
           onClick={() => change(option)}
           className={twMerge(
-            "min-h-control shrink-0 border px-3 text-sm font-semibold whitespace-nowrap not-first-of-type:-ml-px",
+            "min-h-control shrink-0 border px-3 text-sm font-semibold whitespace-nowrap not-first-of-type:-ms-px",
             value === option
               ? "relative border-accent-strong bg-tint text-accent-strong"
               : "border-line-strong bg-surface text-muted hover:bg-tint",

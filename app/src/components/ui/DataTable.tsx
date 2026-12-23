@@ -2,6 +2,7 @@ import { twMerge } from "tailwind-merge"
 import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { type TableView, useTableStore } from "@/stores/useTableStore"
+import { isRtl } from "@/utils/direction"
 import { type SortValue, compare } from "@/utils/sort"
 import { ColumnMenu } from "./ColumnMenu"
 import { Icon, type IconName } from "./Icon"
@@ -101,7 +102,7 @@ export function DataTable<Row>({
         className={twMerge(
           select && "cursor-pointer hover:bg-paper",
           key === selected && "bg-tint hover:bg-tint",
-          group && "[&>*:first-child]:!pl-10",
+          group && "[&>*:first-child]:!ps-10",
         )}
       >
         <Cells columns={shown} row={row} />
@@ -126,7 +127,7 @@ export function DataTable<Row>({
                   key={column.id}
                   scope='col'
                   aria-sort={active ? (down ? "descending" : "ascending") : undefined}
-                  className={twMerge(th, column.number && "text-right", column.className)}
+                  className={twMerge(th, column.number && "text-end", column.className)}
                 >
                   {column.value ? (
                     <button
@@ -151,7 +152,7 @@ export function DataTable<Row>({
                 </th>
               )
             })}
-            <th className={twMerge(th, "sticky right-0 w-8 bg-surface text-right")}>
+            <th className={twMerge(th, "sticky end-0 w-8 bg-surface text-end")}>
               <button
                 type='button'
                 aria-label={t("common.table.columns")}
@@ -159,7 +160,7 @@ export function DataTable<Row>({
                 aria-haspopup='dialog'
                 onClick={(event) => {
                   const box = event.currentTarget.getBoundingClientRect()
-                  setMenu({ x: box.right, y: box.bottom })
+                  setMenu({ x: isRtl() ? box.left : box.right, y: box.bottom })
                 }}
                 className='inline-grid size-6 place-items-center hover:bg-tint hover:text-ink'
               >
@@ -242,7 +243,7 @@ function GroupLine<Row>({
     <tr onClick={fold} className='cursor-pointer bg-paper font-semibold hover:bg-line-soft'>
       {columns.map((column, i) =>
         i === 0 ? (
-          <th key={column.id} scope='rowgroup' className={twMerge(td, "text-left")}>
+          <th key={column.id} scope='rowgroup' className={twMerge(td, "text-start")}>
             <button
               type='button'
               aria-expanded={!folded}
@@ -250,9 +251,9 @@ function GroupLine<Row>({
                 event.stopPropagation()
                 fold()
               }}
-              className='inline-flex min-h-6 items-center gap-2 text-left'
+              className='inline-flex min-h-6 items-center gap-2 text-start'
             >
-              <span className={folded ? "-rotate-90" : undefined}>
+              <span className={folded ? "-rotate-90 rtl:rotate-90" : undefined}>
                 <Icon name='chevron' size={14} />
               </span>
               {icon && (
@@ -269,7 +270,7 @@ function GroupLine<Row>({
             key={column.id}
             className={twMerge(
               td,
-              column.number && "text-right whitespace-nowrap tabular-nums",
+              column.number && "text-end whitespace-nowrap tabular-nums",
               column.className,
             )}
           >
@@ -290,7 +291,7 @@ function Cells<Row>({ columns, row }: { columns: Column<Row>[]; row: Row }) {
           <th
             key={column.id}
             scope='row'
-            className={twMerge(td, "text-left font-semibold wrap-anywhere", column.className)}
+            className={twMerge(td, "text-start font-semibold wrap-anywhere", column.className)}
           >
             {column.cell(row)}
           </th>
@@ -299,7 +300,7 @@ function Cells<Row>({ columns, row }: { columns: Column<Row>[]; row: Row }) {
             key={column.id}
             className={twMerge(
               td,
-              column.number && "text-right whitespace-nowrap tabular-nums",
+              column.number && "text-end whitespace-nowrap tabular-nums",
               column.className,
             )}
           >

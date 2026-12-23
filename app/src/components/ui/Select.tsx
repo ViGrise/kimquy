@@ -1,5 +1,6 @@
 import { twMerge } from "tailwind-merge"
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { isRtl } from "@/utils/direction"
 import { INPUT_CLASS } from "./Field"
 import { Icon } from "./Icon"
 
@@ -113,7 +114,7 @@ export function SelectBox({
         onBlur={() => setOpen(false)}
         className={twMerge(
           INPUT_CLASS,
-          "flex items-center justify-between gap-2 text-left hover:border-accent disabled:opacity-55",
+          "flex items-center justify-between gap-2 text-start hover:border-accent disabled:opacity-55",
           open && "border-forest-500",
           className,
         )}
@@ -180,7 +181,8 @@ function Options({
     const up = below < wanted && above > below
     shown.style.maxHeight = `${Math.min(MOST_HEIGHT, up ? above : below)}px`
     shown.style.minWidth = `${around.width}px`
-    shown.style.left = `${Math.max(MARGIN, Math.min(around.left, window.innerWidth - shown.offsetWidth - MARGIN))}px`
+    const start = isRtl() ? around.right - shown.offsetWidth : around.left
+    shown.style.left = `${Math.max(MARGIN, Math.min(start, window.innerWidth - shown.offsetWidth - MARGIN))}px`
     if (up) shown.style.bottom = `${window.innerHeight - around.top + 2}px`
     else shown.style.top = `${around.bottom + 2}px`
   }, [box])

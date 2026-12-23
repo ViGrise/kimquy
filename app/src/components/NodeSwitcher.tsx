@@ -12,7 +12,7 @@ import {
 import { optionValue, useOptions } from "@/services/options/options.hook"
 
 const ITEM =
-  "flex w-full min-h-control items-center gap-2 px-3 text-left text-sm text-[#d7e4d9] hover:bg-forest-850"
+  "flex w-full min-h-control items-center gap-2 px-3 text-start text-sm text-[#d7e4d9] hover:bg-forest-850"
 
 /**
  * Which node the desktop app shows, and a menu to switch to another one or
@@ -53,7 +53,7 @@ export function NodeSwitcher() {
         aria-haspopup='menu'
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className='flex w-full min-h-control items-center justify-between gap-2 border border-forest-700 px-2.5 text-left text-sm text-[#e3eee5] hover:bg-forest-850'
+        className='flex w-full min-h-control items-center justify-between gap-2 border border-forest-700 px-2.5 text-start text-sm text-[#e3eee5] hover:bg-forest-850'
       >
         <span className='min-w-0 truncate'>
           <span className='block text-xs text-[#9eb8a5]'>{t("layout.nodes.label")}</span>

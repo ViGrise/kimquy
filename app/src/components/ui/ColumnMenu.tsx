@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { useTableStore } from "@/stores/useTableStore"
+import { isRtl } from "@/utils/direction"
 import { Button } from "./Button"
 
 const WIDTH = 210
@@ -51,7 +52,10 @@ export function ColumnMenu({
   }, [close])
 
   // The menu grows down from `at`, and stays inside the window.
-  const left = Math.max(MARGIN, Math.min(at.x - WIDTH, window.innerWidth - WIDTH - MARGIN))
+  const left = Math.max(
+    MARGIN,
+    Math.min(isRtl() ? at.x : at.x - WIDTH, window.innerWidth - WIDTH - MARGIN),
+  )
   const height = Math.min(window.innerHeight - 2 * MARGIN, 72 + columns.length * 32)
   const top = Math.max(MARGIN, Math.min(at.y + 4, window.innerHeight - height - MARGIN))
   return createPortal(

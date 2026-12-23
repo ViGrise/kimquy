@@ -232,7 +232,7 @@ function ActivityRow({ activity, catalog }: { activity: Activity; catalog: Catal
       : t(`overview.activity.${activity.event}`, { count: activity.count ?? 0 })
   return (
     <tr>
-      <th scope='row' className={`${td} text-left font-semibold`}>
+      <th scope='row' className={`${td} text-start font-semibold`}>
         <span className='flex items-baseline gap-2.5'>
           <span className={`size-2 shrink-0 ${DOTS[tone]}`} />
           <span className='wrap-anywhere'>{text}</span>

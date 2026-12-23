@@ -44,7 +44,7 @@ export function Modal({
           type='button'
           aria-label={t("common.close")}
           onClick={close}
-          className='-my-1 -mr-1.5 grid size-control place-items-center text-muted hover:bg-paper'
+          className='-my-1 -me-1.5 grid size-control place-items-center text-muted hover:bg-paper'
         >
           <Icon name='close' size={16} />
         </button>

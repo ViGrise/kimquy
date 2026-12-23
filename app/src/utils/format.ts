@@ -1,21 +1,29 @@
-import i18n from "@/i18n"
+import i18n, { AS_IS } from "@/i18n"
+import { numberLocale } from "@/i18n/constant"
 
-const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
-
-/** A size such as "128.4 GB", in the units disks are sold in. */
-export function size(bytes: number): string {
+/** In the units disks are sold in, by the names the language has for them. */
+function inUnits(bytes: number): string {
+  const units = i18n.t("common.units").split(" ")
   let value = bytes
   let unit = 0
-  while (value >= 999.5 && unit < UNITS.length - 1) {
+  while (value >= 999.5 && unit < units.length - 1) {
     value /= 1000
     unit += 1
   }
   const digits = unit === 0 || value >= 100 ? 0 : 1
-  return `${value.toLocaleString(i18n.language, { maximumFractionDigits: digits })} ${UNITS[unit]}`
+  const text = value.toLocaleString(numberLocale(i18n.language), { maximumFractionDigits: digits })
+  return `${text} ${units[unit]}`
 }
 
+/** Keeps a number before its unit where the text runs from right to left. */
+const leftToRight = (text: string) => (i18n.dir() === "rtl" ? `\u2066${text}\u2069` : text)
+
+/** A size such as "128.4 GB". */
+export const size = (bytes: number): string => leftToRight(inUnits(bytes))
+
 /** A rate such as "6.2 MB/s"; a dash for nothing. */
-export const rate = (bytes: number): string => (bytes > 0 ? `${size(bytes)}/s` : "–")
+export const rate = (bytes: number): string =>
+  bytes > 0 ? leftToRight(i18n.t("common.rate", { size: inUnits(bytes), ...AS_IS })) : "–"
 
 /** A time to wait such as "12 min". */
 export function wait(seconds: number): string {
@@ -26,11 +34,13 @@ export function wait(seconds: number): string {
 }
 
 /** A whole number with separators, as the page's language writes it. */
-export const number = (n: number): string => n.toLocaleString(i18n.language)
+export const number = (n: number): string => n.toLocaleString(numberLocale(i18n.language))
 
 /** A share such as "12%"; one that is short of the whole never shows as 100%. */
 export const percent = (share: number): string =>
-  Math.min(share, share < 1 ? 0.99 : 1).toLocaleString(i18n.language, { style: "percent" })
+  Math.min(share, share < 1 ? 0.99 : 1).toLocaleString(numberLocale(i18n.language), {
+    style: "percent",
+  })
 
 /** A time such as "14 min ago". */
 export function ago(time: number, now = Date.now() / 1000): string {
@@ -50,3 +60,6 @@ export function license(id: string): string {
 export function fileName(path: string): string {
   return path.split("/").pop() || path
 }
+
+/** The codes in a list that a person typed, with the commas of any language or with spaces. */
+export const codesIn = (text: string): string[] => text.split(/[\s,，、،]+/).filter(Boolean)

@@ -17,7 +17,7 @@ export function Note({
   children?: ReactNode
 }) {
   return (
-    <div className={twMerge("flex flex-col gap-1.5 border-l-3 px-3 py-2.5", NOTES[tone])}>
+    <div className={twMerge("flex flex-col gap-1.5 border-s-3 px-3 py-2.5", NOTES[tone])}>
       <strong className='font-bold'>{title}</strong>
       {children}
     </div>
