@@ -75,7 +75,7 @@ crates/kimquy-replicate/src/    Placement, audits, standing, healing decisions
 crates/kimquy-node/src/
   config/                       Option table, parsing, NodeConfig
   control/                      Control channel server and client, message codec
-  node/                         Node: upkeep, reads, status, IP locations, pacing
+  node/                         Node: upkeep, reads, status, file transfers, IP locations, pacing
     replicate/                  Holders, peers, group rounds, audits
 crates/kimquy-api/src/          Calls of the interfaces, their answers, HTTP server
 crates/kimquy-cli/src/

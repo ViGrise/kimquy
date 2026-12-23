@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use iroh::endpoint::{Connection, IncomingAddr, ReadToEndError, RecvStream, SendStream};
 use iroh::protocol::{IncomingFilter, IncomingFilterOutcome};
 
-use crate::{NetError, Provider, stream_error};
+use crate::peer::route_of;
+use crate::{NetError, Provider, Route, stream_error};
 
 /// Malformed messages within the ban time that lead to a ban. Several nodes
 /// may share an address, so one message of a faulty node bans nobody.
@@ -228,6 +229,14 @@ pub(crate) struct Visitor {
 impl Visitor {
   pub(crate) fn key(&self) -> [u8; 32] {
     *self.connection.remote_id().as_bytes()
+  }
+
+  /// The path that carries the peer's packets. A peer may name any address
+  /// as another one.
+  pub(crate) fn route(&self) -> Option<Route> {
+    let paths = self.connection.paths();
+    let selected = paths.iter().find(|path| path.is_selected());
+    selected.and_then(|path| route_of(path.remote_addr()))
   }
 
   fn origins(&self) -> Vec<Origin> {

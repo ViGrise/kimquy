@@ -10,7 +10,7 @@ use kimquy_net::{Peer, Route};
 use tokio::sync::OnceCell;
 
 use super::{PEER_TIMEOUT, SHARD_TIMEOUT};
-use crate::node::{Node, lock};
+use crate::node::{Flow, Node, lock};
 
 /// Bytes per second below which a holder is too slow to send large shards.
 const SLOWEST: u64 = 256 << 10;
@@ -36,21 +36,24 @@ pub(in crate::node) struct Peers<'a> {
   /// Shards that may be on their way from one holder at a time, which share
   /// its link.
   at_once: u32,
+  /// What the shards are fetched for.
+  flow: Flow,
 }
 
 impl<'a> Peers<'a> {
   pub(in crate::node) fn new(node: &'a Node) -> Self {
-    Self::sharing(node, 1)
+    Self::sharing(node, 1, Flow::Holding)
   }
 
-  /// For work that fetches up to `at_once` shards side by side.
-  pub(in crate::node) fn sharing(node: &'a Node, at_once: u32) -> Self {
+  /// For work that fetches up to `at_once` shards side by side for `flow`.
+  pub(in crate::node) fn sharing(node: &'a Node, at_once: u32, flow: Flow) -> Self {
     Self {
       node,
       open: Mutex::default(),
       held: Mutex::default(),
       observed: Mutex::default(),
       at_once,
+      flow,
     }
   }
 
@@ -170,6 +173,9 @@ impl<'a> Peers<'a> {
       self.misbehaved(key);
       return None;
     }
+    let (content, route) = (id.content_id, peer.route());
+    let transfers = &self.node.transfers;
+    transfers.received(content, self.flow, key, route, bytes.len(), asked);
     Some(bytes)
   }
 

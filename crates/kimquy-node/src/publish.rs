@@ -242,6 +242,15 @@ pub enum Request {
   /// Reports what the node does at a glance; see [`crate::Node::overview`].
   /// Only a running node answers it.
   Overview,
+  /// The files on their way to and from the node.
+  FileTransfers,
+  /// One of them, with its peers.
+  FileTransfer {
+    /// The file.
+    content: ContentId,
+    /// Why it moves.
+    flow: crate::Flow,
+  },
   /// Reports a catalog's holders and durability; see [`crate::Node::status`].
   /// Only a running node answers it.
   Status {
@@ -300,6 +309,10 @@ pub enum Reply {
   Read(crate::ReadReport),
   /// The node at a glance.
   Overview(crate::Overview),
+  /// The files on their way.
+  FileTransfers(Vec<crate::FileTransfer>),
+  /// One of them, with its peers, unless it ended.
+  FileTransfer(Option<crate::TransferDetails>),
   /// A catalog's holders and durability.
   Status(crate::CatalogStatus),
   /// Catalogs that need holders.

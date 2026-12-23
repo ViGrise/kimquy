@@ -12,6 +12,7 @@ use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::BitTorrentClient;
 use kimquy_catalog::{CatalogId, MergedView, Record, VerifiedCatalog};
+use kimquy_content::ContentId;
 use kimquy_erasure::LayoutId;
 use kimquy_net::bootstrap::{load_peers, save_peers};
 use kimquy_net::dht::NodeId;
@@ -22,6 +23,7 @@ use kimquy_store::{LayoutCache, Store, StoreError};
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
 
+mod file_transfers;
 mod index;
 mod ip_download;
 mod leftovers;
@@ -38,6 +40,8 @@ mod sources;
 mod status;
 mod survey;
 
+pub(crate) use file_transfers::TransferBook;
+pub use file_transfers::{FileTransfer, Flow, TransferDetails, TransferPeer};
 pub use needs::{ESTABLISHED_AFTER, Need};
 pub use overview::{Activity, CatalogOverview, Event, Overview};
 pub(crate) use ratings::SharedRatings;
@@ -145,6 +149,10 @@ pub struct Node {
   store: Arc<Store>,
   /// What the node shares of the files it read.
   reads: reads::SharedReads,
+  /// What the node moves at the moment.
+  transfers: Arc<TransferBook>,
+  /// Where the files of recent transfers are listed.
+  listed: Mutex<HashMap<ContentId, (CatalogId, String, u64)>>,
   /// What happened since the node started.
   activity: overview::ActivityLog,
   publisher: Publisher,
@@ -248,12 +256,14 @@ impl Node {
     let blocklist = Arc::new(Blocklist::load(&config, &catalogs)?);
     let shared_ratings = SharedRatings::default();
     let standing = Arc::new(Mutex::new(ratings::load_standing(folder)));
+    let transfers = Arc::new(TransferBook::default());
     let provider = Arc::new(
       NodeProvider::new(catalogs.clone(), Some(Arc::clone(&store)))
         .with_reads(Some(Arc::clone(reads.store())))
         .with_blocklist(Arc::clone(&blocklist))
         .with_standing(Arc::clone(&standing))
-        .with_ratings(Arc::clone(&shared_ratings)),
+        .with_ratings(Arc::clone(&shared_ratings))
+        .with_transfers(Arc::clone(&transfers)),
     );
     let network = Network::bind(&net_config, provider).await?;
     if !net_config.relays.is_empty() {
@@ -326,6 +336,8 @@ impl Node {
       catalogs,
       store,
       reads,
+      transfers,
+      listed: Mutex::default(),
       activity: overview::ActivityLog::default(),
     })
   }

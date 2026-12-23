@@ -23,8 +23,10 @@ pub(crate) fn identifier(text: &str) -> Result<Identifier, SourceError> {
   })
 }
 
-/// The bytes of an infohash written in hexadecimal.
-pub(crate) fn infohash_of(hex: &str) -> Option<[u8; 20]> {
+/// The infohash that a `btih` identifier names, with or without the path of
+/// a file.
+pub fn infohash_of(identifier: &str) -> Option<[u8; 20]> {
+  let hex = identifier.split('/').next()?;
   let mut infohash = [0; 20];
   if hex.len() != 40 {
     return None;

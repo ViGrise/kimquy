@@ -23,6 +23,15 @@ pub enum Call {
   Restart,
   /// The node's catalogs, space and recent activity.
   Overview,
+  /// The files on their way to and from the node.
+  FileTransfers,
+  /// One of them, with its peers and progress; `null` once it ended.
+  FileTransfer {
+    /// The file.
+    content: String,
+    /// Why it moves: `reading`, `holding`, `serving` or `seeding`.
+    flow: String,
+  },
   /// A catalog's holders and durability. Asks every holder.
   Status {
     /// The catalog.

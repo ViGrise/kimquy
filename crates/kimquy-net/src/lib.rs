@@ -37,7 +37,7 @@ pub use limits::ServeLimits;
 pub use network::Network;
 pub use peer::{MAX_SMALL_OBJECT, Peer, Route};
 pub use protocol::{FETCH_ALPN, OBJECT_PART, Request, decode_held, encode_held};
-pub use provider::Provider;
+pub use provider::{Provider, ServedShard};
 
 /// Errors from the network layer.
 #[derive(Debug, thiserror::Error)]

@@ -262,6 +262,8 @@ impl GroupRound<'_> {
         Heal::Rebuild if self.round.healing => {
           // A group with its parity takes much memory, so one is rebuilt at a time.
           let _alone = self.round.rebuilding.lock().await;
+          let content = self.layout.content_id();
+          self.round.node.transfers.healing(content);
           if self.rebuild(placed, wanted, claims).await? {
             self.count(|report| &mut report.rebuilt);
           } else if self.rebuild_from_sources(placed, wanted, claims).await? {

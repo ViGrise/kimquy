@@ -27,7 +27,7 @@ use n0_future::{FuturesUnordered, StreamExt};
 use tokio::sync::{OnceCell, Semaphore};
 
 use crate::node::pace::Pace;
-use crate::node::{Node, lock};
+use crate::node::{Flow, Node, lock};
 use crate::{NodeError, Scope};
 use group::{GroupRound, Space};
 
@@ -219,7 +219,7 @@ impl Node {
     let transfers = self.config().healing_transfers(catalog)?;
     let round = CatalogRound {
       node: self,
-      peers: Peers::sharing(self, transfers as u32),
+      peers: Peers::sharing(self, transfers as u32, Flow::Holding),
       transfers,
       turns: Semaphore::new(transfers),
       rebuilding: tokio::sync::Mutex::new(()),
@@ -380,10 +380,21 @@ impl CatalogRound<'_> {
     let content = record.content_id;
     let held = self.node.store.shards_of(content).map_err(store_error)?;
     let layout = OnceCell::new();
-    let mut unsettled = assigned.unsettled(&content, &held);
+    let to_do = assigned.unsettled(&content, &held).count();
+    if to_do == 0 {
+      return Ok(());
+    }
+    let running = &self.node.transfers.begin(content, Flow::Holding, to_do);
+    let layout = &layout;
+    let mut unsettled = assigned.unsettled(&content, &held).enumerate();
     let next = || {
-      let unsettled = unsettled.next()?;
-      Some(Box::pin(self.group(record, &layout, unsettled)) as Work<'_>)
+      let (at, unsettled) = unsettled.next()?;
+      let work = async move {
+        self.group(record, layout, unsettled).await?;
+        running.done(at);
+        Ok(())
+      };
+      Some(Box::pin(work) as Work<'_>)
     };
     self.side_by_side(next).await?;
     self.peers.forget_claims(&content);

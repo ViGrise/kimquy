@@ -18,6 +18,7 @@ mod source;
 mod torrent;
 
 pub use client::{BitTorrentClient, BitTorrentOptions};
-pub use seed::{PieceReader, Share};
+pub use identifier::infohash_of;
+pub use seed::{PieceReader, Share, Swarm, SwarmPeer};
 pub use source::BitTorrentSource;
 pub use torrent::{Torrent, torrent_of_file};

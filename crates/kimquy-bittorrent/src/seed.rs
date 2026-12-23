@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, IoSlice};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,6 +34,34 @@ pub enum Share {
 
 /// Reads one of the pieces a node holds, by its number in the torrent.
 pub type PieceReader = Arc<dyn Fn(u32) -> io::Result<Vec<u8>> + Send + Sync>;
+
+/// A torrent that is open.
+#[derive(Debug, Clone)]
+pub struct Swarm {
+  /// Its infohash.
+  pub infohash: [u8; 20],
+  /// Whether the client seeds it; otherwise it reads it.
+  pub seeded: bool,
+  /// Bytes received since it was opened.
+  pub received: u64,
+  /// Bytes sent.
+  pub sent: u64,
+  /// The peers connected.
+  pub peers: Vec<SwarmPeer>,
+}
+
+/// A peer of a [`Swarm`].
+#[derive(Debug, Clone)]
+pub struct SwarmPeer {
+  /// Its address.
+  pub address: SocketAddr,
+  /// The program it says it runs.
+  pub client: Option<String>,
+  /// Bytes received from it.
+  pub received: u64,
+  /// Bytes sent to it.
+  pub sent: u64,
+}
 
 impl BitTorrentClient {
   /// Seeds `torrent` from the file at `path`. The client checks every piece
@@ -176,6 +205,43 @@ impl BitTorrentClient {
       .opened()?
       .get(TorrentIdOrHash::Hash(Id20::new(infohash)))?;
     Some(torrent.stats().uploaded_bytes)
+  }
+
+  /// The torrents that are open, with their peers.
+  pub fn swarms(&self) -> Vec<Swarm> {
+    let Some(session) = self.opened() else {
+      return Vec::new();
+    };
+    let open = session.with_torrents(|torrents| {
+      torrents
+        .map(|(_, torrent)| Arc::clone(torrent))
+        .collect::<Vec<_>>()
+    });
+    let seeded = self.seeding();
+    open
+      .into_iter()
+      .filter_map(|torrent| {
+        let infohash = torrent.info_hash().0;
+        let live = torrent.live()?;
+        let stats = live.stats_snapshot();
+        let peers = live.per_peer_stats_snapshot(Default::default()).peers;
+        let peers = peers.into_iter().filter_map(|(address, peer)| {
+          Some(SwarmPeer {
+            address: address.parse().ok()?,
+            client: peer.client_name,
+            received: peer.counters.fetched_bytes,
+            sent: peer.counters.uploaded_bytes,
+          })
+        });
+        Some(Swarm {
+          infohash,
+          seeded: seeded.contains_key(&infohash),
+          received: stats.fetched_bytes,
+          sent: stats.uploaded_bytes,
+          peers: peers.collect(),
+        })
+      })
+      .collect()
   }
 
   /// The infohashes the client seeds, with what it seeds of each.

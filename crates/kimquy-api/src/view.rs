@@ -1,8 +1,9 @@
 //! The node's answers as the interface reads them in JSON.
 
 use kimquy_node::{
-  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, Files, FolderReport, HolderStanding,
-  Names, Need, Origin, Overview, Route, StoredFile, Value, Waiting, option_info,
+  Applies, CatalogDetails, CatalogStatus, Event, FileStatus, FileTransfer, Files, FolderReport,
+  HolderStanding, Names, Need, Origin, Overview, Route, StoredFile, TransferDetails, Value,
+  Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -83,6 +84,46 @@ fn route(route: &Route) -> Json {
     Route::Direct(address) => json!({ "address": address.to_string(), "relay": null }),
     Route::Relay(url) => json!({ "address": null, "relay": url }),
   }
+}
+
+pub(crate) fn transfer(transfer: &FileTransfer) -> Json {
+  let listed = transfer.listed.as_ref();
+  json!({
+    "content": transfer.content.to_string(),
+    "flow": transfer.flow.name(),
+    "healing": transfer.healing,
+    "catalog": listed.map(|(catalog, ..)| catalog.to_string()),
+    "path": listed.map(|(_, path, _)| path),
+    "size": listed.map(|(.., size)| size),
+    "groups": transfer.groups.map(|(done, all)| json!({ "done": done, "all": all })),
+    "received": transfer.received,
+    "sent": transfer.sent,
+    "down": transfer.down,
+    "up": transfer.up,
+    "left": transfer.left,
+    "peers": transfer.peers,
+    "sources": transfer.sources,
+  })
+}
+
+pub(crate) fn transfer_details(details: &TransferDetails) -> Json {
+  let peers = details.peers.iter().map(|peer| {
+    json!({
+      "publicKey": peer.public_key.map(|key| hex(&key)),
+      "route": peer.route.as_ref().map(route),
+      "country": peer.country,
+      "client": peer.client,
+      "received": peer.received,
+      "sent": peer.sent,
+      "down": peer.down,
+      "up": peer.up,
+    })
+  });
+  json!({
+    "transfer": transfer(&details.transfer),
+    "peers": peers.collect::<Vec<_>>(),
+    "cells": details.cells,
+  })
 }
 
 fn files(files: &Files) -> Json {

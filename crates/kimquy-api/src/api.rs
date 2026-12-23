@@ -12,7 +12,7 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, Catalogs, ConfigEdit, ControlClient, FileInfo, ListingInfo,
+  CatalogDetails, CatalogEdit, Catalogs, ConfigEdit, ControlClient, FileInfo, Flow, ListingInfo,
   NodeConfig, NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value, parse_license,
 };
 use kimquy_search::{Search, SearchIndex};
@@ -162,6 +162,21 @@ impl Api {
         Reply::Overview(overview) => Ok(view::overview(&overview)),
         _ => Err(unexpected()),
       },
+      Call::FileTransfers => match self.ask(&Request::FileTransfers)? {
+        Reply::FileTransfers(transfers) => Ok(transfers.iter().map(view::transfer).collect()),
+        _ => Err(unexpected()),
+      },
+      Call::FileTransfer { content, flow } => {
+        let content = content_id(&content)?;
+        let flow = Flow::from_name(&flow)
+          .ok_or_else(|| refused(format!("{flow} is no kind of transfer")))?;
+        match self.ask(&Request::FileTransfer { content, flow })? {
+          Reply::FileTransfer(details) => {
+            Ok(details.map_or(Json::Null, |details| view::transfer_details(&details)))
+          }
+          _ => Err(unexpected()),
+        }
+      }
       Call::Status { catalog } => {
         let catalog = catalog_id(&catalog)?;
         match self.ask(&Request::Status { catalog })? {

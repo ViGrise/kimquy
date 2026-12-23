@@ -6,9 +6,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use kimquy_catalog::tree::FolderNodes;
-use kimquy_catalog::{Branch, CatalogHead, CatalogId, Entry, MergedView, VerifiedCatalog};
-use kimquy_content::replace_file_synced;
+use kimquy_catalog::tree::{self, FolderNodes};
+use kimquy_catalog::{
+  Branch, CatalogHead, CatalogId, CatalogKind, Entry, MergedView, Record, VerifiedCatalog,
+};
+use kimquy_content::{ContentId, replace_file_synced};
 
 use crate::{NodeError, lock};
 
@@ -90,6 +92,30 @@ impl Catalogs {
       .collect::<Result<Vec<_>, NodeError>>()?;
     let view = MergedView::new(branches.iter().map(|(signer, branch)| (*signer, branch)));
     Ok(Some((verified, view)))
+  }
+
+  /// The record of the file `content` in `catalog`, looked up without
+  /// loading the catalog. `None` when the catalog lists other things, or no
+  /// signer added the file.
+  pub(crate) fn record(
+    &self,
+    catalog: &CatalogId,
+    content: &ContentId,
+  ) -> Result<Option<Record>, NodeError> {
+    let Some(head) = self.head(catalog)? else {
+      return Ok(None);
+    };
+    let (verified, roots) = head.verify()?;
+    if verified.header.kind != CatalogKind::Content {
+      return Ok(None);
+    }
+    for root in &roots {
+      // A branch whose trees are still on their way is passed over.
+      if let Ok(Some(bytes)) = tree::get(&self.nodes(), &root.records, &content.0) {
+        return Ok(Some(Record::decode(&bytes)?));
+      }
+    }
+    Ok(None)
   }
 
   /// Merges `head` into the kept head after verifying it. Returns whether

@@ -11,7 +11,7 @@ use kimquy_bittorrent::{BitTorrentClient, BitTorrentOptions, BitTorrentSource, t
 use kimquy_catalog::{License, PublisherParams, RemovalReason};
 use kimquy_content::BlockSize;
 use kimquy_erasure::CodingParams;
-use kimquy_node::{FileInfo, Node, NodeConfig};
+use kimquy_node::{FileInfo, Flow, Node, NodeConfig};
 use kimquy_sources::Source;
 
 const PIECE_LEN: usize = BlockSize::MIN.bytes();
@@ -77,7 +77,8 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
       peers: vec![peer],
       listen: None,
       upload_rate: 0,
-      download_rate: 0,
+      // Slow enough that the node is seen to seed.
+      download_rate: 1 << 20,
     },
     tokio::runtime::Handle::current(),
   ))));
@@ -85,9 +86,17 @@ async fn a_publisher_seeds_the_torrent_of_its_file() -> TestResult {
   let read = tokio::task::spawn_blocking(move || {
     let mut out = Vec::new();
     reader.read(&btih, 0..length, &mut out).map(|()| out)
-  })
-  .await??;
-  assert_eq!(read, text);
+  });
+  let mut seeding = None;
+  while !read.is_finished() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let details = node.file_transfer(content, Flow::Seeding)?;
+    seeding = details.filter(|d| d.transfer.up > 0).or(seeding);
+  }
+  let seeding = seeding.ok_or("the node was never seen to seed")?;
+  assert_eq!(seeding.peers.len(), 1, "{seeding:?}");
+  assert_eq!(seeding.peers[0].public_key, None);
+  assert_eq!(read.await??, text);
 
   node
     .publisher()

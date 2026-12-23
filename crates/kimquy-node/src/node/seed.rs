@@ -111,6 +111,7 @@ impl Node {
             .await
             .map_err(|e| NodeError::Unavailable(e.to_string()))??;
           if listed.contains(&torrent.btih()) {
+            self.transfers.names_torrent(torrent.infohash, content);
             wanted.insert(torrent.infohash, (torrent, Kept::Whole(path)));
           }
           continue;
@@ -125,6 +126,7 @@ impl Node {
             continue;
           }
           if let Some(torrent) = self.torrents.kept(&btih) {
+            self.transfers.names_torrent(torrent.infohash, content);
             let data = layout.params().data();
             wanted
               .entry(torrent.infohash)
@@ -144,6 +146,9 @@ impl Node {
       }
     }
     let seeding = bittorrent.seeding();
+    self
+      .transfers
+      .keep_torrents(|infohash| wanted.contains_key(infohash));
     for (infohash, (torrent, kept)) in wanted {
       if seeding.contains_key(&infohash) {
         continue;

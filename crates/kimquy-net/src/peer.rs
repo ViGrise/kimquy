@@ -30,6 +30,15 @@ pub enum Route {
   Relay(String),
 }
 
+/// The route a path to `address` takes.
+pub(crate) fn route_of(address: &iroh::TransportAddr) -> Option<Route> {
+  match address {
+    iroh::TransportAddr::Ip(address) => Some(Route::Direct(address.ip())),
+    iroh::TransportAddr::Relay(url) => Some(Route::Relay(url.to_string())),
+    _ => None,
+  }
+}
+
 impl Peer {
   /// How the connection reaches the peer: a direct path when one is open,
   /// since its address is the one the peer's packets come from, otherwise
@@ -37,10 +46,10 @@ impl Peer {
   pub fn route(&self) -> Option<Route> {
     let mut relay = None;
     for path in self.connection.paths().iter() {
-      match path.remote_addr() {
-        iroh::TransportAddr::Ip(addr) => return Some(Route::Direct(addr.ip())),
-        iroh::TransportAddr::Relay(url) => relay = Some(Route::Relay(url.to_string())),
-        _ => {}
+      match route_of(path.remote_addr()) {
+        Some(Route::Relay(url)) => relay = Some(Route::Relay(url)),
+        Some(direct) => return Some(direct),
+        None => {}
       }
     }
     relay

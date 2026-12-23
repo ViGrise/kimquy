@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 use std::sync::Arc;
+use std::time::Instant;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::protocol::{AcceptError, ProtocolHandler};
@@ -13,7 +14,7 @@ use crate::exchange::respond;
 use crate::limits::Limiter;
 use crate::protocol::{self, ERROR, FOUND, MAX_REQUEST, NOT_FOUND, OBJECT_PART};
 use crate::work::WorkMessage;
-use crate::{NetError, Provider, Request};
+use crate::{NetError, Provider, Request, ServedShard};
 
 #[derive(Clone)]
 pub(crate) struct FetchHandler {
@@ -54,10 +55,15 @@ async fn serve(
 ) -> Result<(), NetError> {
   let peer = visitor.key();
   let request = visitor.read(&mut recv, MAX_REQUEST).await?;
+  let mut shard = None;
   let (status, payload) = match Request::decode(&request) {
     Err(e) => refuse(visitor, &e),
     Ok(request) => {
+      if let Request::Shard(id) = &request {
+        shard = Some(*id);
+      }
       let holder = provider.audited_holder(&peer);
+      let provider = Arc::clone(&provider);
       match tokio::task::spawn_blocking(move || answer(provider.as_ref(), request)).await {
         Ok(Ok(Some(bytes))) => {
           limiter.wait(peer, holder, bytes.len()).await;
@@ -69,7 +75,18 @@ async fn serve(
       }
     }
   };
-  respond(send, status, &payload).await
+  let began = Instant::now();
+  respond(send, status, &payload).await?;
+  if let Some(id) = shard.filter(|_| status == FOUND) {
+    provider.served(ServedShard {
+      id,
+      peer,
+      route: visitor.route(),
+      bytes: payload.len(),
+      began,
+    });
+  }
+  Ok(())
 }
 
 /// Counts a malformed message and answers it with what is wrong.

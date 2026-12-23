@@ -179,7 +179,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 
 ## Web interface
 
-The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing, the network and every option. The header of a table sorts it and chooses its columns, which each browser or app remembers. The settings page shows the options by group, each with what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and edits the whole configuration file as text: the node checks the text as the configuration loader does and saves it only when it accepts it. `kimquy run` serves the web interface where `web.listen` says:
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, the transfers under way, publishing, the network and every option. The header of a table sorts it and chooses its columns, which each browser or app remembers. The settings page shows the options by group, each with what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and edits the whole configuration file as text: the node checks the text as the configuration loader does and saves it only when it accepts it. `kimquy run` serves the web interface where `web.listen` says:
 
 ```toml
 [web]
@@ -202,6 +202,7 @@ A browser names files and folders by their path on the node's machine, and downl
 ## Monitoring
 
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, how long each has passed this node's audits, and the files below their durability target ([durability target](replication.md#durability-target)).
+- The Transfers page of the desktop app and the web interface shows each file the node reads, takes to hold, rebuilds, serves or seeds, with its rate, progress and peers. A peer is shown by its IP address and country, or by the relay it is reached through, which hides both. A file that others fetch has no progress, since only they know how much of it they have. The node keeps this in memory alone and forgets a transfer 20 seconds after its last byte, because it says who reads what.
 - `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many established holders: those that pass this node's audits and have passed them, or those of a node in `reputation.trusted`, for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
 - A node checks each catalog it publishes once a day, a large one over several rounds, and `kimquy run` prints an alert when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
 - `kimquy folder status` shows the state of each publish folder ([publish folders](#publish-folders)).

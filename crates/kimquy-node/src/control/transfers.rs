@@ -1,0 +1,129 @@
+//! Transfers on the control channel.
+
+use ciborium::Value;
+use kimquy_catalog::CatalogId;
+use kimquy_content::ContentId;
+use kimquy_content::cbor::{CborError, Fields, MapBuilder, as_bytes, as_text};
+
+use super::codec::{decode_route, direct_of, invalid, relay_of};
+use crate::{FileTransfer, Flow, NodeError, TransferDetails, TransferPeer};
+
+fn cbor(e: CborError) -> NodeError {
+  invalid(e.0)
+}
+
+pub(super) fn decode_flow(name: &str) -> Result<Flow, NodeError> {
+  Flow::from_name(name).ok_or_else(|| invalid(format!("unknown flow {name}")))
+}
+
+fn encode_transfer(transfer: &FileTransfer) -> Value {
+  let sources = transfer.sources.iter().cloned().map(Value::Text);
+  let map = MapBuilder::new()
+    .bytes("content", &transfer.content.0)
+    .text("flow", transfer.flow.name())
+    .bool("healing", transfer.healing)
+    .uint("received", transfer.received)
+    .uint("sent", transfer.sent)
+    .uint("down", transfer.down)
+    .uint("up", transfer.up)
+    .uint("peers", transfer.peers)
+    .value("sources", Value::Array(sources.collect()))
+    .opt("left", transfer.left.map(Value::from))
+    .opt("groups_done", transfer.groups.map(|(done, _)| done.into()))
+    .opt("groups", transfer.groups.map(|(_, all)| all.into()));
+  match &transfer.listed {
+    Some((catalog, path, size)) => map
+      .bytes("catalog", &catalog.0)
+      .text("path", path)
+      .uint("size", *size),
+    None => map,
+  }
+  .build()
+}
+
+pub(super) fn encode_transfers(transfers: &[FileTransfer]) -> Value {
+  Value::Array(transfers.iter().map(encode_transfer).collect())
+}
+
+fn decode_transfer(value: Value) -> Result<FileTransfer, NodeError> {
+  let mut t = Fields::new(value).map_err(cbor)?;
+  let listed = match t.hash_opt("catalog").map_err(cbor)? {
+    Some(catalog) => Some((
+      CatalogId(catalog),
+      t.text("path").map_err(cbor)?,
+      t.uint("size").map_err(cbor)?,
+    )),
+    None => None,
+  };
+  let done = t.uint_opt("groups_done").map_err(cbor)?;
+  let sources = t.array("sources").map_err(cbor)?;
+  Ok(FileTransfer {
+    content: ContentId(t.hash("content").map_err(cbor)?),
+    flow: decode_flow(&t.text("flow").map_err(cbor)?)?,
+    listed,
+    healing: t.bool_opt("healing").map_err(cbor)? == Some(true),
+    groups: done.zip(t.uint_opt("groups").map_err(cbor)?),
+    received: t.uint("received").map_err(cbor)?,
+    sent: t.uint("sent").map_err(cbor)?,
+    down: t.uint("down").map_err(cbor)?,
+    up: t.uint("up").map_err(cbor)?,
+    left: t.uint_opt("left").map_err(cbor)?,
+    peers: t.uint("peers").map_err(cbor)?,
+    sources: sources
+      .into_iter()
+      .map(|name| as_text(name, "a source").map_err(cbor))
+      .collect::<Result<_, _>>()?,
+  })
+}
+
+pub(super) fn decode_transfers(values: Vec<Value>) -> Result<Vec<FileTransfer>, NodeError> {
+  values.into_iter().map(decode_transfer).collect()
+}
+
+pub(super) fn encode_details(details: &TransferDetails) -> Value {
+  let peers = details.peers.iter().map(|peer| {
+    let text = |text: &Option<String>| text.clone().map(Value::Text);
+    MapBuilder::new()
+      .opt(
+        "public_key",
+        peer.public_key.map(|key| Value::Bytes(key.to_vec())),
+      )
+      .opt("address", direct_of(peer.route.as_ref()))
+      .opt("relay", relay_of(peer.route.as_ref()))
+      .opt("country", text(&peer.country))
+      .opt("client", text(&peer.client))
+      .uint("received", peer.received)
+      .uint("sent", peer.sent)
+      .uint("down", peer.down)
+      .uint("up", peer.up)
+      .build()
+  });
+  MapBuilder::new()
+    .value("transfer", encode_transfer(&details.transfer))
+    .value("peers", Value::Array(peers.collect()))
+    .bytes("cells", &details.cells)
+    .build()
+}
+
+pub(super) fn decode_details(value: Value) -> Result<TransferDetails, NodeError> {
+  let mut fields = Fields::new(value).map_err(cbor)?;
+  let mut peers = Vec::new();
+  for peer in fields.array("peers").map_err(cbor)? {
+    let mut p = Fields::new(peer).map_err(cbor)?;
+    peers.push(TransferPeer {
+      public_key: p.hash_opt("public_key").map_err(cbor)?,
+      route: decode_route(&mut p)?,
+      country: p.text_opt("country").map_err(cbor)?,
+      client: p.text_opt("client").map_err(cbor)?,
+      received: p.uint("received").map_err(cbor)?,
+      sent: p.uint("sent").map_err(cbor)?,
+      down: p.uint("down").map_err(cbor)?,
+      up: p.uint("up").map_err(cbor)?,
+    });
+  }
+  Ok(TransferDetails {
+    transfer: decode_transfer(fields.take("transfer").map_err(cbor)?)?,
+    peers,
+    cells: as_bytes(fields.take("cells").map_err(cbor)?, "cells").map_err(cbor)?,
+  })
+}

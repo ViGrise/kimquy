@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use kimquy_catalog::tree::{NodeHash, NodeSource};
 use kimquy_catalog::{CatalogHead, CatalogId};
 use kimquy_erasure::{HeldShards, LayoutId, ShardId};
-use kimquy_net::Provider;
+use kimquy_net::{Provider, ServedShard};
 use kimquy_replicate::standing::Standing;
 use kimquy_store::Store;
 
-use crate::node::SharedRatings;
+use crate::node::{SharedRatings, TransferBook};
 use crate::{Blocklist, Catalogs};
 
 /// Serves the node's catalog tree nodes, catalog heads and shards.
@@ -22,6 +22,7 @@ pub struct NodeProvider {
   blocklist: Option<Arc<Blocklist>>,
   standing: Option<Arc<Mutex<Standing>>>,
   ratings: SharedRatings,
+  transfers: Arc<TransferBook>,
 }
 
 impl NodeProvider {
@@ -34,6 +35,7 @@ impl NodeProvider {
       blocklist: None,
       standing: None,
       ratings: SharedRatings::default(),
+      transfers: Arc::default(),
     }
   }
 
@@ -53,6 +55,12 @@ impl NodeProvider {
   /// Serves the shards in `reads` beside those of the node's store.
   pub(crate) fn with_reads(mut self, reads: Option<Arc<Store>>) -> Self {
     self.reads = reads;
+    self
+  }
+
+  /// Counts the shards it serves in `transfers`.
+  pub(crate) fn with_transfers(mut self, transfers: Arc<TransferBook>) -> Self {
+    self.transfers = transfers;
     self
   }
 
@@ -84,6 +92,14 @@ impl Provider for NodeProvider {
 
   fn ratings(&self) -> Option<Vec<u8>> {
     crate::lock(&self.ratings).clone()
+  }
+
+  fn served(&self, shard: ServedShard) {
+    let content = shard.id.content_id;
+    let (route, bytes) = (shard.route, shard.bytes);
+    self
+      .transfers
+      .sent(content, shard.peer, route, bytes, shard.began);
   }
 
   /// Catalog tree nodes, then layout records; both are named by their hash.

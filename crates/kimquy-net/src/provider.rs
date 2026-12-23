@@ -1,9 +1,27 @@
 //! The [`Provider`] trait: what a node serves to peers.
 
 use std::io;
+use std::time::Instant;
 
 use kimquy_content::HASH_LEN;
 use kimquy_erasure::{HeldShards, ShardId};
+
+use crate::Route;
+
+/// A shard a peer fetched from this node.
+#[derive(Debug, Clone)]
+pub struct ServedShard {
+  /// The shard.
+  pub id: ShardId,
+  /// The peer's public key.
+  pub peer: [u8; HASH_LEN],
+  /// How the connection reaches the peer.
+  pub route: Option<Route>,
+  /// Bytes of the shard.
+  pub bytes: usize,
+  /// When the node began to send it.
+  pub began: Instant,
+}
 
 /// What a node serves to peers. Each method returns `None` for anything the
 /// node does not hold or may not share. Methods run on a blocking thread.
@@ -40,6 +58,10 @@ pub trait Provider: Send + Sync + 'static {
   fn audited_holder(&self, peer: &[u8; HASH_LEN]) -> bool {
     let _ = peer;
     false
+  }
+  /// Tells that `shard` went to a peer. Answers without blocking.
+  fn served(&self, shard: ServedShard) {
+    let _ = shard;
   }
   /// The node's signed [`crate::ratings::Ratings`], encoded, when it shares
   /// them. Answers without blocking.

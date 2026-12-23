@@ -12,6 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kimquy_bittorrent::infohash_of;
 use kimquy_catalog::{CatalogId, Record};
 use kimquy_content::{ContentId, OriginalWriter};
 use kimquy_erasure::{GroupDecoder, LayoutRecord, ShardId, shard_size};
@@ -21,7 +22,7 @@ use n0_future::{FuturesOrdered, FuturesUnordered, StreamExt};
 
 use super::reads::SharedReads;
 use super::replicate::{Holders, Peers, of_group};
-use super::{Node, now};
+use super::{Flow, Node, now};
 use crate::Scope;
 use crate::config::SourcePurpose;
 use crate::downloaded::mark_downloaded;
@@ -89,7 +90,7 @@ struct Reading<'a> {
 impl<'a> Reading<'a> {
   fn new(node: &'a Node) -> Self {
     Self {
-      peers: Peers::sharing(node, FROM_ONE_HOLDER),
+      peers: Peers::sharing(node, FROM_ONE_HOLDER, Flow::Reading),
       sources: tokio::sync::Mutex::new(()),
     }
   }
@@ -246,6 +247,9 @@ impl Node {
     let reading = Reading::new(self);
     let ahead = self.config().read_ahead()? / layout.shape().group_size().max(1);
     let ahead = ahead.clamp(1, MOST_GROUPS) as usize;
+    let running = self
+      .transfers
+      .begin(layout.content_id(), Flow::Reading, layout.group_count());
     let mut fetched = FuturesOrdered::new();
     let mut groups = 0..layout.group_count();
     let mut bytes = Vec::new();
@@ -267,6 +271,7 @@ impl Node {
         .decode(&shards, length, &mut bytes)
         .map_err(|e| unavailable(e.to_string()))?;
       writer.write_all(&bytes)?;
+      running.done(group);
       if let Some(shared) = shared {
         let _ = shared.keep_group(found.catalog, layout, group, &shards, &bytes);
       }
@@ -457,7 +462,15 @@ impl Node {
         };
         tokio::time::sleep_until(start.into()).await;
       }
+      let asked = Instant::now();
+      if let Some(infohash) = (reference.scheme == "btih")
+        .then(|| infohash_of(&reference.id))
+        .flatten()
+      {
+        self.transfers.names_torrent(infohash, record.content_id);
+      }
       let (source, identifier, layout) = (Arc::clone(source), reference.id.clone(), layout.clone());
+      let group_len = layout.group_len(group);
       let scratch = self.folder.join("tmp");
       let fetched = tokio::task::spawn_blocking(move || {
         kimquy_sources::group_shards(source.as_ref(), &identifier, &layout, group, &scratch)
@@ -467,7 +480,17 @@ impl Node {
       // A source that fails is skipped for the next one; one that sends
       // other bytes is also skipped for this identifier for a while.
       match fetched {
-        Ok(shards) => return Ok(FromSource { name, shards }),
+        Ok(shards) => {
+          let flow = match purpose {
+            SourcePurpose::Reading => Flow::Reading,
+            SourcePurpose::Healing => Flow::Holding,
+          };
+          let bytes = group_len.unwrap_or_default();
+          self
+            .transfers
+            .sourced(record.content_id, flow, &name, bytes, asked);
+          return Ok(FromSource { name, shards });
+        }
         Err(SourceError::Mismatch) => {
           lock(&self.bad_sources).insert(pair, now());
         }
