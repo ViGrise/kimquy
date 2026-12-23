@@ -96,6 +96,7 @@ elif command -v sudo >/dev/null 2>&1; then
 else
   fail "${INSTALL_DIR} is not writable; set INSTALL_DIR to a writable directory"
 fi
+$sudo mkdir -p "$INSTALL_DIR"
 $sudo install -m 0755 "${source}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
 # The program looks for its web interface here, so nothing needs configuring.
 share="$(dirname "$INSTALL_DIR")/share/kimquy"
