@@ -1,7 +1,9 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { useNavigate } from "react-router"
 import { PathField } from "@/components/PathField"
 import { ActionButton, Field, Modal, Note, Select } from "@/components/ui"
+import { catalogPath } from "@/config/router"
 import { AS_IS } from "@/i18n"
 import { KINDS } from "@/services/catalogs/catalogs.constant"
 import { useCreateCatalog } from "@/services/catalogs/catalogs.hook"
@@ -17,8 +19,17 @@ function useLicenseChoices(): [string, string][] {
   return LICENSES.map((id) => [id, t(`publishing.licenses.${id}`)])
 }
 
-export function CatalogDialog({ close }: { close: () => void }) {
+/** Creates a catalog, then opens its page. */
+export function CatalogDialog({
+  first = false,
+  close,
+}: {
+  /** Whether the person came to publish and has no catalog yet. */
+  first?: boolean
+  close: () => void
+}) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const create = useCreateCatalog()
   const [kind, setKind] = useState<CatalogKind>("content")
   const [name, setName] = useState("")
@@ -27,6 +38,7 @@ export function CatalogDialog({ close }: { close: () => void }) {
   return (
     <Modal title={t("publishing.catalog.title")} close={close}>
       <div className='flex flex-col gap-3'>
+        {first && <p className='text-muted'>{t("publishing.first.text")}</p>}
         <Select
           label={t("publishing.catalog.kind")}
           value={kind}
@@ -60,7 +72,7 @@ export function CatalogDialog({ close }: { close: () => void }) {
             look='main'
             disabled={!name.trim() || !contact.trim() || !key.trim()}
             action={async () => {
-              await create.mutateAsync({
+              const { id } = await create.mutateAsync({
                 catalog: {
                   kind,
                   name: name.trim(),
@@ -70,6 +82,7 @@ export function CatalogDialog({ close }: { close: () => void }) {
                 done: t("publishing.catalog.done"),
               })
               close()
+              navigate(catalogPath(id))
             }}
           >
             {t("publishing.catalog.submit")}

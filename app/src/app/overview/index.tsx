@@ -3,6 +3,7 @@ import { Link } from "react-router"
 import { CatalogLabel } from "@/components/CatalogLabel"
 import { FollowButton } from "@/components/FollowButton"
 import { JoinForm } from "@/components/JoinForm"
+import { CreateCatalogButton, PublishFileButton, takesFiles } from "@/components/PublishButtons"
 import {
   Empty,
   Note,
@@ -19,6 +20,8 @@ import { useKeys } from "@/services/keys/keys.hook"
 import type { CatalogKey } from "@/services/keys/keys.type"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Activity, Catalog, Status } from "@/services/node/node.type"
+import { FOLDERS_CHECKED } from "@/services/publishing/publishing.constant"
+import { useFolders } from "@/services/publishing/publishing.hook"
 import { catalogName } from "@/utils/catalog"
 import { ago, number, percent, size } from "@/utils/format"
 import { type Tone, health } from "@/utils/health"
@@ -62,9 +65,7 @@ export default function OverviewPage() {
       actions={
         <>
           <FollowButton />
-          <Link to={ROUTER.PUBLISHING} className={buttonClassName("main")}>
-            {t("overview.publish")}
-          </Link>
+          <PublishFileButton look='main' catalogs={overview.catalogs} />
         </>
       }
     >
@@ -159,6 +160,9 @@ function Attention({
 }) {
   const { t } = useTranslation()
   const keys = useKeys()
+  const publishes = catalogs.some(takesFiles)
+  const folders = useFolders({ enabled: publishes, every: FOLDERS_CHECKED })
+  const stuck = (folders.data ?? []).filter((one) => one.error || one.pending.total > 0)
   const unchecked = (keys.data?.catalogs ?? []).filter((one) => one.recovery?.checked === null)
   const checking = catalogs.filter((c) => {
     const status = statuses[c.id]
@@ -199,6 +203,22 @@ function Attention({
       <PanelTitle>{t("overview.attention.title")}</PanelTitle>
       <div className='flex flex-col gap-2'>
         {unchecked.length > 0 && <Backups unchecked={unchecked} />}
+        {stuck.map((folder) => (
+          <Note
+            key={folder.path}
+            tone={folder.error ? "bad" : "warn"}
+            title={folder.error ?? t("publishing.folders.pending", { count: folder.pending.total })}
+          >
+            <p>
+              <bdi className='break-all'>{folder.path}</bdi>
+            </p>
+            <div>
+              <Link to={catalogPath(folder.catalog, "folders")} className={buttonClassName()}>
+                {t("overview.attention.folder")}
+              </Link>
+            </div>
+          </Note>
+        ))}
         {notes.map((note) => (
           <Note key={note.id} tone={note.tone} title={note.title}>
             <p>{note.text}</p>
@@ -215,9 +235,9 @@ function Attention({
             </div>
           </Note>
         ))}
-        {notes.length + unchecked.length + checking === 0 && !keys.isPending && (
-          <p className='text-muted'>{t("overview.attention.none")}</p>
-        )}
+        {notes.length + unchecked.length + stuck.length + checking === 0 &&
+          !keys.isPending &&
+          !folders.isLoading && <p className='text-muted'>{t("overview.attention.none")}</p>}
         <p className='text-sm text-muted'>
           {healthy > 0 && t("overview.attention.healthy", { count: healthy })}{" "}
           {checking > 0 && t("overview.attention.checking", { count: checking })}{" "}
@@ -310,9 +330,7 @@ function FirstSteps() {
             <p className='text-muted'>{t("overview.first.followText")}</p>
             <div className='flex flex-wrap gap-2'>
               <FollowButton look='main' />
-              <Link to={ROUTER.PUBLISHING} className={buttonClassName()}>
-                {t("overview.first.create")}
-              </Link>
+              <CreateCatalogButton />
             </div>
           </Empty>
         </Panel>

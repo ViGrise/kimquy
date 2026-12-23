@@ -1,8 +1,10 @@
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { CatalogLabel } from "@/components/CatalogLabel"
 import { FollowButton } from "@/components/FollowButton"
-import { type Column, DataTable, Empty, Page, Panel, Pill } from "@/components/ui"
+import { CreateCatalogButton } from "@/components/PublishButtons"
+import { type Column, DataTable, Empty, Page, Panel, Pill, Segmented } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Catalog, Status } from "@/services/node/node.type"
@@ -25,6 +27,14 @@ const roleOf = (catalog: Catalog) =>
         ? "follower"
         : "waiting"
 
+type Shown = "all" | "own" | "followed"
+const SHOWN: Shown[] = ["all", "own", "followed"]
+const isShown: Record<Shown, (catalog: Catalog) => boolean> = {
+  all: () => true,
+  own: (catalog) => catalog.published,
+  followed: (catalog) => catalog.followed,
+}
+
 interface Row {
   catalog: Catalog
   name: string
@@ -35,6 +45,7 @@ interface Row {
 export default function CatalogsPage() {
   const { t } = useTranslation()
   const { overview, state } = useNode()
+  const [shown, setShown] = useState<Shown>("all")
   const statuses = useStatuses(overview.catalogs.filter((c) => c.kind === "content"))
   const catalogs = [...overview.catalogs].sort((a, b) => b.used - a.used)
   const used = catalogs.reduce((sum, c) => sum + c.used, 0)
@@ -129,11 +140,18 @@ export default function CatalogsPage() {
     <Page
       title={t("catalogs.title")}
       note={t("catalogs.note", { store: state.store })}
-      actions={<FollowButton look='main' />}
+      actions={
+        <>
+          <CreateCatalogButton />
+          <FollowButton look='main' />
+        </>
+      }
     >
       <Panel>
         {catalogs.length === 0 ? (
-          <Empty title={t("catalogs.empty")} />
+          <Empty title={t("catalogs.empty")}>
+            <p className='max-w-prose text-muted'>{t("publishing.first.text")}</p>
+          </Empty>
         ) : (
           <>
             <div className='mb-2 flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1'>
@@ -158,10 +176,21 @@ export default function CatalogsPage() {
                 />
               ))}
             </div>
+            {/* A choice between two kinds needs both. */}
+            {SHOWN.every((kind) => catalogs.some(isShown[kind])) && (
+              <div className='mb-2'>
+                <Segmented
+                  label={t("catalogs.show.label")}
+                  value={shown}
+                  options={SHOWN.map((kind) => [kind, t(`catalogs.show.${kind}`)])}
+                  change={setShown}
+                />
+              </div>
+            )}
             <DataTable
               id='catalogs'
               columns={columns}
-              rows={rows}
+              rows={rows.filter((row) => isShown[shown](row.catalog))}
               rowKey={(row) => row.catalog.id}
               minWidth={780}
             />

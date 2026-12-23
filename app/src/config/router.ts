@@ -8,6 +8,7 @@ export enum ROUTER {
   CATALOG_TAB = "/catalog/:id/:tab",
   CATALOGS = "/catalogs",
   TRANSFERS = "/transfers",
+  /** Leads to the catalogs, whose pages publish. */
   PUBLISHING = "/publishing",
   NETWORK = "/network",
   NETWORK_TAB = "/network/:tab",
@@ -17,7 +18,7 @@ export enum ROUTER {
 }
 
 /** The parts of a catalog's page after its overview. */
-export type CatalogTab = "files" | "holders" | "about"
+export type CatalogTab = "files" | "holders" | "folders" | "about"
 
 /** The path of a catalog's page, or of one of its parts. */
 export const catalogPath = (id: string, tab?: CatalogTab) =>
@@ -57,7 +58,6 @@ export const NAV: NavItem[] = [
     also: [ROUTER.CATALOG, ROUTER.CATALOG_TAB],
   },
   { to: ROUTER.TRANSFERS, name: "layout.nav.transfers", icon: "transfer" },
-  { to: ROUTER.PUBLISHING, name: "layout.nav.publishing", icon: "folder" },
   { to: ROUTER.NETWORK, name: "layout.nav.network", icon: "nodes", also: [ROUTER.NETWORK_TAB] },
   { to: ROUTER.SETTINGS, name: "layout.nav.settings", icon: "gear", also: [ROUTER.SETTINGS_TAB] },
 ]

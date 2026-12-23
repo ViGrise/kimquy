@@ -2,16 +2,19 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useParams } from "react-router"
 import { CATALOG_ICON } from "@/components/CatalogLabel"
+import { PublishFileButton, takesFiles } from "@/components/PublishButtons"
 import { ActionButton, Button, Modal, Page, type PageTab, PageTabs } from "@/components/ui"
 import { ROUTER, catalogPath } from "@/config/router"
 import { useCopy } from "@/hooks/useCopy"
 import { useUnfollow } from "@/services/catalogs/catalogs.hook"
 import { useNode, useStatus } from "@/services/node/node.hook"
 import type { Catalog } from "@/services/node/node.type"
+import { useFolders } from "@/services/publishing/publishing.hook"
 import { catalogName } from "@/utils/catalog"
 import { size } from "@/utils/format"
 import { About } from "./components/About"
 import { Files } from "./components/Files"
+import { Folders } from "./components/Folders"
 import { Holders } from "./components/Holders"
 import { Overview } from "./components/Overview"
 
@@ -22,6 +25,8 @@ export default function CatalogPage() {
   const holders = useStatus(id).data?.holders.length
   const copy = useCopy()
   const catalog = overview.catalogs.find((c) => c.id === id)
+  const own = !!catalog && takesFiles(catalog)
+  const folders = useFolders({ enabled: own }).data?.filter((folder) => folder.catalog === id)
   const [leaving, setLeaving] = useState(false)
   const back = { to: ROUTER.CATALOGS, text: t("catalogs.title") }
   if (!catalog) {
@@ -39,6 +44,10 @@ export default function CatalogPage() {
       { to: catalogPath(id, "holders"), name: t("catalog.tabs.holders"), count: holders },
     )
   }
+  if (own) {
+    const count = folders?.length
+    tabs.push({ to: catalogPath(id, "folders"), name: t("catalog.tabs.folders"), count })
+  }
   // A catalog tells about itself once a node that has it answered.
   if (kind) tabs.push({ to: catalogPath(id, "about"), name: t("catalog.tabs.about") })
   return (
@@ -54,6 +63,7 @@ export default function CatalogPage() {
           {catalog.followed && (
             <Button onClick={() => setLeaving(true)}>{t("catalog.unfollow")}</Button>
           )}
+          {own && <PublishFileButton look='main' catalogs={[catalog]} />}
         </>
       }
     >
@@ -62,6 +72,8 @@ export default function CatalogPage() {
         <Files catalog={catalog} />
       ) : tab === "holders" && kind === "content" ? (
         <Holders catalog={catalog} />
+      ) : tab === "folders" && own ? (
+        <Folders catalog={catalog} />
       ) : tab === "about" && kind ? (
         <About catalog={catalog} />
       ) : (

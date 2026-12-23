@@ -958,6 +958,7 @@ test("the overview says so when nothing needs attention, and not beside a remind
 
   cleanup()
   answers.keys = { nodeKey: "/node.key", catalogs: [] }
+  answers.folders = []
   show(client())
   expect(await screen.findByText(none)).toBeTruthy()
 })
@@ -1042,4 +1043,40 @@ test("a section of options folds, stays so, and opens for an address that names 
   cleanup()
   show(client, "/settings/guest")
   await waitFor(async () => expect((await section()).getAttribute("aria-expanded")).toBe("true"))
+})
+
+test("a catalog of this node publishes files, and shows the folders that do", async () => {
+  const [client, asked] = recording()
+  // The address of the former page leads to the catalogs.
+  show(client, "/publishing")
+  await waitFor(() => expect(window.location.pathname).toBe("/catalogs"))
+  fireEvent.click(await screen.findByRole("button", { name: "Mine" }))
+  expect(screen.queryByRole("link", { name: "Open Research Papers" })).toBeNull()
+  fireEvent.click(screen.getByRole("link", { name: "Delta field recordings" }))
+  fireEvent.click(await screen.findByRole("link", { name: /^Folders/ }))
+  expect(await screen.findByText("/home/library/publish")).toBeTruthy()
+
+  fireEvent.click(screen.getByRole("button", { name: "Publish a file" }))
+  fireEvent.change(screen.getByLabelText("File"), { target: { value: "/tmp/a.pdf" } })
+  fireEvent.click(screen.getByRole("button", { name: "Publish", hidden: true }))
+  await waitFor(() =>
+    expect(sent(asked, "publishFile")).toMatchObject({
+      catalog: "06".repeat(32),
+      file: "/tmp/a.pdf",
+    }),
+  )
+  cleanup()
+  // A catalog that others sign has neither.
+  show(client, `/catalog/${"02".repeat(32)}`)
+  await screen.findByRole("heading", { name: "Open Research Papers", level: 1 })
+  expect(screen.queryByRole("button", { name: "Publish a file" })).toBeNull()
+  expect(screen.queryByRole("link", { name: /^Folders/ })).toBeNull()
+})
+
+test("the overview leads to a publish folder whose files wait", async () => {
+  const [client] = recording()
+  show(client)
+  await screen.findByText("2 files wait for a license")
+  fireEvent.click(screen.getByRole("link", { name: "See the folder" }))
+  expect(window.location.pathname).toBe(`/catalog/${"06".repeat(32)}/folders`)
 })

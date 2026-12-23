@@ -1,11 +1,10 @@
-import { Route, Routes } from "react-router"
+import { Navigate, Route, Routes } from "react-router"
 import CatalogPage from "@/app/catalog"
 import CatalogsPage from "@/app/catalogs"
 import ExplorePage from "@/app/explore"
 import NetworkPage from "@/app/network"
 import NotFoundPage from "@/app/not-found"
 import OverviewPage from "@/app/overview"
-import PublishingPage from "@/app/publishing"
 import SettingsPage from "@/app/settings"
 import TransfersPage from "@/app/transfers"
 import { ROUTER } from "@/config/router"
@@ -22,7 +21,7 @@ export default function Router() {
         <Route path={ROUTER.CATALOG_TAB} element={<CatalogPage />} />
         <Route path={ROUTER.CATALOGS} element={<CatalogsPage />} />
         <Route path={ROUTER.TRANSFERS} element={<TransfersPage />} />
-        <Route path={ROUTER.PUBLISHING} element={<PublishingPage />} />
+        <Route path={ROUTER.PUBLISHING} element={<Navigate to={ROUTER.CATALOGS} replace />} />
         <Route path={ROUTER.NETWORK} element={<NetworkPage />} />
         <Route path={ROUTER.NETWORK_TAB} element={<NetworkPage />} />
         <Route path={ROUTER.SETTINGS} element={<SettingsPage />} />

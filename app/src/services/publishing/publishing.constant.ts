@@ -15,3 +15,9 @@ export const DEFAULT_LICENSE = "CC-BY-4.0"
 
 /** How many names of a folder's files a note shows. */
 export const NAMES_SHOWN = 5
+
+/** How often a page that shows the publish folders asks for them again, in milliseconds. */
+export const FOLDERS_AGAIN = 10_000
+
+/** The same for a page that only tells what is wrong with them. */
+export const FOLDERS_CHECKED = 60_000
