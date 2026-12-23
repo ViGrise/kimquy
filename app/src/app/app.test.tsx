@@ -166,6 +166,7 @@ test("a browser without a session is told how to get one", async () => {
 })
 
 test("health puts lost files before missing holders, and those before rebuilding", () => {
+  const none = { count: 0, bytes: 0 }
   const status = (live: number, holders: number, belowTarget: number): Status => ({
     holders: Array.from({ length: holders }, () => ({
       publicKey: "",
@@ -176,12 +177,15 @@ test("health puts lost files before missing holders, and those before rebuilding
       standing: "proven",
       answered: true,
       provenSince: 0,
+      declaredCountry: null,
+      route: null,
     })),
     files: 1,
+    checked: 1,
     piecesPerGroup: 40,
     belowTarget,
     needsSource: 0,
-    unknown: 0,
+    spread: { enough: none, below: none, critical: none, lost: none, unknown: none },
     weakest: { content: "", path: "", live, target: 36, needed: 10 },
     listed: [],
   })
@@ -189,6 +193,22 @@ test("health puts lost files before missing holders, and those before rebuilding
   expect(health(status(21, 21, 1))).toMatchObject({ state: "needsHolders", missing: 19 })
   expect(health(status(34, 44, 1)).state).toBe("rebuilding")
   expect(health(status(38, 44, 0)).state).toBe("healthy")
+})
+
+test("a catalog page tells how far a large catalog was checked", async () => {
+  const [client] = recording()
+  show(client, `/catalog/${"01".repeat(32)}`)
+  expect(await screen.findByText(/14,978 of 124,820 files checked so far/)).toBeTruthy()
+})
+
+test("a holder behind a relay shows the relay in place of an address", async () => {
+  const [client] = recording()
+  show(client, `/catalog/${"05".repeat(32)}`)
+  const table = await screen.findByRole("table", { name: "Holders" })
+  expect(within(table).getByText("198.51.100.11")).toBeTruthy()
+  const relayed = within(table).getAllByText("relay.example.org")[0]?.closest("tr") as HTMLElement
+  expect(within(relayed).getByText("Relay")).toBeTruthy()
+  expect(within(relayed).getByText("(declared)")).toBeTruthy()
 })
 
 test("a setting keeps the kind of its value", () => {

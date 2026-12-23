@@ -26,11 +26,13 @@ import { useCheckStatus, useNode, useStatus } from "@/services/node/node.hook"
 import type { Catalog } from "@/services/node/node.type"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
 import { catalogName } from "@/utils/catalog"
-import { license, number, size } from "@/utils/format"
+import { license, size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { isChanging } from "@/utils/options"
 import { About } from "./components/About"
 import { Entries } from "./components/Entries"
+import { FileHealth } from "./components/FileHealth"
+import { Holders } from "./components/Holders"
 import { Waiting } from "./components/Waiting"
 import { RemoveFileDialog } from "./components/dialogs"
 
@@ -69,6 +71,8 @@ export default function CatalogPage() {
         {catalog.followed && <YourPart catalog={catalog} />}
       </div>
       <Waiting catalog={catalog} />
+      <FileHealth catalog={catalog} />
+      <Holders catalog={catalog} />
       <About catalog={catalog} />
       {catalog.kind === "content" && <Files catalog={catalog} />}
       {(catalog.kind === "directory" || catalog.kind === "blocklist") && (
@@ -116,16 +120,11 @@ function LivePieces({ catalog }: { catalog: Catalog }) {
       {status && weakest && (
         <>
           <PieceGrid live={weakest.live} all={status.piecesPerGroup} />
-          <p className='text-sm text-[#c1d6c7]'>
+          <p className='text-sm wrap-anywhere text-[#c1d6c7]'>
             {[
+              t("catalog.pieces.weakest", { path: weakest.path }),
               t("catalog.pieces.square"),
               missing > 0 ? t("catalog.pieces.missing", { count: missing }) : "",
-              status.belowTarget > 0
-                ? t("catalog.pieces.below", {
-                    count: status.belowTarget,
-                    files: number(status.files),
-                  })
-                : "",
             ]
               .filter(Boolean)
               .join(" ")}

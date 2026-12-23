@@ -60,6 +60,11 @@
     "table": {
       "columns": "Choose columns",
       "reset": "Reset columns"
+    },
+    "peer": {
+      "away": "Not connected",
+      "relay": "Relay",
+      "declared": "(declared)"
     }
   },
   "layout": {
@@ -147,7 +152,8 @@
       "provenNote": "passed this node’s audits",
       "below": "Files below target",
       "checking": "still checking",
-      "belowNote": "with too few live pieces"
+      "belowNote": "with too few live pieces",
+      "checkingShare": "checked {{share}} so far"
     },
     "attention": {
       "title": "Needs attention",
@@ -251,16 +257,15 @@
       "waitingText": "No node that has it answered yet. Your node asks again every few minutes.",
       "noFiles": "No files yet",
       "noFilesText": "Pieces appear here once the catalog lists a file.",
-      "live": "{{live}} of {{all}} pieces are live",
-      "lost": "The weakest file needs {{needed}} pieces to be rebuilt, so it has to come from a returning holder or another source.",
-      "exact": "Exactly enough to rebuild the weakest file. Losing one more would end it.",
-      "spare": "This is the weakest file. Any {{needed}} pieces rebuild it, so it survives losing {{spare}} more.",
+      "live": "{{live}} of {{all}} pieces of the weakest file are live",
+      "lost": "It needs {{needed}} pieces to be rebuilt, so it has to come from a returning holder or another source.",
+      "exact": "Exactly enough to rebuild it. Losing one more would end it.",
+      "spare": "Any {{needed}} pieces rebuild it, so it survives losing {{spare}} more.",
       "square": "Each square is a piece on a different machine.",
       "missing_one": "{{count, number}} more holder would give every piece a machine of its own.",
       "missing_other": "{{count, number}} more holders would give every piece a machine of its own.",
       "again": "Ask again",
-      "below_one": "{{count, number}} file of {{files}} is below the number to keep.",
-      "below_other": "{{count, number}} files of {{files}} are below the number to keep."
+      "weakest": "The weakest file is {{path}}."
     },
     "part": {
       "title": "Your part",
@@ -439,6 +444,49 @@
         "remove": "Lift the block",
         "removed": "The block is lifted."
       }
+    },
+    "health": {
+      "title": "File health",
+      "all_one": "{{count, number}} file, by the live pieces of its weakest group",
+      "all_other": "{{count, number}} files, by the live pieces of their weakest group",
+      "sample": "{{checked}} of {{files}} files checked so far, picked at random. The node checks the rest in the background.",
+      "is": {
+        "enough": "Enough pieces",
+        "below": "Fewer than to keep",
+        "critical": "Few spare pieces left",
+        "lost": "Cannot be rebuilt",
+        "unknown": "Not known"
+      },
+      "files_one": "{{count, number}} file, {{size}}",
+      "files_other": "{{count, number}} files, {{size}}",
+      "weakest_one": "Show the {{count, number}} file with too few pieces",
+      "weakest_other": "Show the weakest of {{count, number}} files with too few pieces",
+      "more_one": "and {{count, number}} more",
+      "more_other": "and {{count, number}} more",
+      "live": "Live pieces",
+      "target": "To keep",
+      "needed": "To rebuild"
+    },
+    "holders": {
+      "title": "Holders",
+      "note_one": "{{count, number}} node gives this catalog space or shares what it read.",
+      "note_other": "{{count, number}} nodes give this catalog space or share what they read.",
+      "address": "IP address",
+      "node": "Node",
+      "network": "Network",
+      "standing": "Standing",
+      "is": {
+        "proven": "Proven",
+        "unproven": "Not proven",
+        "lost": "Failed audits"
+      },
+      "provenFor": "Passing audits for",
+      "days_one": "{{count, number}} day",
+      "days_other": "{{count, number}} days",
+      "space": "Space given",
+      "answered": "Answered",
+      "yes": "Yes",
+      "no": "No"
     }
   },
   "catalogs": {

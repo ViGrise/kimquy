@@ -17,6 +17,10 @@ export function size(bytes: number): string {
 /** A whole number with separators, as the page's language writes it. */
 export const number = (n: number): string => n.toLocaleString(i18n.language)
 
+/** A share such as "12%"; one that is short of the whole never shows as 100%. */
+export const percent = (share: number): string =>
+  Math.min(share, share < 1 ? 0.99 : 1).toLocaleString(i18n.language, { style: "percent" })
+
 /** A time such as "14 min ago". */
 export function ago(time: number, now = Date.now() / 1000): string {
   const seconds = Math.max(0, now - time)

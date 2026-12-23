@@ -40,10 +40,14 @@ export function useOverview(running: boolean) {
   })
 }
 
+/** A catalog that was not checked whole yet has more to tell in the next round. */
+const statusAge = ({ state }: { state: { data?: Status } }) =>
+  state.data && state.data.checked < state.data.files ? 0 : STATUS_AGE
+
 const statusQuery = (client: ReturnType<typeof useClient>, catalog: string) => ({
   queryKey: NODE_QUERY_KEY.STATUS(catalog),
   queryFn: () => getStatus(client, catalog),
-  staleTime: STATUS_AGE,
+  staleTime: statusAge,
   // A status asks every holder, so an event of the node does not ask again.
   meta: { live: false },
 })
@@ -90,7 +94,7 @@ export function useStatusRounds(catalogs: Catalog[]) {
         asked.current.set(id, entries)
         // A catalog whose status fails is asked again when it is due.
         await queryClient
-          .fetchQuery({ ...statusQuery(client, id), staleTime: changed ? 0 : STATUS_AGE })
+          .fetchQuery({ ...statusQuery(client, id), staleTime: changed ? 0 : statusAge })
           .catch(() => {})
       }
     }

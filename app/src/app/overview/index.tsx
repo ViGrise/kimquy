@@ -17,7 +17,7 @@ import { ROUTER, catalogPath } from "@/config/router"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Activity, Catalog, Status } from "@/services/node/node.type"
 import { catalogName } from "@/utils/catalog"
-import { ago, number, size } from "@/utils/format"
+import { ago, number, percent, size } from "@/utils/format"
 import { type Tone, health } from "@/utils/health"
 
 function Metric({ name, value, note }: { name: string; value: string; note: string }) {
@@ -44,6 +44,8 @@ export default function OverviewPage() {
   const files = overview.catalogs.reduce((sum, c) => sum + c.filesHeld, 0)
   const known = content.flatMap((c) => statuses[c.id] ?? [])
   const below = known.reduce((sum, s) => sum + s.belowTarget, 0)
+  const checked = known.reduce((sum, s) => sum + s.checked, 0)
+  const listed = known.reduce((sum, s) => sum + s.files, 0)
   const external = state.node.state === "running" && state.node.external
 
   if (overview.catalogs.length === 0) return <FirstSteps />
@@ -89,7 +91,9 @@ export default function OverviewPage() {
           note={
             known.length < content.length
               ? t("overview.metric.checking")
-              : t("overview.metric.belowNote")
+              : checked < listed
+                ? t("overview.metric.checkingShare", { share: percent(checked / listed) })
+                : t("overview.metric.belowNote")
           }
         />
       </dl>

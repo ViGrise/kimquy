@@ -1,5 +1,5 @@
 // Made-up answers, for work on the pages without a node.
-import type { Catalog, Holder, Status } from "@/services/node/node.type"
+import type { Catalog, FileHealth, Holder, Status } from "@/services/node/node.type"
 import type { Changed, Option, OptionValue } from "@/services/options/options.type"
 import type { Calls, Client } from "./client.type"
 
@@ -51,16 +51,45 @@ function status(n: number): Status {
     standing: "proven",
     answered: true,
     provenSince: now() - 86_400 * i,
+    declaredCountry: HOLDER_COUNTRIES[i % HOLDER_COUNTRIES.length] ?? null,
+    route:
+      i % 7 === 3
+        ? { address: null, relay: "https://relay.example.org/" }
+        : { address: `198.51.100.${10 + i}`, relay: null },
   }))
+  const { entries: files = 0, used = 0 } = catalogs[n - 1] ?? {}
+  // The largest catalog is still being checked.
+  const checked = n === 1 ? Math.round(files * 0.12) : files
+  const lacking = live >= 36 ? 0 : live === 34 ? 1204 : files
+  const critical = live < 17 ? files : Math.round(lacking * 0.08)
+  const part = (count: number) => ({ count, bytes: Math.round((count / files) * used * 4) })
+  const file = (path: string, pieces: number): FileHealth => ({
+    content: id(7),
+    path,
+    live: pieces,
+    target: 36,
+    needed: 10,
+  })
   return {
     holders,
-    files: catalogs[n - 1]?.entries ?? 0,
+    files,
+    checked,
     piecesPerGroup: 40,
-    belowTarget: live >= 36 ? 0 : live === 34 ? 1204 : 4208,
+    belowTarget: lacking,
     needsSource: 0,
-    unknown: 0,
-    weakest: { content: id(7), path: "reels/harbour-1.mp4", live, target: 36, needed: 10 },
-    listed: [],
+    spread: {
+      enough: part(checked - lacking),
+      below: part(lacking - critical),
+      critical: part(critical),
+      lost: part(0),
+      unknown: part(0),
+    },
+    weakest: file("reels/harbour-1.mp4", live),
+    listed: lacking
+      ? ["reels/harbour-1.mp4", "sound/voices.flac", "maps/delta.tif"].map((path, i) =>
+          file(path, Math.min(35, live + i)),
+        )
+      : [],
   }
 }
 

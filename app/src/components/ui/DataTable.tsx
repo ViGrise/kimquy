@@ -30,6 +30,8 @@ export interface DataTableProps<Row> {
   /** The order until the person picks one; the order of `rows` when left out. */
   sort?: { column: string; down: boolean }
   minWidth: number
+  /** Says what the rows are, where no heading does. */
+  label?: string
 }
 
 const NO_VIEW: TableView = {}
@@ -42,6 +44,7 @@ export function DataTable<Row>({
   rowKey,
   sort: firstSort,
   minWidth,
+  label,
 }: DataTableProps<Row>) {
   const { t } = useTranslation()
   const view = useTableStore((state) => state.views[id]) ?? NO_VIEW
@@ -59,7 +62,7 @@ export function DataTable<Row>({
 
   return (
     <>
-      <Table minWidth={minWidth}>
+      <Table minWidth={minWidth} label={label}>
         <thead
           onContextMenu={(event) => {
             event.preventDefault()

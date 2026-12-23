@@ -57,6 +57,9 @@ export interface FileHealth {
   needed: number
 }
 
+/** How a connection reaches a peer: straight to its IP address, or through a relay. */
+export type Route = { address: string; relay: null } | { address: null; relay: string }
+
 export interface Holder {
   publicKey: string
   thisNode: boolean
@@ -66,15 +69,41 @@ export interface Holder {
   standing: "proven" | "unproven" | "lost"
   answered: boolean
   provenSince: number | null
+  /** The country it says it is in, which a node behind a relay cannot prove. */
+  declaredCountry: string | null
+  /** How this node reaches it, while it does. */
+  route: Route | null
+}
+
+export interface Files {
+  count: number
+  bytes: number
+}
+
+/** The files checked, by the live pieces of their weakest group. */
+export interface Spread {
+  /** As many as it should keep. */
+  enough: Files
+  /** Fewer. */
+  below: Files
+  /** Less than a quarter of the spare pieces it should have. */
+  critical: Files
+  /** Too few to rebuild it from the network. */
+  lost: Files
+  /** No holder told how the file is cut. */
+  unknown: Files
 }
 
 export interface Status {
   holders: Holder[]
   files: number
+  /** Files checked so far, a random sample until it is all of them. */
+  checked: number
   piecesPerGroup: number
   belowTarget: number
   needsSource: number
-  unknown: number
+  spread: Spread
   weakest: FileHealth | null
+  /** Files below target, the weakest first. */
   listed: FileHealth[]
 }
