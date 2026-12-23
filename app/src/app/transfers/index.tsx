@@ -220,15 +220,15 @@ export default function TransfersPage() {
       )}
       <div className='flex min-h-0 flex-1 flex-col border border-line bg-white'>
         {transfers.error ? (
-          <div className='p-3.5'>
+          <div className='p-panel'>
             <Problem>{transfers.error.message}</Problem>
           </div>
         ) : !transfers.data ? (
-          <div className='p-3.5'>
+          <div className='p-panel'>
             <Loading text={t("transfers.title")} />
           </div>
         ) : shown.length === 0 ? (
-          <div className='p-3.5'>
+          <div className='p-panel'>
             <Empty title={all.length === 0 ? t("transfers.none") : t("transfers.noMatch")}>
               {all.length === 0 && <p className='text-muted'>{t("transfers.noneText")}</p>}
             </Empty>

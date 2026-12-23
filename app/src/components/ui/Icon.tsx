@@ -42,7 +42,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 
 export function Mark() {
   return (
-    <span className='grid size-7 shrink-0 place-items-center bg-forest-750'>
+    <span className='grid size-7 shrink-0 place-items-center bg-forest-750 max-md:size-10'>
       <svg
         aria-hidden='true'
         width={18}

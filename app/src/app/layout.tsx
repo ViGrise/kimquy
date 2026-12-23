@@ -53,7 +53,7 @@ export default function Layout() {
     )
   } else {
     content = (
-      <div className='flex min-w-0 flex-1 flex-col'>
+      <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
         {!running && <RestartBanner />}
         <WaitingBanner running={running} />
         <Outlet />
@@ -62,7 +62,7 @@ export default function Layout() {
   }
 
   return (
-    <div className='flex h-screen max-md:flex-col' data-frame={frame}>
+    <div className='flex h-dvh max-md:flex-col' data-frame={frame}>
       <WindowButtons frame={frame} />
       <Sidebar frame={frame} state={state.data} overview={overview.data} />
       {content}
@@ -76,7 +76,7 @@ function RestartBanner() {
   return (
     <div
       role='status'
-      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-5 py-1.5 text-sm text-warn-ink'
+      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-page py-1.5 text-sm text-warn-ink'
     >
       <Spinner size={12} />
       {t("layout.restarting")}
@@ -99,7 +99,7 @@ function WaitingBanner({ running }: { running: boolean }) {
   return (
     <div
       role='status'
-      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-5 py-1.5 text-sm text-warn-ink'
+      className='flex items-center gap-2 border-b border-warn bg-warn-soft px-page py-1.5 text-sm text-warn-ink'
     >
       <Icon name='restart' size={14} />
       <span className='min-w-0 flex-1'>{t("layout.waiting", { options: waiting.join(", ") })}</span>

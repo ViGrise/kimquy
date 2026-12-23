@@ -45,7 +45,7 @@ export function Sidebar({
   return (
     <aside
       data-tauri-drag-region={frame === "native" ? undefined : true}
-      className='flex w-46 shrink-0 flex-col gap-4 overflow-y-auto bg-forest-950 pt-4 text-[#d7e4d9] max-md:w-full max-md:flex-row max-md:items-center max-md:gap-3 max-md:px-3 max-md:py-1.5'
+      className='flex w-46 shrink-0 flex-col gap-4 overflow-y-auto bg-forest-950 pt-4 text-[#d7e4d9] max-md:w-full max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-visible max-md:px-page max-md:py-1.5'
     >
       <div className='flex items-center gap-2.5 px-3 max-md:px-0'>
         <Mark />
@@ -54,7 +54,10 @@ export function Sidebar({
         </strong>
       </div>
       <NodeSwitcher />
-      <nav aria-label={t("layout.nav.label")} className='flex flex-col max-md:flex-row'>
+      <nav
+        aria-label={t("layout.nav.label")}
+        className='flex flex-col max-md:min-w-0 max-md:flex-1 max-md:flex-row max-md:overflow-x-auto'
+      >
         {NAV.map((item) => {
           const shown = item === current
           return (
@@ -63,7 +66,8 @@ export function Sidebar({
               to={item.to}
               aria-current={shown ? "page" : undefined}
               className={twMerge(
-                "flex min-h-[max(32px,var(--spacing-control))] items-center gap-2.5 border-l-3 px-3 font-medium max-md:border-l-0",
+                "flex min-h-[max(32px,var(--spacing-control))] items-center gap-2.5 border-l-3 px-3 font-medium",
+                "max-md:h-10 max-md:min-h-0 max-md:min-w-fit max-md:flex-1 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:border-l-0 max-md:px-0.5",
                 shown
                   ? "border-mint-200 bg-forest-750 text-white"
                   : "border-transparent text-[#c6d6ca] hover:bg-forest-850",
@@ -72,7 +76,9 @@ export function Sidebar({
               <span className={shown ? "text-mint-200" : "text-[#9eb8a5]"}>
                 <Icon name={item.icon} />
               </span>
-              <span className='max-lg:max-md:sr-only'>{t(item.name)}</span>
+              <span className='max-md:text-[9.5px] max-md:leading-none max-md:tracking-tight'>
+                {t(item.name)}
+              </span>
               {item.to === ROUTER.TRANSFERS && !!transfers.data?.length && (
                 <span className='ml-auto text-xs font-semibold text-mint-200 tabular-nums max-md:hidden'>
                   {number(transfers.data.length)}

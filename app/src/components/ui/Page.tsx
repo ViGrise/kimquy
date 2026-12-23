@@ -22,8 +22,8 @@ export function Page({
   return (
     <main
       className={twMerge(
-        "flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 pt-4 pb-5",
-        fill && "overflow-hidden pb-0",
+        "flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto px-page pt-4 pb-5 max-md:gap-2 max-md:pt-2.5 max-md:pb-3",
+        fill && "overflow-hidden pb-0 max-md:pb-0",
       )}
     >
       <header data-tauri-drag-region className='flex flex-wrap items-end justify-between gap-3'>

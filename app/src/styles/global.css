@@ -14,6 +14,9 @@
   --text-xl: 17px;
   --text-2xl: 20px;
   --spacing-control: 30px;
+  /* Space beside a page, and inside a panel. */
+  --spacing-page: 20px;
+  --spacing-panel: 14px;
 
   --color-forest-950: #142a20;
   --color-forest-900: #173a29;
@@ -61,10 +64,16 @@
   ) {
     cursor: pointer;
   }
-  /* A finger needs a larger target than a pointer. */
+  @media (width < 48rem) {
+    :root {
+      --spacing-page: 12px;
+      --spacing-panel: 10px;
+    }
+  }
+  /* A finger needs a larger target than a pointer, in proportion to the small type. */
   @media (pointer: coarse) {
     :root {
-      --spacing-control: 44px;
+      --spacing-control: 32px;
     }
   }
 }
