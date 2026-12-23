@@ -803,6 +803,7 @@
   "settings.app.language": "Dil",
   "settings.app.languageSystem": "Sistem",
   "settings.node.title": "Bu düğüm",
+  "settings.node.note": "Adı, kimliği ve dosyalarını sakladığı yer.",
   "settings.app.languageNote": "Seçenek açıklamaları ve düğümün hata mesajları İngilizcedir.",
   "settings.node.copy": "Kopyala",
   "settings.node.copied": "Düğüm kimliği kopyalandı."

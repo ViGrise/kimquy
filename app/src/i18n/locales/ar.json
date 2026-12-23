@@ -999,6 +999,7 @@
   "settings.app.language": "اللغة",
   "settings.app.languageSystem": "لغة النظام",
   "settings.node.title": "هذه العقدة",
+  "settings.node.note": "اسم العقدة ومعرّفها ومكان حفظ ملفاتها.",
   "settings.app.languageNote": "تظهر أوصاف الخيارات وأخطاء العقدة بالإنجليزية فقط.",
   "settings.node.copy": "نسخ",
   "settings.node.copied": "نُسخ معرّف العقدة."

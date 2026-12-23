@@ -754,6 +754,7 @@
   "settings.app.language": "ภาษา",
   "settings.app.languageSystem": "ตามระบบ",
   "settings.node.title": "โหนดนี้",
+  "settings.node.note": "ชื่อ ID และที่เก็บไฟล์ของโหนด",
   "settings.app.languageNote": "คำอธิบายตัวเลือกและข้อความแจ้งข้อผิดพลาดของโหนดเป็นภาษาอังกฤษ",
   "settings.node.copy": "คัดลอก",
   "settings.node.copied": "คัดลอก ID ของโหนดแล้ว"

@@ -754,6 +754,7 @@
   "settings.app.language": "언어",
   "settings.app.languageSystem": "시스템 설정",
   "settings.node.title": "이 노드",
+  "settings.node.note": "노드의 이름, ID, 파일 저장 위치예요.",
   "settings.app.languageNote": "옵션 설명과 노드 오류 메시지는 영어로 표시돼요.",
   "settings.node.copy": "복사",
   "settings.node.copied": "노드 ID를 복사했어요."

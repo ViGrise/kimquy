@@ -803,6 +803,7 @@
   "settings.app.language": "زبان",
   "settings.app.languageSystem": "مطابق سیستم",
   "settings.node.title": "این گره",
+  "settings.node.note": "نام، شناسه و محل نگه‌داری فایل‌های گره.",
   "settings.app.languageNote": "توضیح گزینه‌ها و خطاهای گره به انگلیسی است.",
   "settings.node.copy": "کپی",
   "settings.node.copied": "شناسهٔ گره کپی شد."

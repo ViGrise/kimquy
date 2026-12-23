@@ -901,6 +901,7 @@
   "settings.app.language": "Язык",
   "settings.app.languageSystem": "Как в системе",
   "settings.node.title": "Этот узел",
+  "settings.node.note": "Имя, ID и место хранения файлов.",
   "settings.app.languageNote": "Описания параметров и сообщения узла об ошибках доступны только на английском.",
   "settings.node.copy": "Скопировать",
   "settings.node.copied": "ID узла скопирован."

@@ -754,6 +754,7 @@
   "settings.app.language": "言語",
   "settings.app.languageSystem": "システム",
   "settings.node.title": "このノード",
+  "settings.node.note": "ノードの名前、ID、ファイルの保存場所です。",
   "settings.app.languageNote": "設定項目の説明とノードのエラーは英語で表示されます。",
   "settings.node.copy": "コピー",
   "settings.node.copied": "ノードIDをコピーしました。"

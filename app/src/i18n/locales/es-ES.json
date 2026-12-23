@@ -852,6 +852,7 @@
   "settings.app.language": "Idioma",
   "settings.app.languageSystem": "Sistema",
   "settings.node.title": "Este nodo",
+  "settings.node.note": "Su nombre, su ID y dónde guarda los archivos.",
   "settings.app.languageNote": "Las descripciones de las opciones y los errores del nodo solo están en inglés.",
   "settings.node.copy": "Copiar",
   "settings.node.copied": "ID del nodo copiado."

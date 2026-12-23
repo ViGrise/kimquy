@@ -901,6 +901,7 @@
   "settings.app.language": "Język",
   "settings.app.languageSystem": "Systemowy",
   "settings.node.title": "Ten węzeł",
+  "settings.node.note": "Nazwa, identyfikator i miejsce przechowywania plików.",
   "settings.app.languageNote": "Opisy opcji i komunikaty o błędach węzła są po angielsku.",
   "settings.node.copy": "Kopiuj",
   "settings.node.copied": "Identyfikator węzła skopiowany."

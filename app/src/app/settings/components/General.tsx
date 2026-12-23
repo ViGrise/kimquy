@@ -18,7 +18,7 @@ export function General() {
   const copy = useCopy()
   return (
     <div className='grid gap-3 lg:grid-cols-2'>
-      <Card title={t("settings.node.title")}>
+      <Card title={t("settings.node.title")} note={t("settings.node.note")}>
         <OwnName />
         <dl className='grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5'>
           <Fact name={t("network.nodeId")}>

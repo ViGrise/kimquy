@@ -803,6 +803,7 @@
   "settings.app.language": "Language",
   "settings.app.languageSystem": "System",
   "settings.node.title": "This node",
+  "settings.node.note": "Its name, its ID and where it keeps its files.",
   "settings.app.languageNote": "Descriptions of options and errors of the node are in English.",
   "settings.node.copy": "Copy",
   "settings.node.copied": "Node ID copied."

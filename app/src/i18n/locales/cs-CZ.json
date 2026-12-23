@@ -901,6 +901,7 @@
   "settings.app.language": "Jazyk",
   "settings.app.languageSystem": "Podle systému",
   "settings.node.title": "Tento uzel",
+  "settings.node.note": "Název, ID a místo, kde má uložené soubory.",
   "settings.app.languageNote": "Popisy možností a chybové zprávy uzlu jsou jen v angličtině.",
   "settings.node.copy": "Kopírovat",
   "settings.node.copied": "ID uzlu zkopírováno."

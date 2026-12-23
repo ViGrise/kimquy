@@ -754,6 +754,7 @@
   "settings.app.language": "語言",
   "settings.app.languageSystem": "跟隨系統",
   "settings.node.title": "這個節點",
+  "settings.node.note": "節點的名稱、ID 和檔案存放位置。",
   "settings.app.languageNote": "選項說明和節點的錯誤訊息只有英文。",
   "settings.node.copy": "複製",
   "settings.node.copied": "已複製節點 ID。"

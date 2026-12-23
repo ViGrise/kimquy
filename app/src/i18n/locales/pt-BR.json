@@ -852,6 +852,7 @@
   "settings.app.language": "Idioma",
   "settings.app.languageSystem": "Sistema",
   "settings.node.title": "Este nó",
+  "settings.node.note": "Nome, ID e onde ele guarda os arquivos.",
   "settings.app.languageNote": "As descrições das opções e os erros do nó aparecem em inglês.",
   "settings.node.copy": "Copiar",
   "settings.node.copied": "ID do nó copiado."

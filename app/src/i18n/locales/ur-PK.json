@@ -803,6 +803,7 @@
   "settings.app.language": "زبان",
   "settings.app.languageSystem": "سسٹم",
   "settings.node.title": "یہ نوڈ",
+  "settings.node.note": "نوڈ کا نام، آئی ڈی اور فائلیں رکھنے کی جگہ۔",
   "settings.app.languageNote": "آپشنز کی تفصیل اور نوڈ کے ایرر میسج صرف انگریزی میں ہیں۔",
   "settings.node.copy": "کاپی کریں",
   "settings.node.copied": "نوڈ آئی ڈی کاپی ہو گئی۔"

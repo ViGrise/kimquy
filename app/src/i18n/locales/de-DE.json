@@ -803,6 +803,7 @@
   "settings.app.language": "Sprache",
   "settings.app.languageSystem": "System",
   "settings.node.title": "Dieser Knoten",
+  "settings.node.note": "Name, ID und Speicherorte des Knotens.",
   "settings.app.languageNote": "Beschreibungen der Optionen und Fehlermeldungen des Knotens gibt es nur auf Englisch.",
   "settings.node.copy": "Kopieren",
   "settings.node.copied": "Knoten-ID kopiert."

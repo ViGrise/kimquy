@@ -852,6 +852,7 @@
   "settings.app.language": "שפה",
   "settings.app.languageSystem": "לפי המערכת",
   "settings.node.title": "הצומת הזה",
+  "settings.node.note": "השם, המזהה והמקום שבו נשמרים הקבצים.",
   "settings.app.languageNote": "תיאורי האפשרויות והודעות השגיאה של הצומת מוצגים באנגלית.",
   "settings.node.copy": "העתקה",
   "settings.node.copied": "מזהה הצומת הועתק."

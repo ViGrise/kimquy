@@ -754,6 +754,7 @@
   "settings.app.language": "Bahasa",
   "settings.app.languageSystem": "Ikuti sistem",
   "settings.node.title": "Node ini",
+  "settings.node.note": "Nama, ID, dan tempat node menyimpan file.",
   "settings.app.languageNote": "Deskripsi opsi dan pesan error dari node hanya tersedia dalam bahasa Inggris.",
   "settings.node.copy": "Salin",
   "settings.node.copied": "ID node disalin."

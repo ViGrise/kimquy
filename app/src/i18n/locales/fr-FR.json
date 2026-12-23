@@ -852,6 +852,7 @@
   "settings.app.language": "Langue",
   "settings.app.languageSystem": "Langue du système",
   "settings.node.title": "Ce nœud",
+  "settings.node.note": "Son nom, son identifiant et l’emplacement de ses fichiers.",
   "settings.app.languageNote": "Les descriptions des options et les erreurs du nœud sont en anglais.",
   "settings.node.copy": "Copier",
   "settings.node.copied": "Identifiant du nœud copié."

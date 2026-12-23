@@ -901,6 +901,7 @@
   "settings.app.language": "Мова",
   "settings.app.languageSystem": "Як у системі",
   "settings.node.title": "Цей вузол",
+  "settings.node.note": "Назва, ID і місце зберігання файлів.",
   "settings.app.languageNote": "Описи параметрів і повідомлення вузла про помилки доступні лише англійською.",
   "settings.node.copy": "Копіювати",
   "settings.node.copied": "ID вузла скопійовано."

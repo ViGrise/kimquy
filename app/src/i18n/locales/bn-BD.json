@@ -803,6 +803,7 @@
   "settings.app.language": "ভাষা",
   "settings.app.languageSystem": "সিস্টেম",
   "settings.node.title": "এই নোড",
+  "settings.node.note": "নোডের নাম, আইডি ও ফাইল রাখার জায়গা।",
   "settings.app.languageNote": "অপশনের বিবরণ ও নোডের ত্রুটির বার্তা শুধু ইংরেজিতে আছে।",
   "settings.node.copy": "কপি করুন",
   "settings.node.copied": "নোড আইডি কপি হয়েছে।"

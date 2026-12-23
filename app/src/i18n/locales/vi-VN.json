@@ -754,6 +754,7 @@
   "settings.app.language": "Ngôn ngữ",
   "settings.app.languageSystem": "Theo hệ thống",
   "settings.node.title": "Node này",
+  "settings.node.note": "Tên, ID và nơi node lưu file.",
   "settings.app.languageNote": "Phần mô tả tùy chọn và thông báo lỗi của node hiện chỉ có tiếng Anh.",
   "settings.node.copy": "Sao chép",
   "settings.node.copied": "Đã sao chép ID của node."

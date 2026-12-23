@@ -803,6 +803,7 @@
   "settings.app.language": "Taal",
   "settings.app.languageSystem": "Systeem",
   "settings.node.title": "Deze node",
+  "settings.node.note": "De naam, de ID en waar de bestanden staan.",
   "settings.app.languageNote": "Beschrijvingen van opties en foutmeldingen van de node zijn alleen beschikbaar in het Engels.",
   "settings.node.copy": "Kopiëren",
   "settings.node.copied": "Node-ID gekopieerd."
