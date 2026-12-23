@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::SocketAddr;
+use std::path::Path;
 
 use kimquy_bittorrent::BitTorrentOptions;
 use kimquy_catalog::{CatalogId, License};
@@ -19,6 +20,7 @@ use kimquy_net::{AddressMode, NetConfig, ServeLimits};
 use toml::{Table, Value as Toml};
 
 use crate::NodeError;
+use crate::folder::settings::expand_home;
 use crate::folder::{PublishFolder, read_folders};
 
 mod about;
@@ -159,6 +161,9 @@ fn differs_in_tables<K: Ord>(
 
 /// Most groups a catalog's replication works on side by side.
 const MOST_TRANSFERS: u64 = 256;
+
+/// Folder of the log files under the store folder.
+const LOG_FOLDER: &str = "logs";
 
 /// A loaded configuration file.
 #[derive(Debug, Clone, Default)]
@@ -311,6 +316,48 @@ impl NodeConfig {
       Value::Text(folder) => Some(folder.into()),
       _ => None,
     })
+  }
+
+  /// `log.level`, `log.folder` and `log.keep`: the least important events the
+  /// program that runs the node on `store` writes, the folder of the daily
+  /// files, and how many of them stay, which is none without `log.files`.
+  pub fn log(&self, store: &Path) -> Result<(String, std::path::PathBuf, usize), NodeError> {
+    let Value::Text(level) = self.get("log.level", Scope::Global)?.0 else {
+      return Err(config_error("log.level is not a word".into()));
+    };
+    let folder = match self.get("log.folder", Scope::Global)?.0 {
+      Value::Text(folder) => expand_home(&folder)?,
+      _ => store.join(LOG_FOLDER),
+    };
+    let keep = match self.get("log.files", Scope::Global)?.0 {
+      Value::Flag(false) => 0,
+      _ => usize::try_from(self.number("log.keep", Scope::Global)?).unwrap_or(usize::MAX),
+    };
+    Ok((level, folder, keep))
+  }
+
+  /// Logs the options that decide what a node does and how others reach it.
+  pub(crate) fn log_settings(&self) -> Result<(), NodeError> {
+    let word = |name: &str| -> Result<String, NodeError> {
+      Ok(match self.get(name, Scope::Global)?.0 {
+        Value::Text(text) => text,
+        value => value.to_string(),
+      })
+    };
+    tracing::info!(
+      address = word("network.address")?,
+      bind = word("network.bind")?,
+      public_network = word("network.public_network")?,
+      relays = self.list("network.relays")?.len(),
+      transport = word("network.transport")?,
+      followed_catalogs = self.subscriptions().len(),
+      publish_folders = self.folders().len(),
+      web = word("web.listen")?,
+      guests = word("guest.listen")?,
+      bittorrent = word("sources.bittorrent.enabled")?,
+      "Node settings"
+    );
+    Ok(())
   }
 
   /// `guest.listen`: where to serve the page for guests.

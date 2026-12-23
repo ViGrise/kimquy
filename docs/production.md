@@ -1,6 +1,6 @@
 # Running a node
 
-This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, running a relay, publishing a seed name, IP data files, quotas and subscriptions, locked catalogs, browsing the store, the web interface and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
+This page covers what an operator or publisher does on a machine: publishing, relay-only operation, transports and bridges, running a relay, publishing a seed name, IP data files, quotas and subscriptions, locked catalogs, browsing the store, the web interface, logs and monitoring. The options are in [configuration](configuration.md), and the store folder is in [storage](storage.md#store-folder).
 
 ## Publishing
 
@@ -30,17 +30,25 @@ on_change = "keep"
 - **Edits:** a file whose content changes is published as a new version whose record names the old one in `replaces`. With `on_change = "keep"`, the default, the old version stays in the catalog and its holders keep it, so an edit never loses a version; with `on_change = "unpublish"`, a tombstone removes the old version, for folders whose files are updated often. Either way the node serves only the current version from the folder.
 - **Removed files:** a published file that leaves the folder stays in the catalog with `on_delete = "keep"`, the default, and is removed by a tombstone with `on_delete = "unpublish"`; either way the node stops serving it from the folder and holds its shards like any other holder. A file removed with `kimquy unpublish` is not published again while its content stays the same. A file on the node's [blocklist](catalogs.md#removal-and-complaints) is skipped. A folder that is missing, or empty after files were published from it, as the mount point of a drive that is away, is reported and changes nothing. To retire every file of a folder, remove its table and unpublish them.
 - **What is shared:** regular files inside the folder, under their paths in it. Symbolic links are not followed, hidden names (starting with `.`) and the store folder are left out, and `.kimquyignore` at the root of the folder excludes files in `.gitignore` syntax. Two publish folders may not overlap.
-- **Status:** `kimquy folder status` lists, per folder, the published files, the files pending a license, the files that left it, the files skipped with the reason, and the files the next scan checks. `kimquy run` prints a folder's state when a scan publishes, a file leaves, or the folder cannot be scanned.
+- **Status:** `kimquy folder status` lists, per folder, the published files, the files pending a license, the files that left it, the files skipped with the reason, and the files the next scan checks. The [logs](#logs) tell when a scan publishes, when files wait for a license, leave or are skipped, and when the folder cannot be scanned.
 
 ### Creating a catalog and the recovery key
 
-`kimquy catalog create` creates a catalog of files, or with `--kind` a [directory](catalogs.md#finding-catalogs) or a [blocklist](catalogs.md#removal-and-complaints). It writes the recovery key to a new file the operator names and then moves offline; the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does. The Publishing page and each catalog's page in the desktop app and the web interface offer everything in this section and the three after it.
+`kimquy catalog create` creates a catalog of files, or with `--kind` a [directory](catalogs.md#finding-catalogs) or a [blocklist](catalogs.md#removal-and-complaints). It writes the recovery key to a new file the operator names and then moves offline ([backing up the recovery key](#backing-up-the-recovery-key)); the store folder never holds it. The owner key of each catalog the node publishes stays in the store folder, readable by its owner only. See [keys and identity](catalogs.md#keys-and-identity) for what each key does. The Publishing page and each catalog's page in the desktop app and the web interface offer everything in this section and the four after it.
 
 - **Changing what a catalog says:** `kimquy catalog edit <catalog>` changes its name, contact address, description, home page, languages, and the coding, healing threshold and audits of files published from then on. What is not given stays. `kimquy catalog show <catalog>` prints them with the signers.
 - **A new owner key**, after the old one was lost or stolen, or when people who could read it leave: `kimquy catalog recover <catalog> --recovery-key <file> --new-recovery-key-out <file>`. It works on any node that knows the catalog. The new owner key on that node takes the place of the old one, and the other signers stay. The recovery key works once, so the next one goes to a new file, to move offline.
 - **A new owner on another node**, such as when the owner stops looking after the catalog: see [handing a catalog over](#handing-a-catalog-over).
 
 A recovered catalog continues from the version the node's store holds. After a theft, run the command with the node stopped, on a store or a backup of it that has not received what the thief signed; everything the stolen key signs after that version then stops counting. On a store that has received it, the catalog keeps the thief's list of files and signers, which the publisher then corrects.
+
+### Backing up the recovery key
+
+Only the recovery key can give a catalog another owner key. When it is lost, nobody can replace a stolen owner key or hand the catalog over, and no command makes another one. Move its file to a USB stick or another computer as soon as the catalog exists, and keep a second copy.
+
+`kimquy catalog check-recovery-key <catalog> --recovery-key <file>` compares a copy with the catalog, so the operator knows that it is readable and the right one. The node keeps nothing of the key, only the time of the check, and refuses a copy in the store folder, where a thief finds it beside the owner key. Until a copy was checked, the node warns in its [logs](#logs) at its start and once a day, and the overview of the desktop app and the web interface shows a reminder. Each new recovery key needs a check of its own.
+
+`kimquy catalog keys` lists the keys on this node with what each may do: `owner`, `signer`, `asking` (it waits for the owner of the catalog) or `unused` (the catalog no longer names it). For an owner key it tells when a copy of the recovery key was checked, and whether the file it was written to is still on this machine. The Keys tab of the Settings page shows the same, checks copies and replaces owner keys.
 
 ### Handing a catalog over
 
@@ -90,7 +98,7 @@ kimquy bridge --command /usr/bin/lyrebird --listen 0.0.0.0:443 \
   --public 192.0.2.3:443 --relay https://relay.example.org
 ```
 
-It prints the bridge line, which a reader names together with the relay it leads to:
+It logs the bridge line, which a reader names together with the relay it leads to:
 
 ```toml
 [network]
@@ -121,7 +129,7 @@ Nodes name the URL in `network.relays`. The relay binds each node's handshake to
 
 ## Publishing a seed name
 
-A node with a stable public address can help others join: its invite, which `kimquy run` prints, goes in a TXT record of a DNS name the operator controls, one invite per record, and nodes name that DNS name in `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). An invite longer than 255 bytes is split into several strings of the same record. Update the record when the node's address or relay changes; the invite stays valid as long as the node keeps its key, `node.key` in the store folder, so keep a copy of that file.
+A node with a stable public address can help others join: its invite, which `kimquy run` logs on the terminal, goes in a TXT record of a DNS name the operator controls, one invite per record, and nodes name that DNS name in `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). An invite longer than 255 bytes is split into several strings of the same record. Update the record when the node's address or relay changes; the invite stays valid as long as the node keeps its key, `node.key` in the store folder, so keep a copy of that file.
 
 ## IP data files
 
@@ -203,14 +211,14 @@ The [desktop app](installation.md#desktop-app) and the web interface show the sa
 listen = "127.0.0.1:8433"
 ```
 
-The node prints `web http://127.0.0.1:8433/#<token>` at its start. Open that address once: the page trades the access token for a session cookie, and the browser needs only `http://127.0.0.1:8433/` after that. The token is in the file `web-token` in the store folder, readable by its owner only, and gives full control of the node. Delete the file and restart the node to end every session. A service manager or Docker has the printed address in its log, such as `journalctl -u kimquy` or `docker logs kimquy`.
+The node logs `Open the web interface at http://127.0.0.1:8433/#<token>` on the terminal at its start. Open that address once: the page trades the access token for a session cookie, and the browser needs only `http://127.0.0.1:8433/` after that. The token is in the file `web-token` in the store folder, readable by its owner only, and gives full control of the node. Delete the file and restart the node to end every session. A service manager or Docker keeps what a program writes on the terminal, such as `journalctl -u kimquy` or `docker logs kimquy`.
 
 The node serves plain HTTP, so keep it on the loopback address and reach it from another machine in one of these ways:
 
-- **SSH tunnel:** `ssh -L 8433:127.0.0.1:8433 <machine>`, then open the printed address on your own machine.
+- **SSH tunnel:** `ssh -L 8433:127.0.0.1:8433 <machine>`, then open the logged address on your own machine.
 - **Proxy with HTTPS:** a web server on the node's machine that forwards a host name of its own to `web.listen`, all paths included.
 
-The node menu at the top of the sidebar switches to another node by the address the node printed, token included. The desktop app keeps each address and token in `nodes.json` in its configuration folder, readable by its owner only, and makes the calls itself, so the page never holds a token. A browser keeps the addresses for the page's own address and opens the other node's own web interface.
+The node menu at the top of the sidebar switches to another node by the address the node logged, token included. The desktop app keeps each address and token in `nodes.json` in its configuration folder, readable by its owner only, and makes the calls itself, so the page never holds a token. A browser keeps the addresses for the page's own address and opens the other node's own web interface.
 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
@@ -230,7 +238,7 @@ guest.show = true
 guest.downloads = "whole"
 ```
 
-`kimquy run` prints `guests http://127.0.0.1:8434/` at its start. The page is plain HTTP for anyone who reaches it, so put a proxy with HTTPS in front of it that forwards a host name of its own to `guest.listen`. A desktop app serves no page for guests.
+`kimquy run` logs the address of the page at its start. The page is plain HTTP for anyone who reaches it, so put a proxy with HTTPS in front of it that forwards a host name of its own to `guest.listen`. A desktop app serves no page for guests.
 
 - **What guests see:** each catalog of files with `guest.show`, which its page in the web interface also switches: its description, contact address for complaints, home page, folders and files with license and credit, a search in them, how many files have enough live pieces, and its ID, by which others follow it. The page has `network.name` as its title.
 - **What guests see of the node:** nothing by default. `guest.show_node` tells its ID, version, the space it uses and how many nodes it knows, `guest.show_map` shows the countries of those nodes by number, and `guest.show_invite` gives its invite, with which others join the network through it.
@@ -240,12 +248,24 @@ guest.downloads = "whole"
 
 The health of a catalog is asked of its holders at most every 15 minutes, however many guests look.
 
+## Logs
+
+A running node writes events to the terminal (the standard output stream) and to a file for each day, `kimquy.<date>.log` with the date in UTC, in the folder `logs` of the store folder. The options of [`log`](configuration.md#log) set the level, the folder and how many files stay. The desktop app writes the same files.
+
+- **Problems** are warnings: a catalog that fails to sync, a used-up quota, a publish folder that cannot be scanned, a catalog short of holders, files that wait for approval, a holder that fails audits or sends wrong bytes, a banned peer, and a recovery key without a [checked copy](#backing-up-the-recovery-key). A problem that lasts is told once, and its end too.
+- **The start** tells the working directory, the configuration file, the version, the store folder, the settings that decide how others reach the node, how many seeds answered, the node's ID and the addresses it serves.
+- **Work** is information: the stop of the node and the signal that asked for it, shards fetched and rebuilt, files published and released, and each change that a command or an interface signs, with the catalog and the reason when it is refused.
+- **On the terminal alone:** the invite and the address of the web interface with its access token, at every `log.level`, since log files are passed on to others. With `--log-format json` the invite is the field `invite`.
+- **What stays out:** keys, searches, and which file somebody reads. The log names catalogs, folders and the peers it warns about, so its folder is readable by the node's account only.
+
+`kimquy run --log-level` (`RUST_LOG`) takes a filter that stands above `log.level`, such as `kimquy=debug,iroh=info` to follow the network library too, and `--log-format json` (`KIMQUY_LOG_FORMAT`) writes a JSON object on each line. `kimquy relay` and `kimquy bridge` take both and write to the terminal.
+
 ## Monitoring
 
 - `kimquy catalog status <catalog>` shows the holders of a catalog, where each is counted, how long each has passed this node's audits, and the files below their durability target ([durability target](replication.md#durability-target)).
 - The Transfers page of the desktop app and the web interface shows each file the node reads, takes to hold, rebuilds, serves or seeds, with its rate, progress and peers. A peer is shown by its IP address and country, or by the relay it is reached through, which hides both. A file that others fetch has no progress, since only they know how much of it they have. The node keeps this in memory alone and forgets a transfer 20 seconds after its last byte, because it says who reads what. The map on the Network page draws the same traffic as lines between this node and the countries of its peers. A dot stands in the right country and not at the place of a node, or with `ip_data.city` near the city the IP data guesses ([IP data files](#ip-data-files)), and one mark with a number stands for a place with more than seven nodes. A relay that files move through has a mark of its own, where the IP data places the relay; the peers behind it are counted there, and their countries stay unknown.
 - The Invites tab of the Network page lists the invites and seed names the node joins through, asks each of their nodes whether it is there, and removes the ones from `network.seeds`. The Contacts tab lists every node it knows, also those behind a relay.
 - `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many established holders: those that pass this node's audits and have passed them, or those of a node in `reputation.trusted`, for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
-- A node checks each catalog it publishes once a day, a large one over several rounds, and `kimquy run` prints an alert when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
+- A node checks each catalog it publishes once a day, a large one over several rounds, and the [logs](#logs) warn when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
 - `kimquy folder status` shows the state of each publish folder ([publish folders](#publish-folders)).
 - `kimquy config show` prints the value in effect for each option and the scope that set it.

@@ -21,6 +21,26 @@ pub struct Cli {
   pub command: Command,
 }
 
+/// How a program that keeps running writes its logs.
+#[derive(Args)]
+pub struct LogArgs {
+  /// Log filter, such as "debug" or "kimquy=debug,iroh=info"; stands above
+  /// log.level of the configuration file.
+  #[arg(long, env = "RUST_LOG", hide_env_values = true)]
+  pub log_level: Option<String>,
+  /// How each event is written.
+  #[arg(long, env = "KIMQUY_LOG_FORMAT", value_enum, default_value_t = LogFormat::Text)]
+  pub log_format: LogFormat,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogFormat {
+  /// A line for people.
+  Text,
+  /// A JSON object on a line.
+  Json,
+}
+
 #[derive(Subcommand)]
 pub enum Command {
   /// Runs the node until interrupted.
@@ -28,6 +48,8 @@ pub enum Command {
     /// Seconds between upkeep rounds.
     #[arg(long, default_value_t = 600)]
     interval: u64,
+    #[command(flatten)]
+    log: LogArgs,
   },
   /// Searches the catalogs this node follows. Queries never leave the machine.
   Search(SearchArgs),
@@ -95,7 +117,7 @@ pub enum Command {
     out: PathBuf,
   },
   /// Runs a bridge: a pluggable transport server in front of a relay, for
-  /// readers on networks that block the relay. Prints the line readers put
+  /// readers on networks that block the relay. Logs the line readers put
   /// in network.bridges, and runs until it is stopped.
   Bridge(BridgeArgs),
   /// Runs a relay of the Iroh release this program uses, for nodes that
@@ -370,6 +392,19 @@ pub enum CatalogCommand {
     #[arg(long)]
     new_recovery_key_out: PathBuf,
   },
+  /// Lists the catalog keys on this node: what each may do, and whether a copy
+  /// of the recovery key was checked.
+  Keys,
+  /// Checks that a file is the recovery key of a catalog this node has a key
+  /// of. Show it the copy you keep away from this machine; the node then stops
+  /// reminding you of the backup.
+  CheckRecoveryKey {
+    /// The catalog, as 64 hexadecimal digits.
+    catalog: CatalogId,
+    /// The file of the recovery key. The node reads it and keeps nothing of it.
+    #[arg(long)]
+    recovery_key: PathBuf,
+  },
   /// Lists the catalogs this node knows, or with --directory the catalogs a
   /// directory lists.
   List {
@@ -509,6 +544,8 @@ pub struct RelayArgs {
   /// for each name of the relay.
   #[arg(long = "url", required = true)]
   pub urls: Vec<String>,
+  #[command(flatten)]
+  pub log: LogArgs,
 }
 
 /// Arguments of `kimquy bridge`.
@@ -532,6 +569,8 @@ pub struct BridgeArgs {
   /// Where the relay listens; looked up from its URL when left out.
   #[arg(long)]
   pub relay_addr: Option<SocketAddr>,
+  #[command(flatten)]
+  pub log: LogArgs,
 }
 
 fn block_size(text: &str) -> Result<BlockChoice, String> {

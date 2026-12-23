@@ -147,7 +147,7 @@ def start_node(n, seeds, catalog, quota="1 GiB", interval=10, **options):
 
 
 def invite(name):
-    found = re.search(r"^invite (\S+)", docker("logs", name).stdout, re.M)
+    found = re.search(r"invite=(\S+)", docker("logs", name).stdout)
     return found and found.group(1)
 
 

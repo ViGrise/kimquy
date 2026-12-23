@@ -2,9 +2,9 @@
 
 use kimquy_node::locate::Place;
 use kimquy_node::{
-  Applies, CatalogDetails, CatalogFolder, CatalogStatus, Event, FileStatus, FileTransfer, Files,
-  FolderReport, HolderStanding, Names, Need, NetworkMap, NodeNames, Origin, Overview, Route,
-  SeedStatus, StoredFile, TransferDetails, Value, Waiting, option_info,
+  Applies, CatalogDetails, CatalogFolder, CatalogKeys, CatalogStatus, Event, FileStatus,
+  FileTransfer, Files, FolderReport, HolderStanding, Names, Need, NetworkMap, NodeNames, Origin,
+  Overview, Route, SeedStatus, StoredFile, TransferDetails, Value, Waiting, option_info,
 };
 use kimquy_search::{Hit, HitKind};
 use serde_json::{Value as Json, json};
@@ -370,5 +370,24 @@ pub(crate) fn folder(report: &FolderReport) -> Json {
     "pending": names(&report.pending),
     "left": names(&report.left),
     "skipped": names(&report.skipped),
+  })
+}
+
+/// The key this node holds for a catalog.
+pub(crate) fn catalog_keys(keys: &CatalogKeys) -> Json {
+  let recovery = keys.recovery.as_ref().map(|recovery| {
+    json!({
+      "key": recovery.id.to_string(),
+      "file": recovery.written.as_ref().filter(|_| recovery.present).map(|file| file.to_string_lossy()),
+      "checked": recovery.checked,
+    })
+  });
+  json!({
+    "id": keys.catalog.to_string(),
+    "name": keys.name,
+    "role": keys.role.name(),
+    "key": keys.key.to_string(),
+    "folder": keys.folder.to_string_lossy(),
+    "recovery": recovery,
   })
 }

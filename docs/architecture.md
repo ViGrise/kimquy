@@ -31,6 +31,7 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 | `kimquy-replicate` | Placement, diversity limits, audits, self-healing | |
 | `kimquy-node` / `kimquy-cli` | Daemon and command line | `tokio`, `clap`, `maxminddb` |
 | `kimquy-api` | What the interfaces ask of a node, in process and over HTTP | `serde_json`, `axum` |
+| `kimquy-telemetry` | Logs of the programs that run a node: the terminal and daily files | `tracing-subscriber`, `tracing-appender` |
 | `kimquy-app` (in `app/`, outside the workspace) | Desktop app | `tauri` |
 
 [Development](development.md#code-organization) holds the code organization rules.
@@ -38,8 +39,8 @@ The pages for each layer are [catalogs](catalogs.md), [replication](replication.
 ## Dependency direction
 
 ```text
-kimquy-app -> kimquy-api, kimquy-node, kimquy-search
-kimquy-cli -> kimquy-api, kimquy-node, kimquy-catalog, kimquy-content, kimquy-erasure, kimquy-store, kimquy-search
+kimquy-app -> kimquy-api, kimquy-net, kimquy-node, kimquy-search, kimquy-telemetry
+kimquy-cli -> kimquy-api, kimquy-telemetry, kimquy-node, kimquy-net, kimquy-wire, kimquy-catalog, kimquy-content, kimquy-erasure, kimquy-store, kimquy-search
 kimquy-api -> kimquy-node, kimquy-catalog, kimquy-content, kimquy-search
 kimquy-node -> kimquy-net, kimquy-replicate, kimquy-sources, kimquy-bittorrent, kimquy-wire, kimquy-search, kimquy-catalog, kimquy-store, kimquy-erasure, kimquy-content
 kimquy-bittorrent -> kimquy-sources, kimquy-content
@@ -51,6 +52,7 @@ kimquy-catalog -> kimquy-erasure, kimquy-content
 kimquy-store -> kimquy-erasure, kimquy-content
 kimquy-erasure -> kimquy-content
 kimquy-wire -> no Kimquy crate
+kimquy-telemetry -> no Kimquy crate
 kimquy-content -> no Kimquy crate
 ```
 
@@ -78,6 +80,7 @@ crates/kimquy-node/src/
   node/                         Node: upkeep, reads, status, file transfers, IP locations, pacing
     replicate/                  Holders, peers, group rounds, audits
 crates/kimquy-api/src/          Calls of the interfaces and of guests, their answers, HTTP servers
+crates/kimquy-telemetry/src/    Log setup and daily files
 crates/kimquy-cli/src/
   cli/                          Arguments and one file per command
 app/src/                        Interface: pages, shared parts, API client

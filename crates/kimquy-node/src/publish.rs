@@ -320,6 +320,29 @@ impl Request {
         | Self::CatalogFolder { .. }
     )
   }
+
+  /// What the logs call the request, with its catalog, when it signs a change
+  /// or makes a key.
+  pub(crate) fn signs(&self) -> Option<(&'static str, Option<CatalogId>)> {
+    Some(match self {
+      Self::CreateCatalog { .. } => ("create a catalog", None),
+      Self::EditCatalog { catalog, .. } => ("edit a catalog", Some(*catalog)),
+      Self::SignerKey { catalog } => ("show the signer key", Some(*catalog)),
+      Self::AddSigner { catalog, .. } => ("add a signer", Some(*catalog)),
+      Self::RevokeSigner { catalog, .. } => ("revoke a signer", Some(*catalog)),
+      Self::RequestOwner { catalog, .. } => ("ask to own a catalog", Some(*catalog)),
+      Self::TransferOwner { catalog, .. } => ("hand a catalog over", Some(*catalog)),
+      Self::RecoverCatalog { catalog, .. } => ("replace the owner key", Some(*catalog)),
+      Self::ListCatalog { directory, .. } => ("list a catalog", Some(*directory)),
+      Self::UnlistCatalog { directory, .. } => ("unlist a catalog", Some(*directory)),
+      Self::Block { blocklist, .. } => ("block a file", Some(*blocklist)),
+      Self::Unblock { blocklist, .. } => ("unblock a file", Some(*blocklist)),
+      Self::Approve { catalog, .. } => ("approve files", Some(*catalog)),
+      Self::Publish { catalog, .. } => ("publish a file", Some(*catalog)),
+      Self::Unpublish { catalog, .. } => ("remove a file", Some(*catalog)),
+      _ => return None,
+    })
+  }
 }
 
 /// What a [`Request`] made.

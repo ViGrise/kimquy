@@ -26,6 +26,7 @@ kimquy-sources.workspace = true
 kimquy-bittorrent.workspace = true
 kimquy-wire.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 ignore.workspace = true

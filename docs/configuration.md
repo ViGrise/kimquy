@@ -180,7 +180,7 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `reputation.share` (give peers this node's signed [ratings](network.md#sybil-and-poisoning-resistance) of the holders of catalogs it gives space to; a node that only reads has none to give) | global | on |
-| `reputation.trusted` (public keys of nodes whose ratings count here, as `kimquy run` prints them) | global | none |
+| `reputation.trusted` (public keys of nodes whose ratings count here, as `kimquy run` logs them) | global | none |
 
 ### `cache`
 
@@ -194,6 +194,17 @@ Holders that passed an audit of this node draw on `serve.upload_rate` alone, so 
 | Operator option | Scopes | Default |
 | --- | --- | --- |
 | `search.index_content` (index the text of the files the node keeps whole; [search](catalogs.md#search)) | global, catalog | off |
+
+### `log`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `log.level` (the least important events written: `error`, `warn`, `info`, `debug` or `trace`) | global | `info` |
+| `log.files` (whether events also go to a file for each day) | global | on |
+| `log.keep` (how many daily files stay) | global | 14 |
+| `log.folder` (their folder) | global | none: the folder `logs` of the store folder |
+
+[Logs](production.md#logs) describes what the node writes, and the filter and the JSON format that `kimquy run` takes.
 
 ## Publisher parameters
 

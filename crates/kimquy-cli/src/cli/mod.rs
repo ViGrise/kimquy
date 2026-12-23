@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use kimquy_node::{Commands, ControlClient, NodeConfig, NodeError, Reply, Request};
 
 pub use args::Cli;
-use args::Command;
+use args::{Command, LogArgs, LogFormat};
+use kimquy_telemetry::{Format, Logs};
 
 /// How long a command waits for a node that is starting or stopping.
 const NODE_WAIT: Duration = Duration::from_secs(20);
@@ -38,7 +39,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
     .config
     .unwrap_or_else(|| home_path("KIMQUY_CONFIG", "kimquy.toml"));
   match cli.command {
-    Command::Run { interval } => run::run(&store, &config_path, interval),
+    Command::Run { interval, log } => run::run(&store, &config_path, interval, &log),
     Command::Search(args) => search::search(&store, args),
     Command::Config { command } => config::config(&config_path, command),
     Command::Folder { command } => folder::folder(&store, &config_path, command),
@@ -65,6 +66,20 @@ pub fn run(cli: Cli) -> Result<(), String> {
     Command::Unmount { folder } => mount::unmount(&store, &config_path, folder),
     Command::Import { folder } => import::import(&store, &config_path, folder),
   }
+}
+
+/// Sends the events of a program that keeps running to the standard error
+/// stream.
+fn logs(args: &LogArgs) -> Result<Logs, String> {
+  let format = match args.log_format {
+    LogFormat::Text => Format::Text,
+    LogFormat::Json => Format::Json,
+  };
+  let filter = args
+    .log_level
+    .as_deref()
+    .filter(|filter| !filter.is_empty());
+  kimquy_telemetry::setup(filter, format)
 }
 
 fn home_path(variable: &str, default: &str) -> PathBuf {
@@ -124,11 +139,21 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
   std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Completes when the program is asked to stop: Ctrl-C, or on Unix the
-/// SIGTERM that service managers send. Listening starts with the call, so a
-/// signal that comes before the first wait counts.
-#[cfg(unix)]
+/// Completes when the program is asked to stop, and logs that it was.
+/// Listening starts with the call, so a signal that comes before the first
+/// wait counts.
 fn stop_requested() -> impl Future<Output = ()> {
+  let signal = stop_signal();
+  async move {
+    let signal = signal.await;
+    tracing::info!(signal, "Shutdown signal received");
+  }
+}
+
+/// Completes with the name of the signal: Ctrl-C, or on Unix the SIGTERM that
+/// service managers send.
+#[cfg(unix)]
+fn stop_signal() -> impl Future<Output = &'static str> {
   use tokio::signal::unix::{SignalKind, signal};
 
   let signals = [SignalKind::interrupt(), SignalKind::terminate()].map(signal);
@@ -136,12 +161,13 @@ fn stop_requested() -> impl Future<Output = ()> {
     match signals {
       [Ok(mut interrupted), Ok(mut terminated)] => {
         tokio::select! {
-          _ = interrupted.recv() => {}
-          _ = terminated.recv() => {}
+          _ = interrupted.recv() => "SIGINT",
+          _ = terminated.recv() => "SIGTERM",
         }
       }
       _ => {
         let _ = tokio::signal::ctrl_c().await;
+        "SIGINT"
       }
     }
   }
@@ -149,8 +175,9 @@ fn stop_requested() -> impl Future<Output = ()> {
 
 /// Completes when the program is asked to stop with Ctrl-C.
 #[cfg(not(unix))]
-async fn stop_requested() {
+async fn stop_signal() -> &'static str {
   let _ = tokio::signal::ctrl_c().await;
+  "Ctrl-C"
 }
 
 fn error(e: kimquy_node::NodeError) -> String {

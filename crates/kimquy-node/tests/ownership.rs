@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use kimquy_catalog::{CatalogId, KeyId, License, PublisherParams, Record, SECRET_KEY_LEN};
 use kimquy_content::ContentId;
-use kimquy_node::{CatalogEdit, FileInfo, Node, NodeConfig, NodeError};
+use kimquy_node::{
+  CatalogEdit, CatalogKeys, FileInfo, KeyRole, Node, NodeConfig, NodeError, RecoveryKey,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -392,5 +394,55 @@ async fn another_node_takes_a_catalog_over_with_its_recovery_key() -> TestResult
   for node in [old, new] {
     node.shutdown().await?;
   }
+  Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovery_key_counts_as_backed_up_once_somebody_shows_a_copy() -> TestResult {
+  let (work, store) = (tempfile::tempdir()?, tempfile::tempdir()?);
+  let publisher = node(store.path(), "").await?;
+  let written = work.path().join("recovery.key");
+  let catalog = publisher.publisher().create_catalog(
+    "Sử thi",
+    "takedown@example.org",
+    Default::default(),
+    &written,
+  )?;
+  let recovery = || -> Result<RecoveryKey, Box<dyn Error>> {
+    let keys = CatalogKeys::list(store.path())?;
+    assert_eq!((keys.len(), keys[0].role), (1, KeyRole::Owner));
+    Ok(keys[0].recovery.clone().ok_or("no recovery key")?)
+  };
+  let check = |copy: &Path| CatalogKeys::check_recovery_key(store.path(), catalog, copy);
+  let first = recovery()?;
+  assert_eq!((first.checked, first.present), (None, true));
+
+  let wrong = work.path().join("wrong.key");
+  fs::write(&wrong, [7; SECRET_KEY_LEN])?;
+  assert!(check(&wrong).is_err());
+  let beside = store.path().join("recovery.key");
+  fs::copy(&written, &beside)?;
+  assert!(check(&beside).is_err(), "a copy beside the owner key");
+  assert_eq!(recovery()?.checked, None);
+
+  // The key moves to a drive, and the drive comes back for the check.
+  let drive = work.path().join("drive.key");
+  fs::rename(&written, &drive)?;
+  check(&drive)?;
+  let checked = recovery()?;
+  assert!(checked.checked.is_some() && !checked.present);
+
+  // The next recovery key needs a backup of its own.
+  let next = work.path().join("next.key");
+  publisher
+    .publisher()
+    .recover_catalog(catalog, &drive, &next)?;
+  let after = recovery()?;
+  assert_ne!(after.id, first.id);
+  assert_eq!((after.checked, after.written), (None, Some(next.clone())));
+  assert!(check(&drive).is_err(), "a spent key");
+  check(&next)?;
+  assert!(recovery()?.checked.is_some());
+  publisher.shutdown().await?;
   Ok(())
 }

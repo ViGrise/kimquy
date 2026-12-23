@@ -191,6 +191,23 @@ pub enum Call {
     /// New file for the next recovery key, on the node's machine.
     recovery_out: String,
   },
+  /// The keys this node holds: its own, and those of catalogs.
+  Keys,
+  /// Checks that a file is the recovery key of a catalog this node has a key
+  /// of, and remembers that somebody has it.
+  CheckRecoveryKey {
+    /// The catalog.
+    catalog: String,
+    /// The file of the recovery key, on the node's machine.
+    recovery: String,
+  },
+  /// What a folder of the node's machine holds, to pick a path from.
+  Browse {
+    /// The folder, or a path in it; the home folder of the node's account when
+    /// left out.
+    #[serde(default)]
+    path: Option<String>,
+  },
   /// Lists a catalog in a directory this node signs.
   ListCatalog {
     /// The directory.

@@ -554,3 +554,66 @@ fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
   }
   Ok(())
 }
+
+#[test]
+fn a_running_node_writes_log_files_and_asks_for_a_backup() -> TestResult {
+  let home = tempfile::tempdir()?;
+  let (store, logs) = (home.path().join("store"), home.path().join("logs"));
+  let config = home.path().join("kimquy.toml");
+  fs::write(
+    &config,
+    format!(
+      "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[log]\nfolder = {logs:?}\n"
+    ),
+  )?;
+  let recovery = home.path().join("recovery.key");
+  let recovery = recovery.to_str().ok_or("path")?;
+  let create = [
+    "catalog",
+    "create",
+    "--name",
+    "Ca dao",
+    "--contact",
+    "takedown@example.org",
+    "--recovery-key-out",
+    recovery,
+  ];
+  let catalog = stdout(&kimquy(&store, &config, &create)?)?;
+  let catalog = catalog.trim();
+
+  let mut node = Command::new(env!("CARGO_BIN_EXE_kimquy"))
+    .arg("--store")
+    .arg(&store)
+    .arg("--config")
+    .arg(&config)
+    .args(["run", "--log-format", "json"])
+    .env_remove("RUST_LOG")
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()?;
+  let reminder = || -> Option<String> {
+    let file = fs::read_dir(&logs).ok()?.next()?.ok()?;
+    let text = fs::read_to_string(file.path()).ok()?;
+    let line = text.lines().find(|line| line.contains("Back up"))?;
+    Some(line.to_string())
+  };
+  let latest = std::time::Instant::now() + Duration::from_secs(60);
+  while reminder().is_none() && std::time::Instant::now() < latest {
+    std::thread::sleep(Duration::from_millis(100));
+  }
+  let line = reminder();
+  node.kill()?;
+  node.wait()?;
+  let line = line.ok_or("no reminder in the log file")?;
+  assert!(line.starts_with('{') && line.contains(catalog), "{line}");
+
+  let check = ["catalog", "check-recovery-key", catalog, "--recovery-key"];
+  stdout(&kimquy(
+    &store,
+    &config,
+    &[&check[..], &[recovery]].concat(),
+  )?)?;
+  let keys = stdout(&kimquy(&store, &config, &["catalog", "keys"])?)?;
+  assert!(keys.contains("checked 0 days ago"), "{keys}");
+  Ok(())
+}

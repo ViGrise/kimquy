@@ -77,8 +77,25 @@ impl Commands {
     ))
   }
 
-  /// Applies `request`.
+  /// Applies `request`, and logs it when it signs a change or makes a key.
   pub fn apply(&self, request: Request) -> Result<Reply, NodeError> {
+    let signs = request.signs();
+    let reply = self.answer(request);
+    if let Some((action, catalog)) = signs {
+      let created = match &reply {
+        Ok(Reply::Catalog(created)) => Some(*created),
+        _ => None,
+      };
+      let catalog = catalog.or(created).map(tracing::field::display);
+      match &reply {
+        Ok(_) => tracing::info!(action, catalog, "Done"),
+        Err(error) => tracing::warn!(action, catalog, %error, "Failed"),
+      }
+    }
+    reply
+  }
+
+  fn answer(&self, request: Request) -> Result<Reply, NodeError> {
     let publisher = &self.publisher;
     match request {
       Request::CreateCatalog {

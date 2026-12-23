@@ -12,13 +12,16 @@ use kimquy_catalog::{
 };
 
 use crate::publish::now;
-use crate::{Catalogs, NodeError};
+use crate::{Catalogs, NodeError, keys};
 
 /// Label of the owner key in a catalog's list of signers.
 const OWNER_LABEL: &str = "owner";
 
-fn key_folder(store: &Path, catalog: &CatalogId) -> PathBuf {
-  store.join("keys").join(catalog.to_string())
+/// Folder of the catalog keys under the store folder.
+pub(crate) const KEYS_FOLDER: &str = "keys";
+
+pub(crate) fn key_folder(store: &Path, catalog: &CatalogId) -> PathBuf {
+  store.join(KEYS_FOLDER).join(catalog.to_string())
 }
 
 /// Whether `store` holds any key for `catalog`.
@@ -101,6 +104,24 @@ pub(crate) fn find_key(
   Ok(None)
 }
 
+/// The KeyID of a key in `store` that `catalog` does not name, and whether it
+/// was made to ask the owner for a place in the catalog.
+pub(crate) fn unnamed_key(
+  store: &Path,
+  catalog: &CatalogId,
+) -> Result<Option<(KeyId, bool)>, NodeError> {
+  for (path, asking) in [
+    (next_key_path(store, catalog), true),
+    (signer_key_path(store, catalog), true),
+    (owner_key_path(store, catalog), false),
+  ] {
+    if path.exists() {
+      return Ok(Some((PublicKey::of(&read_key(&path)?).id(), asking)));
+    }
+  }
+  Ok(None)
+}
+
 /// The key of [`find_key`], in place, or an error that says why this node
 /// cannot publish in the catalog.
 pub(crate) fn signing_key(
@@ -175,6 +196,8 @@ pub(crate) fn create(
 
   write_secret(recovery_out, &recovery.to_bytes())?;
   write_secret(&owner_key_path(store, &catalog), &owner.to_bytes())?;
+  let recovery = PublicKey::of(&recovery).id();
+  keys::wrote_recovery_key(store, &catalog, recovery, recovery_out);
   catalogs.merge_head(&CatalogHead::new(&verified, genesis, []))?;
   Ok(catalog)
 }
@@ -217,6 +240,8 @@ pub(crate) fn request(
   )?
   .encode()?;
   write_secret(next_recovery_out, &next_recovery.to_bytes())?;
+  let next_recovery = PublicKey::of(&next_recovery).id();
+  keys::wrote_recovery_key(store, &catalog, next_recovery, next_recovery_out);
   let mut file = fs::OpenOptions::new()
     .write(true)
     .create_new(true)
@@ -276,7 +301,10 @@ pub(crate) fn name_kept_roots(
 }
 
 /// Reads the recovery key in the file `path`, which must be the one in effect.
-fn recovery_key(path: &Path, verified: &VerifiedCatalog) -> Result<SigningKey, NodeError> {
+pub(crate) fn recovery_key(
+  path: &Path,
+  verified: &VerifiedCatalog,
+) -> Result<SigningKey, NodeError> {
   let key = read_key(path)?;
   if PublicKey::of(&key).id() != verified.recovery {
     return Err(NodeError::Refused(format!(
@@ -385,6 +413,8 @@ pub(crate) fn recover(
   }
   write_secret(&next, &owner.to_bytes())?;
   name_owner(catalogs, head, reset, header, &roots)?;
+  let next_recovery = PublicKey::of(&next_recovery).id();
+  keys::wrote_recovery_key(store, &catalog, next_recovery, next_recovery_out);
   // The catalog may have changed hands since it was read.
   let (_, kept, _) = verified_head(catalogs, catalog)?;
   signing_key(store, &kept).map(|_| ())

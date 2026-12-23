@@ -13,6 +13,7 @@ members = [
   "crates/kimquy-replicate",
   "crates/kimquy-node",
   "crates/kimquy-api",
+  "crates/kimquy-telemetry",
   "crates/kimquy-cli",
 ]
 default-members = ["crates/kimquy-cli"]
@@ -23,7 +24,6 @@ edition = "2024"
 rust-version = "1.91"
 license = "Apache-2.0"
 repository = "https://github.com/ViGrise/kimquy"
-homepage = "https://github.com/ViGrise/kimquy"
 publish = false
 
 [workspace.dependencies]
@@ -40,6 +40,7 @@ kimquy-wire = { path = "crates/kimquy-wire" }
 kimquy-replicate = { path = "crates/kimquy-replicate" }
 kimquy-node = { path = "crates/kimquy-node" }
 kimquy-api = { path = "crates/kimquy-api" }
+kimquy-telemetry = { path = "crates/kimquy-telemetry" }
 
 # External crates, pinned to the release current when first used.
 blake3 = { version = "1.8.9", features = ["std"] }
@@ -92,7 +93,11 @@ fuser = { version = "0.21.0", default-features = false, features = ["experimenta
 fuser-macfuse = { package = "fuser", version = "0.18.0", default-features = false }
 # Changes in publish folders, from the system's own notifications.
 notify = "9.0.0"
-clap = { version = "4.6.10", features = ["derive"] }
+# Logs of a running node: events, how they are written, and the daily files.
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
+tracing-appender = "0.2.6"
+clap = { version = "4.6.10", features = ["derive", "env"] }
 # Text of PDF files, read in a process of its own.
 pdf-extract = "0.12.1"
 tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }

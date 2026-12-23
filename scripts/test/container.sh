@@ -21,7 +21,7 @@ start() {
 }
 invite() {
   for _ in $(seq 1 60); do
-    found="$(docker logs "$1" 2>/dev/null | awk '/^invite / {print $2}' | tail -n 1)"
+    found="$(docker logs "$1" 2>/dev/null | grep -o 'kimquy1:[A-Za-z0-9_-]*' | tail -n 1)"
     if [[ -n "$found" ]]; then
       echo "$found"
       return

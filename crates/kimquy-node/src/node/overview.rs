@@ -3,6 +3,7 @@
 //! [`Node::status`] asks every holder.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use kimquy_catalog::{BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Record};
@@ -94,10 +95,38 @@ pub struct Overview {
 pub(super) struct ActivityLog {
   events: Mutex<VecDeque<Activity>>,
   troubles: Mutex<BTreeSet<(CatalogId, String)>>,
+  /// What the last scan of each publish folder found.
+  folders: Mutex<BTreeMap<PathBuf, FolderState>>,
+}
+
+/// What an operator may want to act on in a publish folder.
+#[derive(PartialEq, Eq, Clone, Default)]
+struct FolderState {
+  error: Option<String>,
+  pending: u64,
+  left: u64,
+  skipped: u64,
+}
+
+impl Event {
+  /// Writes the event to the logs.
+  fn log(&self, catalog: Option<CatalogId>) {
+    let catalog = catalog.map(tracing::field::display);
+    match self {
+      Self::Fetched(shards) => tracing::info!(catalog, shards, "Fetched shards to hold"),
+      Self::Rebuilt(shards) => tracing::info!(catalog, shards, "Rebuilt lost shards"),
+      Self::Released(files) => tracing::info!(catalog, files, "Released files"),
+      Self::Published(files) => tracing::info!(catalog, files, "Published files"),
+      Self::HoldersLost(holders) => tracing::warn!(catalog, holders, "Holders failed audits"),
+      Self::Trouble(reason) => tracing::warn!(catalog, reason, "A problem started"),
+      Self::Recovered => tracing::info!(catalog, "Every problem ended"),
+    }
+  }
 }
 
 impl ActivityLog {
   pub(super) fn add(&self, catalog: Option<CatalogId>, event: Event) {
+    event.log(catalog);
     let mut events = lock(&self.events);
     if events.len() >= EVENTS_KEPT {
       events.pop_front();
@@ -131,7 +160,13 @@ impl ActivityLog {
     for (catalog, audits) in &report.audits {
       add(*catalog, audits.lost, Event::HoldersLost);
     }
-    let found: BTreeSet<(CatalogId, String)> = report.failed.iter().cloned().collect();
+    let mut found: BTreeSet<(CatalogId, String)> = report.failed.iter().cloned().collect();
+    for (catalog, done) in &report.replicated {
+      if done.over_quota > 0 {
+        let reason = "its storage.quota is used up, so assigned shards are left out";
+        found.insert((*catalog, reason.into()));
+      }
+    }
     let mut known = lock(&self.troubles);
     for (catalog, reason) in found.difference(&known) {
       self.add(Some(*catalog), Event::Trouble(reason.clone()));
@@ -141,6 +176,50 @@ impl ActivityLog {
     };
     for catalog in troubled(&known).difference(&troubled(&found)) {
       self.add(Some(*catalog), Event::Recovered);
+    }
+    *known = found;
+    self.log_folders(report);
+    for (catalog, files) in report.waiting.iter().filter(|(_, files)| *files > 0) {
+      tracing::warn!(%catalog, files, "Files wait for your approval: kimquy catalog review {catalog}");
+    }
+    for alert in &report.alerts {
+      let catalog = alert.catalog;
+      tracing::warn!(
+        %catalog,
+        holders = alert.holders,
+        needed = alert.needed,
+        below_target = alert.below_target,
+        needs_source = alert.needs_source,
+        "The catalog is short of holders: kimquy catalog status {catalog}"
+      );
+    }
+  }
+
+  /// Logs the publish folders whose state differs from the scan before.
+  fn log_folders(&self, report: &Upkeep) {
+    let mut known = lock(&self.folders);
+    let mut found = BTreeMap::new();
+    for folder in &report.folders {
+      let state = FolderState {
+        error: folder.error.clone(),
+        pending: folder.pending.total,
+        left: folder.left.total,
+        skipped: folder.skipped.total,
+      };
+      if known.get(&folder.path).cloned().unwrap_or_default() != state {
+        let path = folder.path.display();
+        match &state.error {
+          Some(error) => tracing::warn!(folder = %path, error, "A publish folder was not scanned"),
+          None => tracing::info!(
+            folder = %path,
+            without_license = state.pending,
+            left = state.left,
+            skipped = state.skipped,
+            "A publish folder changed: kimquy folder status"
+          ),
+        }
+      }
+      found.insert(folder.path.clone(), state);
     }
     *known = found;
   }
@@ -224,5 +303,44 @@ impl Node {
       Ok(Some((_, view))) => view.len() as u64,
       _ => 0,
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::node::Replication;
+
+  #[test]
+  fn a_problem_is_told_when_it_starts_and_when_it_ends() {
+    let (away, full) = (CatalogId([1; 32]), CatalogId([2; 32]));
+    let failing = Upkeep {
+      failed: vec![(away, "no holder answered".into())],
+      replicated: vec![(
+        full,
+        Replication {
+          over_quota: 3,
+          ..Replication::default()
+        },
+      )],
+      ..Upkeep::default()
+    };
+    let log = ActivityLog::default();
+    let told = |report: &Upkeep| {
+      let before = lock(&log.events).len();
+      log.round(report);
+      let events = lock(&log.events);
+      let new = events.iter().skip(before);
+      new
+        .map(|a| (a.catalog, matches!(a.event, Event::Trouble(_))))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(told(&failing), [(Some(away), true), (Some(full), true)]);
+    assert_eq!(told(&failing), []);
+    assert_eq!(
+      told(&Upkeep::default()),
+      [(Some(away), false), (Some(full), false)]
+    );
+    assert_eq!(told(&Upkeep::default()), []);
   }
 }

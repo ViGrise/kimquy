@@ -12,13 +12,15 @@ use kimquy_catalog::{
 };
 use kimquy_content::ContentId;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, Catalogs, ConfigEdit, ControlClient, FileInfo, Flow, ListingInfo,
-  NodeConfig, NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value, parse_license,
+  CatalogDetails, CatalogEdit, CatalogKeys, Catalogs, ConfigEdit, ControlClient, FileInfo, Flow,
+  ListingInfo, NODE_KEY_FILE, NodeConfig, NodeError, Reply, Request, SEARCH_FOLDER, Scope, Value,
+  parse_license,
 };
 use kimquy_search::{Search, SearchIndex};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 
+use crate::browse::browse;
 use crate::error::refused;
 use crate::{ApiError, Call, NewCatalog, NewFile, SearchFor, view};
 
@@ -355,6 +357,22 @@ impl Api {
         recovery: path(&recovery)?,
         next_recovery_out: path(&recovery_out)?,
       }),
+      Call::Keys => {
+        let keys = CatalogKeys::list(&self.places.store)?;
+        Ok(json!({
+          "nodeKey": self.places.store.join(NODE_KEY_FILE).to_string_lossy(),
+          "catalogs": keys.iter().map(view::catalog_keys).collect::<Vec<_>>(),
+        }))
+      }
+      Call::CheckRecoveryKey { catalog, recovery } => {
+        let catalog = catalog_id(&catalog)?;
+        CatalogKeys::check_recovery_key(&self.places.store, catalog, &path(&recovery)?)?;
+        Ok(json!({ "checked": true }))
+      }
+      Call::Browse { path: at } => {
+        let at = at.filter(|at| !at.trim().is_empty());
+        browse(at.as_deref().map(path).transpose()?)
+      }
       Call::ListCatalog {
         directory,
         catalog,

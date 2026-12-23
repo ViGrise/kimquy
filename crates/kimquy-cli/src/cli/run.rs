@@ -1,17 +1,27 @@
 //! The `run` command.
 
-use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kimquy_api::{Api, Host, NodeState, Places, Restart, guest, http};
-use kimquy_node::{Guests, Node, Upkeep};
+use kimquy_node::{Guests, Node, NodeConfig};
+use kimquy_telemetry::{Logs, TERMINAL_ONLY};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
-use super::{error, hex, load_config, stop_requested};
+use super::args::{LogArgs, LogFormat};
+use super::{error, load_config, stop_requested};
+
+// Printed before text logs alone, so JSON logs stay one object on each line.
+const BANNER: &str = r"
+ _  _____ __  __  ___  _   ___   __
+| |/ /_ _|  \/  |/ _ \| | | \ \ / /
+| ' / | || |\/| | | | | | | |\ V /
+| . \ | || |  | | |_| | |_| | | |
+|_|\_\___|_|  |_|\__\_\\___/  |_|
+";
 
 /// The running node, as the web interface sees it.
 struct Running {
@@ -37,11 +47,17 @@ impl Host for Running {
   }
 }
 
-pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String> {
+pub fn run(store: &Path, config_path: &Path, interval: u64, log: &LogArgs) -> Result<(), String> {
+  let logs = super::logs(log)?;
+  if log.log_format == LogFormat::Text {
+    println!("{BANNER}");
+  }
   let config = load_config(config_path)?;
+  follow(&logs, &config, store)?;
+  log_places(config_path);
   if config.subscriptions().is_empty() {
-    eprintln!(
-      "this node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"
+    tracing::info!(
+      "This node follows no catalog; kimquy catalog follow <catalog-id> adds one and asks how much space to give it"
     );
   }
   let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
@@ -66,7 +82,8 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
           () = restart => {}
         }
       };
-      let ran = run_node(store, config_path, interval, &running, again, until).await;
+      let places = (store, config_path);
+      let ran = run_node(places, interval, &logs, &running, again, until).await;
       again = true;
       if ran.is_err() || asked_to_stop {
         break ran;
@@ -85,6 +102,29 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
   // leave in the store folder is removed at the next start.
   runtime.shutdown_background();
   ran
+}
+
+/// Writes the logs as `config` says.
+fn follow(logs: &Logs, config: &NodeConfig, store: &Path) -> Result<(), String> {
+  let (level, folder, keep) = config.log(store).map_err(error)?;
+  logs.follow(&level, &folder, keep);
+  Ok(())
+}
+
+/// Logs where the program works and what configures it.
+fn log_places(config: &Path) {
+  match std::env::current_dir() {
+    Ok(folder) => tracing::info!("Working directory {}", folder.display()),
+    Err(error) => tracing::warn!("Working directory is unavailable: {error}"),
+  }
+  if config.exists() {
+    tracing::info!("Using configuration file {}", config.display());
+  } else {
+    tracing::info!(
+      "No configuration file {}: every option has its default",
+      config.display()
+    );
+  }
 }
 
 /// The files of the web interface that were installed with this program: the
@@ -118,7 +158,7 @@ impl Server {
         let _ = stopped.wait_for(|stopped| *stopped).await;
       };
       if let Err(e) = http::serve(listener, router, stop).await {
-        eprintln!("{name} stopped: {e}");
+        tracing::error!(server = name, error = %e, "A server stopped");
       }
     });
     Self { stop, task }
@@ -183,9 +223,13 @@ async fn serve_web(api: Api, listen: SocketAddr, files: Option<PathBuf>) -> Resu
     .await
     .map_err(|e| format!("web.listen = \"{listen}\": {e}"))?;
   let address = listener.local_addr().map_err(|e| e.to_string())?;
-  println!("web http://{address}/#{token}");
+  tracing::info!("Serving the web interface on {address}");
+  tracing::info!(
+    target: TERMINAL_ONLY,
+    "Open the web interface at http://{address}/#{token}"
+  );
   if !address.ip().is_loopback() {
-    eprintln!(
+    tracing::warn!(
       "web.listen reaches beyond this machine without encryption; anyone on the way can read the access token"
     );
   }
@@ -196,14 +240,15 @@ async fn serve_web(api: Api, listen: SocketAddr, files: Option<PathBuf>) -> Resu
 /// Runs the node with the configuration file as it is now, until `until`
 /// completes or a command asks the node to restart.
 async fn run_node(
-  store: &Path,
-  config_path: &Path,
+  (store, config_path): (&Path, &Path),
   interval: u64,
+  logs: &Logs,
   running: &Running,
   again: bool,
   until: impl Future<Output = ()>,
 ) -> Result<(), String> {
   let mut config = load_config(config_path)?;
+  follow(logs, &config, store)?;
   // The node reads each PDF file it indexes in a process of its own.
   if let Ok(program) = std::env::current_exe() {
     config = config.with_pdf_reader(program, vec!["pdf-text".into()]);
@@ -226,13 +271,6 @@ async fn run_node(
     None => None,
   };
   running.set(NodeState::Running { external: false });
-  println!("node {}", hex(&node.network().public_key()));
-  match node.network().invite() {
-    Ok(invite) => println!("invite {invite}"),
-    Err(_) => eprintln!(
-      "peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
-    ),
-  }
   let restarts = node.restart_requests();
   let until = async {
     tokio::select! {
@@ -240,34 +278,8 @@ async fn run_node(
       () = restarts.notified() => running.set(NodeState::Starting),
     }
   };
-  let mut troubles = Troubles::default();
   let ran = node
-    .run_until(Duration::from_secs(interval.max(1)), until, |report| {
-      for folder in &report.folders {
-        if folder.error.is_some() || folder.published.total > 0 || folder.left.total > 0 {
-          super::folder::print_report(folder);
-        }
-      }
-      for line in troubles.changes(report) {
-        eprintln!("{line}");
-      }
-      for (catalog, waiting) in report.waiting.iter().filter(|(_, waiting)| *waiting > 0) {
-        eprintln!(
-          "catalog {catalog}: {waiting} files wait for your approval; see kimquy catalog review {catalog}"
-        );
-      }
-      for alert in &report.alerts {
-        eprintln!(
-          "catalog {}: {} of {} holders needed; {} files below their durability target, {} of them rebuildable only from an external source; see kimquy catalog status {}",
-          alert.catalog,
-          alert.holders,
-          alert.needed,
-          alert.below_target,
-          alert.needs_source,
-          alert.catalog
-        );
-      }
-    })
+    .run_until(Duration::from_secs(interval.max(1)), until, |_| {})
     .await
     .map_err(error);
   if let Some(page) = page {
@@ -286,54 +298,14 @@ async fn serve_guests(
     .await
     .map_err(|e| format!("guest.listen = \"{listen}\": {e}"))?;
   let address = listener.local_addr().map_err(|e| e.to_string())?;
-  println!("guests http://{address}/");
+  tracing::info!("Serving the page for guests at http://{address}/");
   let router = guest::router(guests, files.or_else(installed_interface));
   Ok(Server::start(listener, router, "the page for guests"))
-}
-
-/// What went wrong in the last round, so a trouble that lasts is told once
-/// and its end too.
-#[derive(Default)]
-struct Troubles(BTreeSet<(String, String)>);
-
-impl Troubles {
-  /// The lines to print after a round with `report`.
-  fn changes(&mut self, report: &Upkeep) -> Vec<String> {
-    let mut found: BTreeSet<(String, String)> = report
-      .failed
-      .iter()
-      .map(|(catalog, reason)| (catalog.to_string(), reason.clone()))
-      .collect();
-    for (catalog, replication) in &report.replicated {
-      if replication.over_quota > 0 {
-        let reason = "its storage.quota is used up, so assigned shards are left out";
-        found.insert((catalog.to_string(), reason.into()));
-      }
-    }
-    let mut lines: Vec<String> = found
-      .difference(&self.0)
-      .map(|(catalog, reason)| format!("catalog {catalog}: {reason}"))
-      .collect();
-    let catalogs = |troubles: &BTreeSet<(String, String)>| -> BTreeSet<String> {
-      troubles
-        .iter()
-        .map(|(catalog, _)| catalog.clone())
-        .collect()
-    };
-    lines.extend(
-      catalogs(&self.0)
-        .difference(&catalogs(&found))
-        .map(|catalog| format!("catalog {catalog}: works again")),
-    );
-    self.0 = found;
-    lines
-  }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use kimquy_catalog::CatalogId;
 
   #[test]
   fn the_interface_is_found_where_archives_and_packages_put_it() -> std::io::Result<()> {
@@ -349,21 +321,5 @@ mod tests {
       assert_eq!(std::fs::read_to_string(found.join("index.html"))?, place);
     }
     Ok(())
-  }
-
-  #[test]
-  fn a_trouble_is_told_when_it_starts_and_when_it_ends() {
-    let catalog = CatalogId([1; 32]);
-    let failing = Upkeep {
-      failed: vec![(catalog, "no holder answered".into())],
-      ..Upkeep::default()
-    };
-    let mut troubles = Troubles::default();
-    let started = troubles.changes(&failing);
-    assert_eq!(started, [format!("catalog {catalog}: no holder answered")]);
-    assert!(troubles.changes(&failing).is_empty());
-    let ended = troubles.changes(&Upkeep::default());
-    assert_eq!(ended, [format!("catalog {catalog}: works again")]);
-    assert!(troubles.changes(&Upkeep::default()).is_empty());
   }
 }

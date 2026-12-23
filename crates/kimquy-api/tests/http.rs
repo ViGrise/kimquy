@@ -146,6 +146,25 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
     json!({ "catalog": catalog, "recovery": key, "recoveryOut": next }),
   )?;
 
+  // The new recovery key counts as backed up once the page shows a copy.
+  let checked = |keys: &Value| keys["catalogs"][0]["recovery"]["checked"].clone();
+  assert_eq!(checked(&run("keys", Value::Null)?), Value::Null);
+  let copy = json!({ "catalog": catalog, "recovery": next });
+  run("checkRecoveryKey", copy)?;
+  assert!(checked(&run("keys", Value::Null)?).is_u64());
+
+  // A person picks the place of a file that is not there yet.
+  fs::create_dir(work.join("thư mục"))?;
+  let picked = run("browse", json!({ "path": work.join("chưa có.key") }))?;
+  let names = |kind: &str| -> Vec<&str> {
+    let list = picked[kind].as_array().map(Vec::as_slice);
+    let entries = list.unwrap_or_default().iter();
+    entries.filter_map(|entry| entry["name"].as_str()).collect()
+  };
+  assert_eq!(picked["path"], json!(work));
+  assert!(names("folders").contains(&"thư mục"));
+  assert!(names("files").contains(&"sóng biển.txt"));
+
   let new = |kind: &str| {
     json!({
       "kind": kind, "name": kind, "contact": "takedown@example.org",

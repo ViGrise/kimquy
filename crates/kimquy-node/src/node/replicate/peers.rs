@@ -225,6 +225,8 @@ impl<'a> Peers<'a> {
   /// Takes the standing of the holder `key`, which sent bytes that fail
   /// their hash, and asks it nothing more this round.
   pub(in crate::node) fn misbehaved(&self, key: [u8; 32]) {
+    let holder = crate::node::hex(&key);
+    tracing::warn!(holder, "A holder sent bytes that fail their hash");
     lock(&self.node.standing).misbehaved(key, crate::node::now());
     self.give_up(key);
   }

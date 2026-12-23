@@ -62,10 +62,12 @@ store/
   cache/<ContentID>-<n>  groups read through mounts, each after its BLAKE3 hash
   keys/<CatalogID>/signer.key  this node's key in a catalog another node owns (owner-readable only)
   keys/<CatalogID>/owner.key  owner key of each catalog this node publishes (owner-readable only); a key about to replace it waits in `owner-next.key`
+  keys/<CatalogID>/recovery  KeyID of the recovery key of a catalog this node publishes, where the node wrote it, and when a copy was checked; never the key
   shared/                shards of files this node read, a store folder of its own
   standing               what this node's audits found of other holders
   ratings/<public key>   signed ratings of the nodes the operator trusts
   peers                  peer cache: address records of recent contacts
+  logs/                  a log file for each day (`log.folder`)
   search/v<version>/     local search index, rebuilt from the catalogs
 ```
 

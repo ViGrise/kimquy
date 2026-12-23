@@ -71,7 +71,8 @@ use crate::{
   NodeProvider, PublishFolders, Publisher, lock, publish_catalog, sync_catalog,
 };
 
-const KEY_FILE: &str = "node.key";
+/// File under the store folder with the key of the node.
+pub const NODE_KEY_FILE: &str = "node.key";
 const POW_FILE: &str = "node.pow";
 const PEERS_FILE: &str = "peers";
 /// State folder of the pluggable transport program.
@@ -82,6 +83,10 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(10);
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often a node that starts again looks whether the store is free.
 const STORE_RETRY: Duration = Duration::from_millis(500);
+/// Target of events that programs keep out of log files.
+const TERMINAL_ONLY: &str = "kimquy::terminal";
+/// How often the logs tell of recovery keys that nobody checked.
+const REMIND_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Search index folder under the store folder.
 pub const SEARCH_FOLDER: &str = "search";
 
@@ -167,6 +172,8 @@ pub struct Node {
   listed: Mutex<HashMap<ContentId, (CatalogId, String, u64)>>,
   /// What happened since the node started.
   activity: overview::ActivityLog,
+  /// When the logs last told of recovery keys that nobody checked.
+  reminded: Mutex<Option<std::time::Instant>>,
   publisher: Publisher,
   /// The publish folders, scanned every upkeep round.
   folders: PublishFolders,
@@ -236,7 +243,13 @@ impl Node {
   /// its peer cache and the configured seeds.
   pub async fn start(folder: &Path, config: NodeConfig) -> Result<Self, NodeError> {
     fs::create_dir_all(folder)?;
-    let secret_key = load_or_create_key(&folder.join(KEY_FILE))?;
+    tracing::info!(
+      "Kimquy {}, store folder {}",
+      crate::VERSION,
+      folder.display()
+    );
+    config.log_settings()?;
+    let secret_key = load_or_create_key(&folder.join(NODE_KEY_FILE))?;
     let mut net_config = config.net_config(secret_key)?;
     net_config.pow_nonce = Some(load_or_find_pow(&folder.join(POW_FILE), secret_key).await?);
     let wire = match config.transport()? {
@@ -291,9 +304,15 @@ impl Node {
       let _ = tokio::time::timeout(RELAY_TIMEOUT, network.online()).await;
     }
     let cached = load_peers(&folder.join(PEERS_FILE))?;
-    network
-      .join(&cached, &net_config.seed_records().await?)
-      .await;
+    let seeds = net_config.seed_records().await?;
+    let answered = network.join(&cached, &seeds).await;
+    tracing::info!(
+      cached = cached.len(),
+      seeds = seeds.len(),
+      answered,
+      contacts = network.dht().contacts(),
+      "Joined the network"
+    );
     let mut search = SearchIndex::open(&folder.join(SEARCH_FOLDER))
       .map_err(|e| NodeError::Unavailable(e.to_string()))?;
     if let Some(reader) = config.pdf_reader(folder.join("tmp")) {
@@ -362,6 +381,7 @@ impl Node {
       profile,
       listed: Mutex::default(),
       activity: overview::ActivityLog::default(),
+      reminded: Mutex::default(),
     })
   }
 
@@ -538,6 +558,8 @@ impl Node {
       self.network.join(&cached, &seeds).await;
     }
     self.changed.notify_one();
+    let after_restart = restart.join(", ");
+    tracing::info!(after_restart, "The configuration was read again");
     Ok(restart)
   }
 
@@ -651,7 +673,50 @@ impl Node {
       &self.network.dht().snapshot(),
     )?;
     self.activity.round(&report);
+    self.remind_of_recovery_keys().await;
     Ok(report)
+  }
+
+  /// Shows the invite on the terminal, once peers can call the node.
+  fn log_invite(&self) -> bool {
+    let invite = self.network.invite();
+    if let Ok(invite) = &invite {
+      tracing::info!(target: TERMINAL_ONLY, %invite, "Other nodes join through this one");
+    }
+    invite.is_ok()
+  }
+
+  /// Tells once a day which catalogs of this node have a recovery key that
+  /// nobody showed it a copy of.
+  async fn remind_of_recovery_keys(&self) {
+    if lock(&self.reminded).is_some_and(|last| last.elapsed() < REMIND_EVERY) {
+      return;
+    }
+    *lock(&self.reminded) = Some(std::time::Instant::now());
+    let store = self.folder.clone();
+    let listed = tokio::task::spawn_blocking(move || crate::CatalogKeys::list(&store)).await;
+    let keys = match listed {
+      Ok(Ok(keys)) => keys,
+      Ok(Err(error)) => {
+        tracing::warn!(%error, "The catalog keys cannot be read");
+        return;
+      }
+      Err(_) => return,
+    };
+    for one in keys {
+      let Some(recovery) = one.recovery.filter(|key| key.checked.is_none()) else {
+        continue;
+      };
+      let (catalog, name) = (one.catalog, one.name);
+      let written = recovery.written.filter(|_| recovery.present);
+      let written = written.map(|file| file.display().to_string());
+      tracing::warn!(
+        %catalog,
+        name,
+        written,
+        "Back up the recovery key of this catalog: without it nobody can replace a lost or stolen owner key. Keep it away from this machine, then check your copy: kimquy catalog check-recovery-key {catalog} --recovery-key <file>"
+      );
+    }
   }
 
   /// Gives the space of deleted short shards back.
@@ -866,6 +931,12 @@ impl Node {
     mut after_round: impl FnMut(&Upkeep),
   ) -> Result<(), NodeError> {
     let control = ControlServer::open(&self.folder).await?;
+    tracing::info!("Node {} runs", hex(&self.network.public_key()));
+    if !self.log_invite() {
+      tracing::warn!(
+        "Peers cannot call this node yet: no relay in network.relays answered, and it shows no address of its own"
+      );
+    }
     let changed = Arc::clone(&self.changed);
     let stopping = Arc::new(Notify::new());
     let node = Arc::new(self);
@@ -886,6 +957,8 @@ impl Node {
     let connecting = tokio::spawn(async move {
       if relay_waited.is_err() {
         connected.network.online().await;
+        tracing::info!("A relay answered");
+        connected.log_invite();
         round_due.notify_one();
       }
     });
@@ -903,6 +976,7 @@ impl Node {
         () = &mut stop => break Ok(()),
       }
       // In a task of its own, since a round may keep its thread busy.
+      let began = std::time::Instant::now();
       let announcing = tokio::spawn(Arc::clone(&node).keep_announced(interval));
       // A round may last for days. What it has fetched or published is kept
       // as it goes, so breaking it off loses only what is under way.
@@ -916,7 +990,13 @@ impl Node {
         break Ok(());
       };
       match round {
-        Ok(report) => after_round(&report),
+        Ok(report) => {
+          let seconds = began.elapsed().as_secs_f32();
+          let (synced, failed) = (report.synced.len(), report.failed.len());
+          let contacts = node.network.dht().contacts();
+          tracing::debug!(seconds, synced, failed, contacts, "A round of upkeep ended");
+          after_round(&report);
+        }
         Err(e) => break Err(e),
       }
     };
@@ -950,6 +1030,7 @@ impl Node {
       }
     };
     let _ = tokio::time::timeout(RELEASE_TIMEOUT, closed).await;
+    tracing::info!("The node stopped");
     Ok(())
   }
 
@@ -963,6 +1044,10 @@ impl Node {
     self.network.shutdown().await?;
     Ok(())
   }
+}
+
+fn hex(bytes: &[u8]) -> String {
+  bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn now() -> u64 {

@@ -6,6 +6,7 @@
 //! holders, which says whether their shards count.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -33,6 +34,15 @@ enum Origin {
   Key([u8; 32]),
   /// An IPv4 address, or the /64 of an IPv6 address.
   Address(IpAddr),
+}
+
+impl fmt::Display for Origin {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Key(key) => key.iter().try_for_each(|byte| write!(f, "{byte:02x}")),
+      Self::Address(address) => write!(f, "{address}"),
+    }
+  }
 }
 
 /// The address to count a direct peer under. `None` for an address that is
@@ -158,6 +168,7 @@ impl Bans {
 }
 
 fn ban(banned: &mut HashMap<Origin, Instant>, origin: Origin, now: Instant, time: Duration) {
+  tracing::warn!(peer = %origin, seconds = time.as_secs(), "Banned a peer that misused the protocols");
   make_room(banned, &origin, now, |until| *until);
   banned.insert(origin, now + time);
 }

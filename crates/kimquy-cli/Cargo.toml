@@ -19,6 +19,7 @@ macfuse = ["kimquy-node/macfuse"]
 [dependencies]
 kimquy-node.workspace = true
 kimquy-api = { workspace = true, features = ["http"] }
+kimquy-telemetry.workspace = true
 kimquy-catalog.workspace = true
 kimquy-content.workspace = true
 kimquy-erasure.workspace = true
@@ -27,6 +28,7 @@ kimquy-search.workspace = true
 kimquy-wire.workspace = true
 kimquy-net = { workspace = true, features = ["relay"] }
 clap.workspace = true
+tracing.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }
 
 [dev-dependencies]

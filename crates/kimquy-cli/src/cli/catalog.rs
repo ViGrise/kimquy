@@ -8,8 +8,8 @@ use kimquy_catalog::{
 use kimquy_erasure::CodingParams;
 use kimquy_node::locate::Location;
 use kimquy_node::{
-  CatalogDetails, CatalogEdit, CatalogStatus, Catalogs, ControlClient, HolderStanding, Node, Reply,
-  Request,
+  CatalogDetails, CatalogEdit, CatalogKeys, CatalogStatus, Catalogs, ControlClient, HolderStanding,
+  Node, RecoveryKey, Reply, Request,
 };
 
 use super::args::CatalogCommand;
@@ -47,9 +47,32 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       };
       println!("{id}");
       eprintln!(
-        "recovery key written to {}; move it offline",
+        "recovery key written to {}\nmove it to a USB stick or another computer: without it nobody can replace a lost or stolen owner key, or hand the catalog over\nthen check your copy: kimquy catalog check-recovery-key {id} --recovery-key <file>",
         recovery_key_out.display()
       );
+      Ok(())
+    }
+    CatalogCommand::Keys => {
+      for one in CatalogKeys::list(store).map_err(error)? {
+        println!(
+          "{}  {}  {}  {}",
+          one.catalog,
+          one.role.name(),
+          one.key,
+          one.name
+        );
+        if let Some(recovery) = &one.recovery {
+          print_recovery(recovery);
+        }
+      }
+      Ok(())
+    }
+    CatalogCommand::CheckRecoveryKey {
+      catalog,
+      recovery_key,
+    } => {
+      CatalogKeys::check_recovery_key(store, catalog, &recovery_key).map_err(error)?;
+      eprintln!("this is the recovery key of catalog {catalog}; keep it away from this machine");
       Ok(())
     }
     CatalogCommand::Show { catalog } => {
@@ -151,7 +174,7 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       };
       change(store, config_path, request)?;
       eprintln!(
-        "catalog {catalog} has a new owner key; the old recovery key is spent, and the next one is in {}; move it offline",
+        "catalog {catalog} has a new owner key; the old recovery key is spent, and the next one is in {}\nmove it away from this machine, then check your copy: kimquy catalog check-recovery-key {catalog} --recovery-key <file>",
         new_recovery_key_out.display()
       );
       Ok(())
@@ -288,6 +311,20 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       }
       Ok(())
     }
+  }
+}
+
+fn print_recovery(recovery: &RecoveryKey) {
+  match recovery.checked {
+    Some(time) => println!(
+      "  recovery key {}  checked {} days ago",
+      recovery.id,
+      now().saturating_sub(time) / 86_400
+    ),
+    None => println!("  recovery key {}  no copy was checked", recovery.id),
+  }
+  if let Some(file) = recovery.written.as_ref().filter(|_| recovery.present) {
+    println!("  it is still on this machine: {}", file.display());
   }
 }
 

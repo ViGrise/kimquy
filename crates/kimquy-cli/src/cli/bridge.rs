@@ -13,6 +13,7 @@ use super::stop_requested;
 const BRIDGE_FOLDER: &str = "bridge";
 
 pub fn bridge(store: &Path, args: BridgeArgs) -> Result<(), String> {
+  super::logs(&args.log)?;
   let (relay_host, relay_port) = relay_endpoint(&args.relay)?;
   let relay = match args.relay_addr {
     Some(addr) => addr,
@@ -39,7 +40,7 @@ pub fn bridge(store: &Path, args: BridgeArgs) -> Result<(), String> {
       relay_port,
       args: server.args().to_vec(),
     };
-    println!("{line}");
+    tracing::info!("Readers name this bridge in network.bridges: {line}");
     tokio::select! {
       () = stop_requested() => Ok(()),
       status = server.exited() => {

@@ -20,7 +20,7 @@ bind = "0.0.0.0:4433"
 # Left out, the relays of the public network while public_network is on.
 #relays = ["https://relay.kimquy.org/"]
 # Seeds to join through, in addition to the seeds of the public network: invite
-# strings, as `kimquy run` prints them, or DNS names whose TXT records hold them.
+# strings, as `kimquy run` logs them, or DNS names whose TXT records hold them.
 #seeds = []
 # A name others see beside this node's key, at most 64 characters. Anyone who
 # knows the node can ask for it, and nobody checks it.
@@ -81,7 +81,7 @@ bind = "0.0.0.0:4433"
 
 [web]
 # Serves the web interface and its API here while `kimquy run` runs, which
-# prints the address with its access token. There is no encryption, so reach it
+# logs the address with its access token. There is no encryption, so reach it
 # from another machine through an SSH tunnel or a proxy with HTTPS.
 #listen = "127.0.0.1:8433"
 # The folder with the files of the web interface. Without it, the node uses the
@@ -142,7 +142,7 @@ bind = "0.0.0.0:4433"
 [reputation]
 # Whether peers may read this node's signed list of holders that pass its audits.
 #share = true
-# Public keys of nodes whose lists count here, as `kimquy run` prints them.
+# Public keys of nodes whose lists count here, as `kimquy run` logs them.
 #trusted = []
 
 [search]
@@ -155,6 +155,17 @@ bind = "0.0.0.0:4433"
 # Memory for what `kimquy get` fetches ahead of what it writes. More reads
 # faster from holders far away.
 #read_ahead = "64 MiB"
+
+[log]
+# The least important events the node writes: "error", "warn", "info", "debug"
+# or "trace".
+#level = "info"
+# Whether the events also go to a file for each day.
+#files = true
+# How many of those files stay; the oldest goes first.
+#keep = 14
+# The folder of those files. Left out, the folder "logs" of the store folder.
+#folder = "/var/log/kimquy"
 
 [ip_data]
 # IP to country and IP to network files in the MaxMind DB format, such as DB-IP

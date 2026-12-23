@@ -7,6 +7,7 @@
 //! configuration file.
 
 mod api;
+mod browse;
 mod call;
 mod error;
 #[cfg(feature = "http")]

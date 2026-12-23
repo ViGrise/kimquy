@@ -119,4 +119,4 @@ kimquy publish book.epub --catalog <catalog-id> --license CC-BY-4.0 --attributio
 kimquy run
 ```
 
-`kimquy run` prints the node's invite string. Another node joins through it with `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). [Running a node](production.md) describes publishing, quotas and subscriptions, the web interface and monitoring.
+`kimquy run` logs the node's invite string on the terminal. Another node joins through it with `network.seeds` ([bootstrap](network.md#bootstrap-without-a-server)). [Running a node](production.md) describes publishing, quotas and subscriptions, the web interface and monitoring.

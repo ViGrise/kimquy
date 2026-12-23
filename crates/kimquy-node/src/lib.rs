@@ -15,6 +15,7 @@ mod entries;
 mod folder;
 mod guests;
 mod import;
+mod keys;
 mod license;
 mod listing;
 pub mod locate;
@@ -46,14 +47,15 @@ pub use guests::{
   GuestMap, GuestNode, Guests,
 };
 pub use import::{Imported, Importer};
+pub use keys::{CatalogKeys, KeyRole, RecoveryKey};
 pub use kimquy_net::Route;
 pub use license::{license_from, parse_license, parse_source};
 pub use listing::{CatalogFolder, FOLDER_PAGE, LIST_PAGE, Listing, StoredFile, Subfolder};
 pub use node::{
   ALERT_EVERY, Activity, Alert, Audits, CatalogOverview, CatalogStatus, ESTABLISHED_AFTER, Event,
   FileStatus, FileTransfer, Files, Flow, HolderStanding, HolderStatus, MAX_LISTED, MapNode,
-  MapRelay, Need, NetworkMap, Node, NodeNames, Overview, PeerId, ReadReport, Replication,
-  SEARCH_FOLDER, SeedNode, SeedStatus, Spread, TransferDetails, TransferPeer, Upkeep,
+  MapRelay, NODE_KEY_FILE, Need, NetworkMap, Node, NodeNames, Overview, PeerId, ReadReport,
+  Replication, SEARCH_FOLDER, SeedNode, SeedStatus, Spread, TransferDetails, TransferPeer, Upkeep,
 };
 pub use provider::NodeProvider;
 pub use publish::{FileInfo, NewFile, Placing, Publisher, Reply, Request};

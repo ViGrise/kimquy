@@ -25,7 +25,7 @@ pub fn folder(store: &Path, config_path: &Path, command: FolderCommand) -> Resul
 }
 
 /// Prints one folder's state, with the files of each kind.
-pub fn print_report(report: &FolderReport) {
+fn print_report(report: &FolderReport) {
   println!("{}  (catalog {})", report.path.display(), report.catalog);
   if let Some(error) = &report.error {
     println!("  not scanned: {error}");

@@ -11,7 +11,8 @@ pub(super) enum Kind {
   Size,
   Seconds,
   Flag,
-  Path,
+  File,
+  Folder,
   Proxy,
   /// A name shown to others.
   Name,
@@ -121,7 +122,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "network.transport_command",
     applies: Applies::Restart,
-    kind: Kind::Path,
+    kind: Kind::File,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -131,7 +132,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "ip_data.country_file",
     applies: Applies::Live,
-    kind: Kind::Path,
+    kind: Kind::File,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -139,7 +140,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "ip_data.network_file",
     applies: Applies::Live,
-    kind: Kind::Path,
+    kind: Kind::File,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -164,7 +165,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "ip_data.city_file",
     applies: Applies::Live,
-    kind: Kind::Path,
+    kind: Kind::File,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -432,7 +433,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "sources.<plugin>.command",
     applies: Applies::Live,
-    kind: Kind::Path,
+    kind: Kind::File,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -667,7 +668,7 @@ pub const OPTIONS: &[OptionSpec] = &[
   OptionSpec {
     name: "web.files",
     applies: Applies::Restart,
-    kind: Kind::Path,
+    kind: Kind::Folder,
     catalog: false,
     file: false,
     default: |_| Value::None,
@@ -788,6 +789,42 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     file: false,
     default: |_| Value::Number(8),
+  },
+  // What the program that runs the node writes about its work.
+  OptionSpec {
+    name: "log.level",
+    applies: Applies::Restart,
+    kind: Kind::Word(&["error", "warn", "info", "debug", "trace"]),
+    catalog: false,
+    file: false,
+    default: |_| Value::Text("info".into()),
+  },
+  // Folder of the daily log files; the folder `logs` of the store otherwise.
+  OptionSpec {
+    name: "log.folder",
+    applies: Applies::Restart,
+    kind: Kind::Folder,
+    catalog: false,
+    file: false,
+    default: |_| Value::None,
+  },
+  // Whether events also go to daily files.
+  OptionSpec {
+    name: "log.files",
+    applies: Applies::Restart,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |_| Value::Flag(true),
+  },
+  // Daily log files that stay.
+  OptionSpec {
+    name: "log.keep",
+    applies: Applies::Restart,
+    kind: Kind::Count,
+    catalog: false,
+    file: false,
+    default: |_| Value::Number(14),
   },
 ];
 

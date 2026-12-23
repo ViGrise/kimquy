@@ -88,8 +88,9 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
     (Kind::Size, _) => return Err(wrong("a size, such as \"500 GiB\"")),
     (Kind::Seconds, Toml::Integer(n)) if n >= 0 => Value::Number(n as u64),
     (Kind::Seconds, _) => return Err(wrong("a whole number of seconds")),
-    (Kind::Path, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
-    (Kind::Path, _) => return Err(wrong("a file path")),
+    (Kind::File | Kind::Folder, Toml::String(path)) if !path.trim().is_empty() => Value::Text(path),
+    (Kind::File, _) => return Err(wrong("the path of a file")),
+    (Kind::Folder, _) => return Err(wrong("the path of a folder")),
     (Kind::Proxy, Toml::String(url)) if kimquy_sources::HttpSource::through(&url).is_ok() => {
       Value::Text(url)
     }
