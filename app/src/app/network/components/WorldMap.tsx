@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next"
 import map from "@/assets/world-map.json"
 import { useCountryName } from "@/components/Country"
+import { NodeName } from "@/components/NodeName"
 import { addressText } from "@/components/PeerAddress"
 import type { MapNode, NetworkMap } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
@@ -501,7 +502,7 @@ export function WorldMap({
             </span>
           )}
           {shown.nodes[0]?.id.length === 64 && shown.nodes.length === 1 && (
-            <code className='block text-xs text-muted'>{shown.nodes[0].id.slice(0, 24)}</code>
+            <NodeName publicKey={shown.nodes[0].id} />
           )}
           {files > 0 && (
             <>

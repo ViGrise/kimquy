@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { NodeName } from "@/components/NodeName"
 import { PeerAddress } from "@/components/PeerAddress"
 import { Loading, Modal, Pill, Problem, buttonClassName } from "@/components/ui"
 import { peerTransfersPath } from "@/config/router"
+import { useNodeNames } from "@/services/node/node.hook"
 import type { MapNode } from "@/services/node/node.type"
 import { useTransfers } from "@/services/transfers/transfers.hook"
 import { kindOf } from "@/services/transfers/transfers.type"
@@ -40,6 +42,7 @@ export function PeerDialog({
 
 function One({ node }: { node: MapNode }) {
   const { t } = useTranslation()
+  const name = useNodeNames()[node.id]
   const moves = node.files > 0
   const transfers = useTransfers({ live: true, peer: node.id, enabled: moves })
   const files = transfers.data ?? []
@@ -58,6 +61,16 @@ function One({ node }: { node: MapNode }) {
         )}
         {node.id.length === 64 && (
           <>
+            {name && (
+              <>
+                <dt className='text-muted'>{t("network.name.calls")}</dt>
+                <dd>
+                  <bdi dir='auto' className='font-semibold wrap-anywhere'>
+                    {name}
+                  </bdi>
+                </dd>
+              </>
+            )}
             <dt className='text-muted'>{t("catalog.holders.node")}</dt>
             <dd>
               <code className='text-sm break-all'>{node.id}</code>
@@ -110,11 +123,7 @@ function Many({ nodes }: { nodes: MapNode[] }) {
             <span className='font-semibold'>
               <PeerAddress route={node.route} country={node.country} />
             </span>
-            {node.id.length === 64 && (
-              <code className='text-sm text-muted' title={node.id}>
-                {node.id.slice(0, 12)}
-              </code>
-            )}
+            {node.id.length === 64 && <NodeName publicKey={node.id} />}
           </span>
           {node.files > 0 && (
             <span className='flex shrink-0 flex-col items-end text-sm'>

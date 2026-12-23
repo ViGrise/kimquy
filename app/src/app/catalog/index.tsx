@@ -249,7 +249,7 @@ function Files({ catalog }: { catalog: Catalog }) {
       {files.length === 0 ? (
         <p className='text-muted'>{t("catalog.files.none")}</p>
       ) : (
-        <Table minWidth={760}>
+        <Table minWidth={760} label={t("catalog.files.title")}>
           <thead>
             <tr>
               <th scope='col' className={`${th} w-[38%]`}>

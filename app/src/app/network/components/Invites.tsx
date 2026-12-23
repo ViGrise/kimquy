@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { JoinForm } from "@/components/JoinForm"
+import { NodeName } from "@/components/NodeName"
+import { OwnName } from "@/components/OwnName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import {
   ActionButton,
@@ -47,6 +49,9 @@ export function Invites() {
           ) : (
             <p className='text-muted'>{t("network.invite.none")}</p>
           )}
+          <div className='mt-3 border-t border-line-soft pt-2.5'>
+            <OwnName />
+          </div>
           <div className='mt-3 border-t border-line-soft pt-2.5'>
             <h3 className='text-sm font-semibold'>{t("network.nodeId")}</h3>
             <code className='block text-sm break-all text-muted'>{overview.publicKey}</code>
@@ -172,9 +177,9 @@ function SeedNodes({ seed, asking }: { seed: Seed; asking: boolean }) {
           <span className='font-semibold'>
             <PeerAddress route={node.route} country={node.country} />
           </span>
-          <code className='text-sm text-muted max-md:col-start-2' title={node.publicKey}>
-            {node.publicKey.slice(0, 12)}
-          </code>
+          <span className='text-sm max-md:col-start-2'>
+            <NodeName publicKey={node.publicKey} />
+          </span>
         </div>
       ))}
     </div>

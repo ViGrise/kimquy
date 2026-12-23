@@ -274,6 +274,7 @@ const startingOptions = (): Option[] => [
     true,
     "Whether the node joins the public Kimquy network through the seeds and relays built into the program. Turn it off for a private network.",
   ),
+  option("network.name", "text", null, "A name others see beside this node's key."),
   option(
     "network.relays",
     "list",
@@ -364,6 +365,16 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
             (other) => (other.publicKey ?? other.route?.address) === peer,
           ),
       ),
+    names: () => ({
+      names: {
+        [id(100)]: "Thư viện Đà Nẵng",
+        [id(103)]: "Amsterdam City Library",
+        [id(105)]: "Bibliothèque de Marseille",
+        [id(120)]: "Reading room",
+        [id(130)]: "Kimquy seed",
+      },
+      more: false,
+    }),
     seeds: () => {
       const added = options.find((one) => one.name === "network.seeds")?.value
       return [

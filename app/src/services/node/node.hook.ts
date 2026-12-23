@@ -8,8 +8,16 @@ import {
 import { useCallback, useEffect, useRef } from "react"
 import { useClient } from "@/providers/ClientProvider"
 import { useGlobalStore } from "@/stores/useGlobalStore"
-import { MAP_POLL, SEEDS_AGE, STARTING_POLL, STATUS_AGE, STATUS_ROUND } from "./node.constant"
 import {
+  MAP_POLL,
+  NAMES_POLL,
+  SEEDS_AGE,
+  STARTING_POLL,
+  STATUS_AGE,
+  STATUS_ROUND,
+} from "./node.constant"
+import {
+  getNames,
   getNetworkMap,
   getOverview,
   getSeeds,
@@ -20,11 +28,14 @@ import {
 } from "./node.service"
 import type { Catalog, Status } from "./node.type"
 
+const NO_NAMES: Record<string, string> = {}
+
 export const NODE_QUERY_KEY = {
   STATE: ["node", "state"] as const,
   OVERVIEW: ["node", "overview"] as const,
   MAP: ["node", "map"] as const,
   SEEDS: ["node", "seeds"] as const,
+  NAMES: ["node", "names"] as const,
   STATUS: (catalog: string) => ["node", "status", catalog] as const,
 }
 
@@ -48,6 +59,19 @@ export function useNetworkMap(live: boolean) {
     refetchInterval: live ? MAP_POLL.live : MAP_POLL.still,
     meta: { live: false },
   })
+}
+
+/** What the nodes this node knows call themselves, by public key. */
+export function useNodeNames(): Record<string, string> {
+  const client = useClient()
+  const names = useQuery({
+    queryKey: NODE_QUERY_KEY.NAMES,
+    queryFn: () => getNames(client),
+    staleTime: NAMES_POLL.more,
+    refetchInterval: (query) => (query.state.data?.more ? NAMES_POLL.more : NAMES_POLL.still),
+    meta: { live: false },
+  })
+  return names.data?.names ?? NO_NAMES
 }
 
 /** The seeds of the node, each asked whether it is there. */

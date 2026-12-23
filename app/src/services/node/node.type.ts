@@ -70,6 +70,13 @@ export interface MapNode {
   up: number
 }
 
+/** What other nodes call themselves, by public key. Nobody checks it. */
+export interface NodeNames {
+  names: Record<string, string>
+  /** Whether more nodes are still to be asked. */
+  more: boolean
+}
+
 /** An invite or a DNS name the node joins the network through. */
 export interface Seed {
   seed: string

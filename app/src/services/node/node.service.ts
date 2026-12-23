@@ -1,6 +1,6 @@
 import type { Client } from "@/services/common/client.type"
 import type { Changed } from "@/services/options/options.type"
-import type { AppState, NetworkMap, Overview, Seed, Status } from "./node.type"
+import type { AppState, NetworkMap, NodeNames, Overview, Seed, Status } from "./node.type"
 
 export const getState = (client: Client): Promise<AppState> => client.call("state", undefined)
 
@@ -8,6 +8,8 @@ export const getOverview = (client: Client): Promise<Overview> => client.call("o
 
 export const getNetworkMap = (client: Client): Promise<NetworkMap> =>
   client.call("networkMap", undefined)
+
+export const getNames = (client: Client): Promise<NodeNames> => client.call("names", undefined)
 
 export const getSeeds = (client: Client): Promise<Seed[]> => client.call("seeds", undefined)
 

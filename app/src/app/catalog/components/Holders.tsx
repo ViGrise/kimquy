@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next"
+import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import { type Column, DataTable, Panel, PanelTitle, Pill } from "@/components/ui"
-import { useStatus } from "@/services/node/node.hook"
+import { useNodeNames, useStatus } from "@/services/node/node.hook"
 import type { Catalog, Holder } from "@/services/node/node.type"
 import { size } from "@/utils/format"
 
@@ -12,6 +13,7 @@ const DAY = 86_400
 export function Holders({ catalog }: { catalog: Catalog }) {
   const { t } = useTranslation()
   const status = useStatus(catalog.id)
+  const names = useNodeNames()
   const holders = status.data?.holders
   if (!holders) return null
   const asked = status.dataUpdatedAt / 1000
@@ -33,8 +35,8 @@ export function Holders({ catalog }: { catalog: Catalog }) {
     {
       id: "node",
       name: t("catalog.holders.node"),
-      value: (h) => h.publicKey,
-      cell: (h) => <code title={h.publicKey}>{h.publicKey.slice(0, 12)}</code>,
+      value: (h) => names[h.publicKey] ?? h.publicKey,
+      cell: (h) => <NodeName publicKey={h.publicKey} />,
     },
     {
       id: "network",

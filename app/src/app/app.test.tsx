@@ -307,6 +307,31 @@ test("contacts behind a relay are listed, though no map shows them", async () =>
   expect(screen.getByRole("link", { name: "Network" }).getAttribute("aria-current")).toBe("page")
 })
 
+test("a node is shown by the name it gives itself, never without its key", async () => {
+  const [client, asked] = recording()
+  show(client, "/network/contacts")
+  const name = await screen.findByText("Amsterdam City Library")
+  expect(within(name.closest("tr") as HTMLElement).getByText("676767676767")).toBeTruthy()
+
+  cleanup()
+  show(client, "/network/invites")
+  const field = await screen.findByLabelText("Name of this node")
+  const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement
+  fireEvent.change(field, { target: { value: " My node " } })
+  await waitFor(() => expect(save.disabled).toBe(false))
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({ options: { "network.name": "My node" } }),
+  )
+  await waitFor(() => expect((field as HTMLInputElement).value).toBe("My node"))
+  // An empty name takes the name away.
+  fireEvent.change(field, { target: { value: "" } })
+  fireEvent.click(save)
+  await waitFor(() =>
+    expect(sent(asked, "setOptions")).toEqual({ options: { "network.name": null } }),
+  )
+})
+
 test("the map draws a longitude and a latitude where the drawn countries are", () => {
   const projection = geoEqualEarth()
     .scale(map.scale)
@@ -466,7 +491,7 @@ test("an owner adds a publisher by the key of its computer", async () => {
 test("a file leaves a catalog only after its publisher says why", async () => {
   const [client, asked] = recording()
   show(client, `/catalog/${OWN}`)
-  const files = await screen.findByRole("table")
+  const files = await screen.findByRole("table", { name: "Files" })
   fireEvent.click(within(files).getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
   expect(sent(asked, "unpublishFile")).toBeUndefined()
   const dialog = within(screen.getByRole("dialog"))

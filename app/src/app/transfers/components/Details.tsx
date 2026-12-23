@@ -2,10 +2,11 @@ import { twMerge } from "tailwind-merge"
 import { type ReactNode, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import { type Column, DataTable, Dock, Loading, Pill, Problem } from "@/components/ui"
 import { catalogPath } from "@/config/router"
-import { useNode } from "@/services/node/node.hook"
+import { useNode, useNodeNames } from "@/services/node/node.hook"
 import { useTransfer } from "@/services/transfers/transfers.hook"
 import {
   type FileTransfer,
@@ -132,6 +133,7 @@ function General({ transfer }: { transfer: FileTransfer }) {
 
 function Peers({ details }: { details: TransferDetails }) {
   const { t } = useTranslation()
+  const names = useNodeNames()
   if (details.peers.length === 0) return <Hint>{t("transfers.details.noPeers")}</Hint>
   const typeOf = (peer: TransferPeer) =>
     peer.publicKey === null
@@ -150,9 +152,8 @@ function Peers({ details }: { details: TransferDetails }) {
     {
       id: "node",
       name: t("transfers.details.node"),
-      value: (peer) => peer.publicKey,
-      cell: (peer) =>
-        peer.publicKey ? <code title={peer.publicKey}>{peer.publicKey.slice(0, 12)}</code> : "–",
+      value: (peer) => peer.publicKey && (names[peer.publicKey] ?? peer.publicKey),
+      cell: (peer) => (peer.publicKey ? <NodeName publicKey={peer.publicKey} /> : "–"),
     },
     {
       id: "type",

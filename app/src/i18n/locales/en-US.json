@@ -827,12 +827,20 @@
     },
     "known": {
       "title": "Contacts",
-      "note": "The nodes this node knows in the network, whether it joined through them or heard of them later.",
+      "note": "The nodes this node knows in the network, whether it joined through them or heard of them later. Names are what nodes call themselves; the key tells who they are.",
       "loading": "Loading the contacts",
       "city": "City",
       "connection": "Connection",
       "direct": "Direct",
       "files": "Files moving"
+    },
+    "name": {
+      "label": "Name of this node",
+      "placeholder": "City Library",
+      "note": "Every node that meets this one can see it. Leave it empty to stay without a name.",
+      "done": "Others see this node as {{name}}.",
+      "removed": "This node has no name.",
+      "calls": "Calls itself"
     }
   },
   "settings": {

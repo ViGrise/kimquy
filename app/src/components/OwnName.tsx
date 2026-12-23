@@ -1,0 +1,48 @@
+import { type FormEvent, useState } from "react"
+import { useTranslation } from "react-i18next"
+import { Button, Field, Problem } from "@/components/ui"
+import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
+
+/** The name this node gives itself, which others see. */
+export function OwnName() {
+  const { t } = useTranslation()
+  const options = useOptions()
+  const set = useSetOptions()
+  const kept = optionValue(options.data, "network.name")
+  const current = typeof kept === "string" ? kept : ""
+  const [typed, setTyped] = useState<string>()
+  const name = (typed ?? current).trim()
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    set.mutate(
+      {
+        options: { "network.name": name || null },
+        done: name ? t("network.name.done", { name }) : t("network.name.removed"),
+      },
+      { onSuccess: () => setTyped(undefined) },
+    )
+  }
+  return (
+    <form onSubmit={submit} className='flex flex-col gap-2'>
+      <div className='flex items-end gap-2'>
+        <Field
+          label={t("network.name.label")}
+          placeholder={t("network.name.placeholder")}
+          maxLength={64}
+          value={typed ?? current}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        <Button
+          type='submit'
+          loading={set.isPending}
+          disabled={!options.data || name === current}
+          className='shrink-0'
+        >
+          {t("common.save")}
+        </Button>
+      </div>
+      <p className='text-sm text-muted'>{t("network.name.note")}</p>
+      {set.error && <Problem>{set.error.message}</Problem>}
+    </form>
+  )
+}

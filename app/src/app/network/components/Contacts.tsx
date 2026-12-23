@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import { type Column, DataTable, Empty, Loading, Panel, PanelTitle, Problem } from "@/components/ui"
 import { networkPath, peerTransfersPath } from "@/config/router"
-import { useNetworkMap } from "@/services/node/node.hook"
+import { useNetworkMap, useNodeNames } from "@/services/node/node.hook"
 import type { MapNode } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
 
@@ -11,6 +12,7 @@ import { rate } from "@/utils/format"
 export function Contacts() {
   const { t } = useTranslation()
   const map = useNetworkMap(false)
+  const names = useNodeNames()
   const contacts = map.data?.nodes.filter((node) => node.contact)
   const columns: Column<MapNode>[] = [
     {
@@ -30,8 +32,8 @@ export function Contacts() {
     {
       id: "node",
       name: t("catalog.holders.node"),
-      value: (node) => node.id,
-      cell: (node) => <code title={node.id}>{node.id.slice(0, 12)}</code>,
+      value: (node) => names[node.id] ?? node.id,
+      cell: (node) => <NodeName publicKey={node.id} />,
     },
     {
       id: "connection",
