@@ -454,3 +454,24 @@ async fn a_license_goes_along_into_another_catalog() -> TestResult {
   assert_eq!(licenses(&one), [("next.txt", "CC-BY-SA-4.0")]);
   Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_arrive_stay_out_of_a_store_in_the_publish_folder() -> TestResult {
+  let home = Home::new(["", ""]).await?;
+  let around = format!(
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[[folder]]\npath = {:?}\ncatalog = \"{}\"\n",
+    home.home, home.catalogs[0]
+  );
+  home.node.reload(NodeConfig::parse(&around)?).await?;
+  let arrived = home.at("arrived");
+  fs::write(&arrived, "text")?;
+  let reply = home.ask(Request::TakeIn {
+    folder: home.home.clone(),
+    files: vec![(arrived.clone(), "store/keys/planted".into())],
+    settings: None,
+  })?;
+  assert!(matches!(&reply, Reply::Arrived(files) if files[0].is_err()));
+  assert!(!home.at("store/keys/planted").exists());
+  assert!(arrived.exists());
+  Ok(())
+}

@@ -49,6 +49,12 @@ impl PublishFolders {
         "{name} has a hidden name, which is not published"
       )));
     }
+    // A publish folder may contain the store, whose files are the node's own.
+    if fs::canonicalize(&self.store_folder).is_ok_and(|store| to.starts_with(store)) {
+      return Err(NodeError::Refused(format!(
+        "{name} is in the store folder, which the node alone changes"
+      )));
+    }
     let parent = make_folders(root, name)?;
     let content = ContentId::of_file(from)?;
     if fs::symlink_metadata(&to).is_ok() {
