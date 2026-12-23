@@ -1,5 +1,6 @@
 import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { CatalogLabel } from "@/components/CatalogLabel"
 import { FollowButton } from "@/components/FollowButton"
 import { JoinForm } from "@/components/JoinForm"
 import {
@@ -239,9 +240,11 @@ function ActivityRow({ activity, catalog }: { activity: Activity; catalog: Catal
       </th>
       <td className={td}>
         {activity.catalog && (
-          <Link to={catalogPath(activity.catalog)} className='hover:text-accent'>
-            {catalogName(catalog, activity.catalog)}
-          </Link>
+          <CatalogLabel>
+            <Link to={catalogPath(activity.catalog)} className='hover:text-accent'>
+              {catalogName(catalog, activity.catalog)}
+            </Link>
+          </CatalogLabel>
         )}
       </td>
       <td className={`${td} whitespace-nowrap text-muted`}>{ago(activity.time)}</td>

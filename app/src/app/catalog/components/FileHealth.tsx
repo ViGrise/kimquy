@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { FileLabel } from "@/components/FileLabel"
 import { type Column, DataTable, Panel, PanelTitle } from "@/components/ui"
 import { useStatus } from "@/services/node/node.hook"
 import type { Catalog, FileHealth as Health, Spread } from "@/services/node/node.type"
@@ -25,7 +26,7 @@ export function FileHealth({ catalog }: { catalog: Catalog }) {
       id: "file",
       name: t("explore.column.file"),
       value: (file) => file.path,
-      cell: (file) => file.path,
+      cell: (file) => <FileLabel path={file.path}>{file.path}</FileLabel>,
       className: "w-[56%]",
     },
     {

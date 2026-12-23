@@ -2,6 +2,7 @@ import { twMerge } from "tailwind-merge"
 import { type ReactNode, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { FileActions } from "@/components/FileActions"
+import { FileLabel } from "@/components/FileLabel"
 import {
   Button,
   Icon,
@@ -157,7 +158,7 @@ function FolderRow({
                 <Icon name='chevron' size={14} />
               </span>
               <span className='shrink-0 text-muted'>
-                <Icon name='folder' />
+                <Icon name={open ? "folderOpen" : "folder"} />
               </span>
               {folder.name}
               <Pill tone='neutral'>{number(folder.files)}</Pill>
@@ -233,7 +234,9 @@ function FileRow({
         <Indent depth={depth ?? 0}>
           {/* In a folder, the room of the arrow puts icons below each other. */}
           <span className={twMerge("block", depth !== undefined && "pl-5.5")}>
-            {depth === undefined ? file.path : fileName(file.path)}
+            <FileLabel path={file.path}>
+              {depth === undefined ? file.path : fileName(file.path)}
+            </FileLabel>
           </span>
         </Indent>
       </th>

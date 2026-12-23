@@ -14,6 +14,7 @@ import { useAppearanceStore } from "@/stores/useAppearanceStore"
 import { useLayoutStore } from "@/stores/useLayoutStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { followAppearance } from "@/utils/appearance"
+import { fileIcon } from "@/utils/fileType"
 import { size } from "@/utils/format"
 import { health } from "@/utils/health"
 import { readValue } from "@/utils/options"
@@ -503,6 +504,13 @@ test("a setting keeps the kind of its value", () => {
   expect(readValue("", "list")).toEqual([])
   expect(readValue("false", "flag")).toBe(false)
   expect(readValue(" ", "word")).toBeNull()
+})
+
+test("the icon of a file follows the ending of its name", () => {
+  expect(fileIcon("reels/Harbour.MP4")).toBe("video")
+  expect(fileIcon("data/stations.tar.gz")).toBe("archive")
+  expect(fileIcon("maps.pdf/README")).toBe("file")
+  expect(fileIcon("home/.zip")).toBe("file")
 })
 
 test("sizes move to the next unit instead of showing 1,000", () => {

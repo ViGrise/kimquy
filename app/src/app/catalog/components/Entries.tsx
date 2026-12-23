@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { CatalogLabel } from "@/components/CatalogLabel"
 import { ActionButton, Button, Field, Loading, Panel, PanelTitle, Problem } from "@/components/ui"
 import { useEntries, useSign } from "@/services/catalogs/catalogs.hook"
 import type { Reason } from "@/services/catalogs/catalogs.type"
@@ -44,7 +45,11 @@ export function Entries({ catalog, kind }: { catalog: Catalog; kind: Kind }) {
           >
             <div className='min-w-0'>
               <p className='font-semibold wrap-anywhere'>
-                {kind === "directory" ? entry.name : t(`catalog.reasons.${entry.name}`)}
+                {kind === "directory" ? (
+                  <CatalogLabel>{entry.name}</CatalogLabel>
+                ) : (
+                  t(`catalog.reasons.${entry.name}`)
+                )}
               </p>
               {entry.about && <p className='wrap-anywhere'>{entry.about}</p>}
               <code className='text-sm break-all text-muted'>{entry.id}</code>

@@ -1,10 +1,12 @@
 import { twMerge } from "tailwind-merge"
 import type { ReactNode } from "react"
 import { Link } from "react-router"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
+import { IconLabel } from "./IconLabel"
 
 export function Page({
   title,
+  icon,
   note,
   actions,
   back,
@@ -12,6 +14,8 @@ export function Page({
   children,
 }: {
   title: string
+  /** Tells what kind of thing the title names. */
+  icon?: IconName
   note?: ReactNode
   actions?: ReactNode
   back?: { to: string; text: string }
@@ -41,7 +45,13 @@ export function Page({
             data-tauri-drag-region
             className='font-display text-2xl leading-tight font-bold tracking-[-0.4px] wrap-anywhere'
           >
-            {title}
+            {icon ? (
+              <IconLabel icon={icon} size={20}>
+                {title}
+              </IconLabel>
+            ) : (
+              title
+            )}
           </h1>
           {note && (
             <p data-tauri-drag-region className='text-sm text-muted'>

@@ -2,6 +2,8 @@ import { twMerge } from "tailwind-merge"
 import { type ReactNode, useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { CatalogLabel } from "@/components/CatalogLabel"
+import { FileLabel } from "@/components/FileLabel"
 import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
 import { type Column, DataTable, Dock, Loading, Pill, Problem } from "@/components/ui"
@@ -95,16 +97,23 @@ function General({ transfer }: { transfer: FileTransfer }) {
   const { overview } = useNode()
   const { catalog, groups } = transfer
   const facts: [name: string, value: ReactNode][] = [
-    [t("transfers.column.file"), transfer.path ?? t("transfers.unlisted")],
+    [
+      t("transfers.column.file"),
+      <FileLabel key='file' path={transfer.path ?? ""}>
+        {transfer.path ?? t("transfers.unlisted")}
+      </FileLabel>,
+    ],
     [
       t("transfers.column.catalog"),
       catalog && (
-        <Link to={catalogPath(catalog)} className='font-semibold hover:text-accent'>
-          {catalogName(
-            overview.catalogs.find((c) => c.id === catalog),
-            catalog,
-          )}
-        </Link>
+        <CatalogLabel>
+          <Link to={catalogPath(catalog)} className='font-semibold hover:text-accent'>
+            {catalogName(
+              overview.catalogs.find((c) => c.id === catalog),
+              catalog,
+            )}
+          </Link>
+        </CatalogLabel>
       ),
     ],
     [t("transfers.column.status"), t(`transfers.kind.${kindOf(transfer)}`)],

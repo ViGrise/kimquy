@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { CatalogLabel } from "@/components/CatalogLabel"
 import { FileActions } from "@/components/FileActions"
+import { FileLabel } from "@/components/FileLabel"
 import { FollowButton } from "@/components/FollowButton"
 import {
   Button,
@@ -105,12 +107,12 @@ function Catalogs({ words }: { words: string }) {
       name: t("explore.column.catalog"),
       value: (c) => c.name,
       cell: (c) => (
-        <>
+        <CatalogLabel>
           {c.name}
           {c.description && (
             <span className='block text-sm font-normal text-muted'>{c.description}</span>
           )}
-        </>
+        </CatalogLabel>
       ),
       className: "w-[56%]",
     },
@@ -118,7 +120,7 @@ function Catalogs({ words }: { words: string }) {
       id: "directory",
       name: t("explore.column.directory"),
       value: (c) => c.directory,
-      cell: (c) => c.directory,
+      cell: (c) => <CatalogLabel>{c.directory}</CatalogLabel>,
     },
     {
       id: "follow",
@@ -170,7 +172,7 @@ function Files({ words }: { words: string }) {
       id: "file",
       name: t("explore.column.file"),
       value: (hit) => hit.title,
-      cell: (hit) => hit.title,
+      cell: (hit) => <FileLabel path={hit.path}>{hit.title}</FileLabel>,
       className: "w-[40%]",
     },
     {
@@ -178,9 +180,11 @@ function Files({ words }: { words: string }) {
       name: t("explore.column.catalog"),
       value: (hit) => nameOf(hit.catalog),
       cell: (hit) => (
-        <Link to={catalogPath(hit.catalog)} className='hover:text-accent'>
-          {nameOf(hit.catalog)}
-        </Link>
+        <CatalogLabel>
+          <Link to={catalogPath(hit.catalog)} className='hover:text-accent'>
+            {nameOf(hit.catalog)}
+          </Link>
+        </CatalogLabel>
       ),
     },
     {

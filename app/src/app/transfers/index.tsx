@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useSearchParams } from "react-router"
+import { CATALOG_ICON, CatalogLabel } from "@/components/CatalogLabel"
+import { FileLabel } from "@/components/FileLabel"
 import { SharingButton } from "@/components/SharingButton"
 import {
   Button,
@@ -57,6 +59,8 @@ export default function TransfersPage() {
           id,
         )
       : t("transfers.unlisted")
+  const labelOf = (id: string | null, size?: number) =>
+    id ? <CatalogLabel size={size}>{nameOf(id)}</CatalogLabel> : nameOf(id)
   const fileOf = ({ path, content }: FileTransfer) => path ?? content.slice(0, 12)
   const words = typed.trim().toLowerCase()
   const shown = all.filter(
@@ -72,12 +76,14 @@ export default function TransfersPage() {
       name: t("transfers.column.file"),
       value: fileOf,
       cell: (transfer) => (
-        <>
+        <FileLabel path={fileOf(transfer)}>
           {fileOf(transfer)}
           {!groupTransfers && (
-            <span className='block text-sm font-normal text-muted'>{nameOf(transfer.catalog)}</span>
+            <span className='block text-sm font-normal text-muted'>
+              {labelOf(transfer.catalog, 13)}
+            </span>
           )}
-        </>
+        </FileLabel>
       ),
       className: "w-[32%]",
     },
@@ -94,7 +100,7 @@ export default function TransfersPage() {
       name: t("transfers.column.catalog"),
       hidden: true,
       value: (transfer) => nameOf(transfer.catalog),
-      cell: (transfer) => nameOf(transfer.catalog),
+      cell: (transfer) => labelOf(transfer.catalog),
     },
     {
       id: "size",
@@ -165,6 +171,7 @@ export default function TransfersPage() {
   const byCatalog: Grouping<FileTransfer> = {
     of: (transfer) => transfer.catalog ?? "",
     name: (id) => nameOf(id || null),
+    icon: (id) => (id ? CATALOG_ICON : undefined),
     cell: (column, members) =>
       column === "down" || column === "up" ? rate(sum(members, column)) : null,
   }

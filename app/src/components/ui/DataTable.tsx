@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 import { type TableView, useTableStore } from "@/stores/useTableStore"
 import { type SortValue, compare } from "@/utils/sort"
 import { ColumnMenu } from "./ColumnMenu"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 import { Pill } from "./Pill"
 import { Table, td, th } from "./Table"
 
@@ -26,6 +26,8 @@ export interface Grouping<Row> {
   /** The group of a row. */
   of: (row: Row) => string
   name: (group: string) => string
+  /** Shown before the name of a group. */
+  icon?: (group: string) => IconName | undefined
   /** What a column says of the whole group. */
   cell?: (column: string, rows: Row[]) => ReactNode
 }
@@ -174,6 +176,7 @@ export function DataTable<Row>({
                     columns={shown}
                     group={group}
                     name={group.name(key)}
+                    icon={group.icon?.(key)}
                     members={members}
                     folded={folded.has(key)}
                     fold={() =>
@@ -222,6 +225,7 @@ function GroupLine<Row>({
   columns,
   group,
   name,
+  icon,
   members,
   folded,
   fold,
@@ -229,6 +233,7 @@ function GroupLine<Row>({
   columns: Column<Row>[]
   group: Grouping<Row>
   name: string
+  icon?: IconName
   members: Row[]
   folded: boolean
   fold: () => void
@@ -250,6 +255,11 @@ function GroupLine<Row>({
               <span className={folded ? "-rotate-90" : undefined}>
                 <Icon name='chevron' size={14} />
               </span>
+              {icon && (
+                <span className='shrink-0 text-muted'>
+                  <Icon name={icon} />
+                </span>
+              )}
               {name}
               <Pill tone='neutral'>{members.length}</Pill>
             </button>

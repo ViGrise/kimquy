@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { CatalogLabel } from "@/components/CatalogLabel"
 import { Button, Empty, Loading, Note, Page, Panel, PanelTitle, Problem } from "@/components/ui"
 import { catalogPath } from "@/config/router"
 import { useNode } from "@/services/node/node.hook"
@@ -56,9 +57,11 @@ export default function PublishingPage() {
                   key={catalog.id}
                   className='flex items-center justify-between gap-4 border-b border-line-soft py-1.5 last:border-0'
                 >
-                  <Link to={catalogPath(catalog.id)} className='font-semibold hover:text-accent'>
-                    {catalogName(catalog, catalog.id)}
-                  </Link>
+                  <CatalogLabel>
+                    <Link to={catalogPath(catalog.id)} className='font-semibold hover:text-accent'>
+                      {catalogName(catalog, catalog.id)}
+                    </Link>
+                  </CatalogLabel>
                   <span className='text-muted'>
                     {t(`publishing.lists.${catalog.kind ?? "content"}`, { count: catalog.entries })}
                   </span>

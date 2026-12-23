@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { FileLabel } from "@/components/FileLabel"
 import { NodeName } from "@/components/NodeName"
 import { PeerAddress } from "@/components/PeerAddress"
 import { Loading, Modal, Pill, Problem, buttonClassName } from "@/components/ui"
@@ -93,7 +94,9 @@ function One({ node }: { node: MapNode }) {
             key={`${file.flow} ${file.content}`}
             className='flex items-center justify-between gap-3 border-t border-line-soft py-1.5'
           >
-            <span className='min-w-0 wrap-anywhere'>{file.path ?? file.content.slice(0, 12)}</span>
+            <span className='min-w-0 wrap-anywhere'>
+              <FileLabel path={file.path ?? ""}>{file.path ?? file.content.slice(0, 12)}</FileLabel>
+            </span>
             <Pill tone='neutral'>{t(`transfers.kind.${kindOf(file)}`)}</Pill>
           </li>
         ))}

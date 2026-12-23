@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { FileLabel } from "@/components/FileLabel"
 import {
   ActionButton,
   Button,
@@ -51,12 +52,14 @@ export function Waiting({ catalog }: { catalog: Catalog }) {
               {waiting.files.map((file) => (
                 <tr key={file.content}>
                   <th scope='row' className={`${td} text-left font-semibold wrap-anywhere`}>
-                    {file.path}
-                    {file.replaces && (
-                      <span className='block text-sm font-normal text-muted'>
-                        {t("catalog.waiting.replaces", { path: file.replaces })}
-                      </span>
-                    )}
+                    <FileLabel path={file.path}>
+                      {file.path}
+                      {file.replaces && (
+                        <span className='block text-sm font-normal text-muted'>
+                          {t("catalog.waiting.replaces", { path: file.replaces })}
+                        </span>
+                      )}
+                    </FileLabel>
                   </th>
                   <td className={td}>{license(file.license)}</td>
                   <td className={`${td} text-right whitespace-nowrap tabular-nums`}>

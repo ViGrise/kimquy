@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useParams } from "react-router"
+import { CATALOG_ICON } from "@/components/CatalogLabel"
 import { ActionButton, Button, Modal, Page, type PageTab, PageTabs } from "@/components/ui"
 import { ROUTER, catalogPath } from "@/config/router"
 import { useCopy } from "@/hooks/useCopy"
@@ -44,6 +45,7 @@ export default function CatalogPage() {
     <Page
       key={id}
       title={catalogName(catalog, id)}
+      icon={CATALOG_ICON}
       back={back}
       note={catalog.published ? t("catalog.signedHere") : t("catalog.signedByPublisher")}
       actions={

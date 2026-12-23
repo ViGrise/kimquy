@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { CatalogLabel } from "@/components/CatalogLabel"
 import { FollowButton } from "@/components/FollowButton"
 import { type Column, DataTable, Empty, Page, Panel, Pill } from "@/components/ui"
 import { catalogPath } from "@/config/router"
@@ -57,9 +58,11 @@ export default function CatalogsPage() {
         <span className='flex items-center gap-2'>
           <span className='size-2.5 shrink-0' style={{ background: color }} />
           <span className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
-            <Link to={catalogPath(catalog.id)} className='hover:text-accent'>
-              {name}
-            </Link>
+            <CatalogLabel>
+              <Link to={catalogPath(catalog.id)} className='hover:text-accent'>
+                {name}
+              </Link>
+            </CatalogLabel>
             {catalog.waiting > 0 && (
               <Pill tone='warn'>{t("catalogs.waiting", { count: catalog.waiting })}</Pill>
             )}
