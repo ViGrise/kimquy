@@ -8,51 +8,40 @@ use std::error::Error;
 use common::{content_id, genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::{self, MemoryNodes};
 use kimquy_catalog::{
-  Branch, BranchEdit, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, KeyId,
-  MergedView, PublicKey, PublisherParams, Record, Reset, Revoked, Signer, Successor,
+  Branch, BranchEdit, BranchRoot, CatalogError, CatalogHead, CatalogId, Header, HeaderChain, Kept,
+  KeyId, MergedView, PublicKey, PublisherParams, Record, Reset, Revoked, Signer,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 #[test]
-fn a_handoff_moves_ownership_to_the_successor() -> TestResult {
+fn a_retired_owner_key_never_gets_the_catalog_back() -> TestResult {
   let genesis = genesis("owner-1", "recovery-1");
   let id = genesis.id()?;
-  let mut handoff = header(id, "owner-1", 3, &["owner-1"])?;
-  handoff.successor = Some(Successor::sign(&key("owner-2"), id, 3)?);
-  let handoff = handoff.sign(&key("owner-1"))?;
-
+  let reset = Reset::sign(
+    &key("recovery-1"),
+    id,
+    1,
+    5,
+    PublicKey::of(&key("owner-2")).id(),
+    PublicKey::of(&key("recovery-2")).id(),
+    1_900_000_000,
+  )?;
+  let current = header(id, "owner-2", 6, &["owner-2"])?;
+  // Whatever version the retired key gives a header, below, at or above that
+  // of the reset, the owner stays.
+  let mut headers = vec![current.clone()];
+  for seq in [1, 5, 6, 7, 900] {
+    headers.push(header(id, "owner-1", seq, &["thief"])?);
+  }
   let chain = HeaderChain {
-    genesis: genesis.clone(),
-    headers: vec![
-      header(id, "owner-1", 1, &["owner-1"])?,
-      handoff.clone(),
-      // Signed by the retired key after the handoff: ignored.
-      header(id, "owner-1", 9, &["thief"])?,
-    ],
-    resets: vec![],
+    genesis,
+    headers,
+    resets: vec![reset],
   };
   let verified = chain.verify()?;
   assert_eq!(verified.owner, PublicKey::of(&key("owner-2")).id());
-  assert_eq!(verified.header, handoff);
-
-  let mut chain = chain;
-  chain.headers.push(header(id, "owner-2", 4, &["owner-2"])?);
-  assert_eq!(chain.verify()?.header.seq, 4);
-
-  // A successor that did not accept the handoff does not own the catalog.
-  let mut forced = header(id, "owner-1", 3, &["owner-1"])?;
-  forced.successor = Some(Successor::sign(&key("owner-2"), id, 2)?);
-  let forced = HeaderChain {
-    genesis,
-    headers: vec![
-      header(id, "owner-1", 2, &[])?,
-      forced.sign(&key("owner-1"))?,
-      header(id, "owner-2", 4, &[])?,
-    ],
-    resets: vec![],
-  };
-  assert_eq!(forced.verify()?.owner, PublicKey::of(&key("owner-1")).id());
+  assert_eq!(verified.header, current);
   Ok(())
 }
 
@@ -60,14 +49,10 @@ fn a_handoff_moves_ownership_to_the_successor() -> TestResult {
 fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
   let genesis = genesis("owner-1", "recovery-1");
   let id = genesis.id()?;
-  // The thief holds the owner key from version 6 on: it signs higher
-  // versions and hands the catalog to its own key.
-  let mut stolen_handoff = header(id, "owner-1", 7, &["thief"])?;
-  stolen_handoff.successor = Some(Successor::sign(&key("thief"), id, 7)?);
+  // The thief holds the owner key from version 6 on and signs higher versions.
   let thief_headers = vec![
     header(id, "owner-1", 6, &["thief"])?,
-    stolen_handoff.sign(&key("owner-1"))?,
-    header(id, "thief", 50, &["thief"])?,
+    header(id, "owner-1", 50, &["thief"])?,
   ];
   // A reset signed by a key the genesis does not name.
   let fake_reset = Reset::sign(
@@ -86,7 +71,7 @@ fn the_recovery_key_takes_a_catalog_back_from_a_thief() -> TestResult {
     headers,
     resets: vec![fake_reset],
   };
-  assert_eq!(chain.verify()?.owner, PublicKey::of(&key("thief")).id());
+  assert_eq!(chain.verify()?.header.seq, 50);
 
   let reset = Reset::sign(
     &key("recovery-1"),
@@ -135,46 +120,59 @@ fn headers_of_another_catalog_do_not_count() -> TestResult {
 }
 
 #[test]
-fn a_revoked_signer_keeps_only_its_versions_before_revocation() -> TestResult {
+fn a_revoked_signer_can_sign_nothing_more() -> TestResult {
   let genesis = genesis("owner", "recovery");
   let id = genesis.id()?;
+  let mut store = MemoryNodes::new();
+  let mut branch = Branch::new();
+  branch.add(record(1, 100))?;
+  let commit = |store: &mut MemoryNodes, signer: &str, seq, time| {
+    branch.commit(store, &key(signer), id, seq, time)
+  };
+  let last = commit(&mut store, "retired", 4, 100)?;
+  let revoked = |signer: &str, kept| Revoked {
+    key: PublicKey::of(&key(signer)).id(),
+    kept,
+  };
   let mut revoking = header(id, "owner", 2, &["laptop"])?;
-  revoking.revoked = vec![Revoked {
-    key: PublicKey::of(&key("stolen-laptop")).id(),
-    last_seq: 4,
-  }];
+  revoking.revoked = vec![
+    revoked("retired", Kept::Root(last.hash()?)),
+    revoked("stolen", Kept::Nothing),
+  ];
+  let revoking = Header::decode(&revoking.sign(&key("owner"))?.encode()?)?;
   let chain = HeaderChain {
     genesis,
-    headers: vec![revoking.sign(&key("owner"))?],
+    headers: vec![revoking],
     resets: vec![],
   };
   let verified = chain.verify()?;
 
-  let mut store = MemoryNodes::new();
-  let mut branch = Branch::new();
-  branch.add(record(1, 100))?;
-  let commit = |store: &mut MemoryNodes, signer: &str, seq| {
-    branch.commit(store, &key(signer), id, seq, 1_800_000_000 + seq)
-  };
-  let roots: Vec<BranchRoot> = vec![
-    commit(&mut store, "stolen-laptop", 4)?,
-    commit(&mut store, "stolen-laptop", 5)?,
-    commit(&mut store, "laptop", 1)?,
-    commit(&mut store, "laptop", 2)?,
-    commit(&mut store, "stranger", 9)?,
+  let mut roots = vec![
+    last.clone(),
+    commit(&mut store, "retired", 5, 100)?,
+    commit(&mut store, "stolen", 0, 100)?,
+    commit(&mut store, "stolen", 1, 100)?,
+    commit(&mut store, "stranger", 9, 100)?,
+    commit(&mut store, "laptop", 1, 100)?,
+    commit(&mut store, "laptop", 2, 100)?,
   ];
-  let mut current: Vec<(KeyId, u64)> = verified
+  // Other roots of the last version, one of which would win a tie.
+  for time in 101..109 {
+    roots.push(commit(&mut store, "retired", 4, time)?);
+  }
+  let mut current: Vec<_> = verified
     .current_branches(&roots)
-    .iter()
-    .map(|r| (r.signer.id(), r.seq))
+    .into_iter()
+    .map(|root| (root.signer.id(), root.seq, root.time))
     .collect();
   current.sort();
   let mut expected = vec![
-    (PublicKey::of(&key("stolen-laptop")).id(), 4),
-    (PublicKey::of(&key("laptop")).id(), 2),
+    (PublicKey::of(&key("retired")).id(), 4, 100),
+    (PublicKey::of(&key("laptop")).id(), 2, 100),
   ];
   expected.sort();
   assert_eq!(current, expected);
+  assert!(BranchRoot::decode(&commit(&mut store, "laptop", 0, 100)?.encode()?).is_err());
   Ok(())
 }
 
@@ -433,6 +431,10 @@ fn a_head_holds_a_branch_of_every_signer_and_revoked_signer() -> TestResult {
   let genesis = genesis("owner", "recovery");
   let id = genesis.id()?;
   let name = |n: usize| format!("signer-{n}");
+  let mut store = MemoryNodes::new();
+  let roots = (0..128)
+    .map(|n| Branch::<Record>::new().commit(&mut store, &key(&name(n)), id, 1, 100))
+    .collect::<Result<Vec<_>, _>>()?;
   let mut full = Header::new(id, 1, 100, &"n".repeat(256), &"c".repeat(512));
   full.description = Some("d".repeat(16 * 1024));
   full.signers = (0..64)
@@ -442,20 +444,18 @@ fn a_head_holds_a_branch_of_every_signer_and_revoked_signer() -> TestResult {
     })
     .collect();
   full.revoked = (64..128)
-    .map(|n| Revoked {
-      key: PublicKey::of(&key(&name(n))).id(),
-      last_seq: 1,
+    .map(|n| {
+      Ok(Revoked {
+        key: PublicKey::of(&key(&name(n))).id(),
+        kept: Kept::Root(roots[n].hash()?),
+      })
     })
-    .collect();
+    .collect::<Result<_, CatalogError>>()?;
   let chain = HeaderChain {
     genesis: genesis.clone(),
     headers: vec![full.clone().sign(&key("owner"))?],
     resets: vec![],
   };
-  let mut store = MemoryNodes::new();
-  let roots = (0..128)
-    .map(|n| Branch::<Record>::new().commit(&mut store, &key(&name(n)), id, 1, 100))
-    .collect::<Result<Vec<_>, _>>()?;
   let head = CatalogHead::new(&chain.verify()?, genesis, &roots);
   assert_eq!(head.roots.len(), 128);
   assert_eq!(CatalogHead::decode(&head.encode()?)?, head);

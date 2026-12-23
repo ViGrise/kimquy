@@ -294,9 +294,6 @@ impl Api {
         key: key_id(&key)?,
         discard,
       }),
-      Call::RotateOwner { catalog } => self.sign(Request::RotateOwner {
-        catalog: catalog_id(&catalog)?,
-      }),
       Call::Review { catalog } => {
         let catalog = catalog_id(&catalog)?;
         match self.ask(&Request::Review { catalog })? {
@@ -323,10 +320,15 @@ impl Api {
           _ => Err(unexpected()),
         }
       }
-      Call::RequestOwner { catalog, out } => {
+      Call::RequestOwner {
+        catalog,
+        out,
+        recovery_out,
+      } => {
         let request = Request::RequestOwner {
           catalog: catalog_id(&catalog)?,
           out: path(&out)?,
+          next_recovery_out: path(&recovery_out)?,
         };
         match self.ask(&request)? {
           Reply::Key(key) => Ok(json!({ "key": key.to_string() })),
@@ -337,10 +339,12 @@ impl Api {
         catalog,
         request,
         key,
+        recovery,
       } => self.sign(Request::TransferOwner {
         catalog: catalog_id(&catalog)?,
         request: path(&request)?,
         key: key_id(&key)?,
+        recovery: path(&recovery)?,
       }),
       Call::RecoverCatalog {
         catalog,

@@ -794,7 +794,7 @@ test("new files of a locked catalog are approved as the page showed them", async
   )
 })
 
-test("a catalog goes to a new owner only with its request and its key", async () => {
+test("a catalog goes to a new owner only with its request, its key and the recovery key", async () => {
   const [client, asked] = recording({ desktop: false })
   show(client, `/catalog/${OWN}/about`)
   fireEvent.click(await screen.findByRole("button", { name: "Hand it over" }))
@@ -807,12 +807,17 @@ test("a catalog goes to a new owner only with its request and its key", async ()
   fireEvent.change(dialog.getByLabelText("Key the new owner told you"), {
     target: { value: "ab".repeat(32) },
   })
+  expect(submit.disabled).toBe(true)
+  fireEvent.change(dialog.getByLabelText("Recovery key"), {
+    target: { value: "/media/usb/recovery.key" },
+  })
   fireEvent.click(submit)
   await waitFor(() =>
     expect(sent(asked, "transferOwner")).toEqual({
       catalog: OWN,
       request: "/tmp/owner.request",
       key: "ab".repeat(32),
+      recovery: "/media/usb/recovery.key",
     }),
   )
 })
@@ -825,11 +830,15 @@ test("asking to own a catalog shows the key its owner compares", async () => {
   fireEvent.change(dialog.getByLabelText("Where to write the request"), {
     target: { value: "/tmp/owner.request" },
   })
+  fireEvent.change(dialog.getByLabelText("Where to write the next recovery key"), {
+    target: { value: "/tmp/next.key" },
+  })
   fireEvent.click(dialog.getByRole("button", { name: "Write the request" }))
   expect(await screen.findByText("3f".repeat(32))).toBeTruthy()
   expect(sent(asked, "requestOwner")).toEqual({
     catalog: "01".repeat(32),
     out: "/tmp/owner.request",
+    recoveryOut: "/tmp/next.key",
   })
 })
 

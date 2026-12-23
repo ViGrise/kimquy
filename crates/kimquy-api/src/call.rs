@@ -161,11 +161,6 @@ pub enum Call {
     #[serde(default)]
     discard: bool,
   },
-  /// Gives a catalog this node owns a new owner key.
-  RotateOwner {
-    /// The catalog.
-    catalog: String,
-  },
   /// Asks to own a catalog that another node owns. Answers with the key that
   /// asks, for its owner to compare.
   RequestOwner {
@@ -173,6 +168,8 @@ pub enum Call {
     catalog: String,
     /// New file for the request, on the node's machine.
     out: String,
+    /// New file for the next recovery key, on the node's machine.
+    recovery_out: String,
   },
   /// Hands a catalog this node owns to the node that made a request.
   TransferOwner {
@@ -182,8 +179,10 @@ pub enum Call {
     request: String,
     /// The KeyID the new owner told.
     key: String,
+    /// The file of the recovery key, on the node's machine.
+    recovery: String,
   },
-  /// Takes a catalog back with its recovery key.
+  /// Gives a catalog a new owner key on this node with its recovery key.
   RecoverCatalog {
     /// The catalog.
     catalog: String,

@@ -5,6 +5,7 @@ import type {
   FolderPage,
   ListedCatalog,
   NewCatalog,
+  OwnerRequestFiles,
   SignedChanges,
   WaitingFiles,
 } from "@/services/catalogs/catalogs.type"
@@ -58,7 +59,7 @@ export interface Calls extends SignedCalls {
   signerKey: [{ catalog: string }, { key: string }]
   review: [{ catalog: string }, WaitingFiles]
   approve: [{ catalog: string; version: string; files?: string[] }, { approved: number }]
-  requestOwner: [{ catalog: string; out: string }, { key: string }]
+  requestOwner: [{ catalog: string } & OwnerRequestFiles, { key: string }]
   createCatalog: [NewCatalog, { id: string }]
   publishFile: [NewFile, { content: string }]
   folders: [undefined, Folder[]]

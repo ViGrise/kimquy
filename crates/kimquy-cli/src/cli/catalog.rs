@@ -100,35 +100,42 @@ pub fn catalog(store: &Path, config_path: &Path, command: CatalogCommand) -> Res
       files,
       version,
     } => super::updates::approve(store, config_path, catalog, &files, version.as_deref()),
-    CatalogCommand::RotateOwner { catalog } => {
-      change(store, config_path, Request::RotateOwner { catalog })?;
-      eprintln!("catalog {catalog} has a new owner key");
-      Ok(())
-    }
-    CatalogCommand::RequestOwner { catalog, out } => {
+    CatalogCommand::RequestOwner {
+      catalog,
+      out,
+      new_recovery_key_out,
+    } => {
       let request = Request::RequestOwner {
         catalog,
         out: absolute(&out)?,
+        next_recovery_out: absolute(&new_recovery_key_out)?,
       };
       let Reply::Key(key) = change(store, config_path, request)? else {
         return Err("the node sent no key".into());
       };
       println!("{key}");
       eprintln!(
-        "send {} to the owner, and tell them this KeyID another way, such as by telephone",
-        out.display()
+        "send {} to the owner, and tell them this KeyID another way, such as by telephone\nonce the catalog is yours, {} is its recovery key; move it offline",
+        out.display(),
+        new_recovery_key_out.display()
       );
       Ok(())
     }
-    CatalogCommand::Transfer { catalog, to, key } => {
+    CatalogCommand::Transfer {
+      catalog,
+      to,
+      key,
+      recovery_key,
+    } => {
       let request = Request::TransferOwner {
         catalog,
         request: absolute(&to)?,
         key,
+        recovery: absolute(&recovery_key)?,
       };
       change(store, config_path, request)?;
       eprintln!(
-        "catalog {catalog} belongs to {key}\ngive the new owner the recovery key and keep no copy: whoever has it can take the catalog\nto keep serving its files, follow it with space: kimquy catalog follow {catalog}"
+        "catalog {catalog} belongs to {key}\nyour recovery key is spent, and the new owner holds the next one; destroy every copy of yours\nto keep serving its files, follow it with space: kimquy catalog follow {catalog}"
       );
       Ok(())
     }

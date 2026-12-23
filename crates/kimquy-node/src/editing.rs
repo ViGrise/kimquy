@@ -5,12 +5,13 @@ use std::fs;
 use std::path::Path;
 
 use kimquy_catalog::{
-  BranchRoot, CatalogHead, CatalogId, Header, HeaderChain, KeyId, PublicKey, PublisherParams,
+  BranchRoot, CatalogHead, CatalogId, Header, HeaderChain, Kept, KeyId, PublicKey, PublisherParams,
   Revoked, Signer, SigningKey,
 };
 
 use crate::ownership::{
-  find_key, owner_key, read_key, signer_key_path, verified_head, write_secret,
+  find_key, kept_root, name_kept_roots, owner_key, read_key, signer_key_path, verified_head,
+  write_secret,
 };
 use crate::publish::now;
 use crate::{Catalogs, NodeError};
@@ -107,7 +108,7 @@ fn update_header(
   change(&mut header, &verified.owner, &roots)?;
   header.seq += 1;
   header.time = now().max(header.time);
-  header.successor = None;
+  name_kept_roots(&mut header, &roots)?;
   let mut headers = head.headers;
   headers.push(header.sign(&owner)?);
   let after = HeaderChain {
@@ -213,15 +214,17 @@ pub(crate) fn revoke_signer(
     }
     if key == *owner {
       return Err(NodeError::Refused(
-        "the owner key cannot be revoked; kimquy catalog rotate-owner replaces it".into(),
+        "the owner key cannot be revoked; kimquy catalog recover replaces it".into(),
       ));
     }
     header.signers.retain(|signer| signer.key != key);
     header.revoked.push(Revoked {
       key,
-      last_seq: version_of(roots, &key)
-        .filter(|_| !discard)
-        .unwrap_or_default(),
+      kept: if discard {
+        Kept::Nothing
+      } else {
+        kept_root(roots, &key)?
+      },
     });
     Ok(())
   })

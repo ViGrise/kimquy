@@ -7,6 +7,7 @@ import type {
   FolderPage,
   ListedCatalog,
   NewCatalog,
+  OwnerRequestFiles,
   WaitingFiles,
 } from "./catalogs.type"
 
@@ -56,8 +57,8 @@ export const approveFiles = (
 export const requestOwner = (
   client: Client,
   catalog: string,
-  out: string,
-): Promise<{ key: string }> => client.call("requestOwner", { catalog, out })
+  files: OwnerRequestFiles,
+): Promise<{ key: string }> => client.call("requestOwner", { catalog, ...files })
 
 export const signerKey = (client: Client, catalog: string): Promise<{ key: string }> =>
   client.call("signerKey", { catalog })

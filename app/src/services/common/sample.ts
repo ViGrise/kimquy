@@ -533,7 +533,6 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
     editCatalog: () => signed,
     addSigner: () => signed,
     revokeSigner: () => signed,
-    rotateOwner: () => signed,
     review: () => ({
       version: id(70),
       total: 2,

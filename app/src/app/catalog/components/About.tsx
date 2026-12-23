@@ -11,12 +11,10 @@ import {
   RecoverDialog,
   RequestOwnerDialog,
   RevokeDialog,
-  RotateDialog,
   TransferDialog,
 } from "./dialogs"
 
-type Open =
-  "edit" | "add" | "ask" | "rotate" | "transfer" | "request" | "recover" | Signer | undefined
+type Open = "edit" | "add" | "ask" | "transfer" | "request" | "recover" | Signer | undefined
 
 /** What a catalog says about itself and who publishes in it, with what this node may change. */
 export function About({ catalog }: { catalog: Catalog }) {
@@ -45,7 +43,7 @@ export function About({ catalog }: { catalog: Catalog }) {
           {owned ? (
             <>
               <Button onClick={() => setOpen("edit")}>{t("catalog.about.edit")}</Button>
-              <Button onClick={() => setOpen("rotate")}>{t("catalog.about.rotate")}</Button>
+              <Button onClick={() => setOpen("recover")}>{t("catalog.about.rotate")}</Button>
               <Button onClick={() => setOpen("transfer")}>{t("catalog.about.transfer")}</Button>
             </>
           ) : (
@@ -97,12 +95,13 @@ export function About({ catalog }: { catalog: Catalog }) {
       {open === "edit" && <EditDialog catalog={catalog.id} details={details.data} close={close} />}
       {open === "add" && <AddSignerDialog catalog={catalog.id} close={close} />}
       {open === "ask" && <AskDialog catalog={catalog.id} close={close} />}
-      {open === "rotate" && <RotateDialog catalog={catalog.id} close={close} />}
       {open === "transfer" && <TransferDialog catalog={catalog.id} close={close} />}
       {open === "request" && (
         <RequestOwnerDialog catalog={catalog.id} name={about.name} close={close} />
       )}
-      {open === "recover" && <RecoverDialog catalog={catalog.id} name={about.name} close={close} />}
+      {open === "recover" && (
+        <RecoverDialog catalog={catalog.id} name={about.name} owned={owned} close={close} />
+      )}
       {typeof open === "object" && (
         <RevokeDialog catalog={catalog.id} signer={open} close={close} />
       )}

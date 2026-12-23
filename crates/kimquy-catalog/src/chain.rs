@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::{BranchRoot, CatalogError, CatalogId, Genesis, Header, KeyId, Reset};
 
-/// What a node has collected about one catalog: the genesis, headers
-/// (handoff headers included) and recovery resets. Entries from several peers
+/// What a node has collected about one catalog: the genesis, headers and
+/// recovery resets. Entries from several peers
 /// may be put together; [`HeaderChain::verify`] keeps the ones that count.
 #[derive(Debug, Clone)]
 pub struct HeaderChain {
@@ -32,8 +32,6 @@ pub struct VerifiedCatalog {
   pub recovery: KeyId,
   /// The resets that apply, in epoch order.
   pub resets: Vec<Reset>,
-  /// The handoff headers that apply after the last reset, in version order.
-  pub handoffs: Vec<Header>,
 }
 
 impl HeaderChain {
@@ -41,13 +39,11 @@ impl HeaderChain {
   ///
   /// Ownership starts with the genesis owner key. Resets apply in epoch
   /// order, each signed by the recovery key the previous epoch named, and
-  /// hand the catalog to a new owner from header version `seq + 1` on, so
-  /// nothing a stolen owner key signed afterwards counts. Within an epoch,
-  /// handoff headers apply in version order, each signed by the current owner
-  /// and accepted by its successor. The current header is the highest version
-  /// signed by the current owner, or the last handoff header when the
-  /// successor has not signed one yet. Ties between versions go to the
-  /// encoding with the higher hash, so every node picks the same header.
+  /// hand the catalog to a new owner from header version `seq + 1` on. An
+  /// owner key names no successor: whoever keeps a copy of a retired one could
+  /// name another at any time. The current header is the highest version that
+  /// the current owner signed. Ties between versions go to the encoding with
+  /// the higher hash, so every node picks the same header.
   pub fn verify(&self) -> Result<VerifiedCatalog, CatalogError> {
     let id = self.genesis.id()?;
     let mut owner = self.genesis.owner;
@@ -78,35 +74,15 @@ impl HeaderChain {
       applied_resets.push(reset.clone());
     }
 
-    let valid = |h: &&Header, owner: KeyId, from_seq: u64| {
-      h.catalog == id && h.owner.id() == owner && h.seq >= from_seq && h.verify_signature().is_ok()
-    };
-    let mut handoffs: Vec<&Header> = self
-      .headers
-      .iter()
-      .filter(|h| h.successor.is_some())
-      .collect();
-    handoffs.sort_by_cached_key(|h| (h.seq, encoding_hash(h.encode())));
-    let mut applied_handoffs: Vec<Header> = Vec::new();
-    for header in handoffs {
-      let Some(successor) = &header.successor else {
-        continue;
-      };
-      if valid(&header, owner, from_seq) && successor.verify(id, header.seq).is_ok() {
-        owner = successor.key.id();
-        from_seq = header.seq.saturating_add(1);
-        applied_handoffs.push(header.clone());
-      }
-    }
-
     let current = ranked(
-      self
-        .headers
-        .iter()
-        .filter(|h| h.successor.is_none() && valid(h, owner, from_seq)),
+      self.headers.iter().filter(|h| {
+        h.catalog == id
+          && h.owner.id() == owner
+          && h.seq >= from_seq
+          && h.verify_signature().is_ok()
+      }),
       |h| (h.seq, encoding_hash(h.encode())),
     )
-    .or(applied_handoffs.last())
     .ok_or_else(|| CatalogError::Chain("no header signed by the current owner key".into()))?;
 
     Ok(VerifiedCatalog {
@@ -116,7 +92,6 @@ impl HeaderChain {
       epoch,
       recovery,
       resets: applied_resets,
-      handoffs: applied_handoffs,
     })
   }
 }
@@ -131,7 +106,7 @@ impl VerifiedCatalog {
     let mut best: BTreeMap<KeyId, Vec<&BranchRoot>> = BTreeMap::new();
     for root in roots {
       if root.catalog == self.id
-        && self.header.allows_branch(&root.signer.id(), root.seq)
+        && self.header.allows_branch(root).unwrap_or(false)
         && root.verify_signature().is_ok()
       {
         best.entry(root.signer.id()).or_default().push(root);

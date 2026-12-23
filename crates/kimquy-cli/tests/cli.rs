@@ -123,11 +123,6 @@ fn a_publisher_creates_a_catalog_publishes_and_removes_a_file() -> TestResult {
   let files = stdout(&kimquy(&store, &config, &["catalog", "files", &catalog])?)?;
   assert!(files.trim().is_empty(), "{files}");
 
-  stdout(&kimquy(
-    &store,
-    &config,
-    &["catalog", "rotate-owner", &catalog],
-  )?)?;
   // The owner key is lost with the keys folder; the recovery key replaces it.
   fs::remove_dir_all(store.join("keys"))?;
   let next = recovery.with_file_name("next-recovery.key");
@@ -477,6 +472,7 @@ fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
     )
   };
   let catalog = create("content")?;
+  let recovery = home.path().join("content.key");
   let contact = ["catalog", "edit", &catalog, "--contact", "new@example.org"];
   run(&store, &contact)?;
   assert!(run(&store, &["catalog", "edit", &catalog]).is_err());
@@ -496,16 +492,19 @@ fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
 
   // Asking to own a catalog needs a node that knows it, and its owner needs no request.
   let request = home.path().join("owner.request");
+  let next = home.path().join("next-recovery.key");
   let ask = [
     "catalog",
     "request-owner",
     &catalog,
     "--out",
     request.to_str().ok_or("path")?,
+    "--new-recovery-key-out",
+    next.to_str().ok_or("path")?,
   ];
   assert!(run(&other, &ask).is_err());
   assert!(run(&store, &ask).is_err());
-  assert!(!request.exists());
+  assert!(!request.exists() && !next.exists());
   let reading_room = home.path().join("reading-room");
   let heads = |store: &Path| store.join("catalogs");
   copy_folder(&heads(&store), &heads(&reading_room))?;
@@ -518,6 +517,8 @@ fn an_owner_edits_a_catalog_and_shares_it_with_another_node() -> TestResult {
     request.to_str().ok_or("path")?,
     "--key",
     &key,
+    "--recovery-key",
+    recovery.to_str().ok_or("path")?,
   ];
   run(&store, &transfer)?;
   assert!(run(&store, &contact).is_err());

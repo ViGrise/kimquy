@@ -16,7 +16,7 @@ import {
   signerKey,
   unfollowCatalog,
 } from "./catalogs.service"
-import type { NewCatalog, SignedChanges } from "./catalogs.type"
+import type { NewCatalog, OwnerRequestFiles, SignedChanges } from "./catalogs.type"
 
 export const CATALOGS_QUERY_KEY = {
   LISTED: ["catalogs", "listed"] as const,
@@ -133,7 +133,9 @@ export function useApprove(catalog: string) {
 /** Asks to own a catalog: writes the request to a new file and answers with the key that asks. */
 export function useRequestOwner(catalog: string) {
   const client = useClient()
-  return useMutation({ mutationFn: (out: string) => requestOwner(client, catalog, out) })
+  return useMutation({
+    mutationFn: (files: OwnerRequestFiles) => requestOwner(client, catalog, files),
+  })
 }
 
 /** Makes or reads the key this node publishes with in a catalog. */

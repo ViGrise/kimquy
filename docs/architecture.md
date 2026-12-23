@@ -63,7 +63,7 @@ crates/kimquy-content/src/      ContentID, compression and frames, groups, chunk
 crates/kimquy-erasure/src/      Coding parameters, group encoding, file encoding, layout records
 crates/kimquy-store/src/store/  Store, index tables, shard sink, packs, whole files, reindex
 crates/kimquy-catalog/src/
-  header/                       Signed header; genesis, owner handoffs and resets
+  header/                       Signed header; genesis, owner requests and resets
   tree/                         Merkle search tree: nodes, node stores, build, queries and proofs, sync
 crates/kimquy-search/src/       Index schema, index updates, queries
 crates/kimquy-net/src/          Network, peers, fetch and audit handlers, provider, stream framing, relay server

@@ -75,6 +75,12 @@ impl BranchRoot {
     )?)
   }
 
+  /// The BLAKE3 hash of the encoded root, by which a header names the last
+  /// root of a revoked signer.
+  pub fn hash(&self) -> Result<[u8; 32], CatalogError> {
+    Ok(*blake3::hash(&self.encode()?).as_bytes())
+  }
+
   /// Decodes a signed root; see [`BranchRoot::verify_signature`].
   pub fn decode(bytes: &[u8]) -> Result<Self, CatalogError> {
     ensure(bytes.len() <= MAX_BRANCH_ROOT, || {
@@ -92,6 +98,9 @@ impl BranchRoot {
       signature: fields.bytes("signature")?,
     };
     closed(fields, "branch root")?;
+    ensure(root.seq > 0, || {
+      "the first version of a branch is version 1".into()
+    })?;
     Ok(root)
   }
 

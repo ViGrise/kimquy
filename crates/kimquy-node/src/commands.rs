@@ -141,18 +141,20 @@ impl Commands {
         .updates
         .approve(&self.config, catalog, version, &files)
         .map(Reply::Approved),
-      Request::RotateOwner { catalog } => publisher
-        .rotate_owner(catalog)
-        .map(|()| Reply::Catalog(catalog)),
-      Request::RequestOwner { catalog, out } => {
-        publisher.request_owner(catalog, &out).map(Reply::Key)
-      }
+      Request::RequestOwner {
+        catalog,
+        out,
+        next_recovery_out,
+      } => publisher
+        .request_owner(catalog, &out, &next_recovery_out)
+        .map(Reply::Key),
       Request::TransferOwner {
         catalog,
         request,
         key,
+        recovery,
       } => publisher
-        .transfer_owner(catalog, &request, key)
+        .transfer_owner(catalog, &request, key, &recovery)
         .map(|()| Reply::Catalog(catalog)),
       Request::RecoverCatalog {
         catalog,

@@ -140,7 +140,6 @@ fn check(places: &Places, host: &Elsewhere, work: &Path, base: &str, token: &str
   assert_eq!(details["signers"][1]["label"], "laptop");
   assert_eq!(details["signers"][0]["thisNode"], true);
   run("revokeSigner", json!({ "catalog": catalog, "key": other }))?;
-  run("rotateOwner", json!({ "catalog": catalog }))?;
   let next = work.join("next.key");
   run(
     "recoverCatalog",

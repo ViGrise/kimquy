@@ -226,21 +226,6 @@ export function AskDialog({ catalog, close }: { catalog: string; close: () => vo
   )
 }
 
-export function RotateDialog({ catalog, close }: { catalog: string; close: () => void }) {
-  const { t } = useTranslation()
-  const sign = useSign()
-  return (
-    <SignDialog
-      title={t("catalog.rotate.title")}
-      close={close}
-      submit={t("catalog.rotate.submit")}
-      action={() => sign("rotateOwner", { catalog }, t("catalog.rotate.done"))}
-    >
-      <p>{t("catalog.rotate.text")}</p>
-    </SignDialog>
-  )
-}
-
 /** Writes a request to own a catalog and shows the key its owner compares. */
 export function RequestOwnerDialog({
   catalog,
@@ -255,6 +240,7 @@ export function RequestOwnerDialog({
   const copy = useCopy()
   const { mutate, data, error, isPending } = useRequestOwner(catalog)
   const [out, setOut] = useState("")
+  const [next, setNext] = useState("")
   return (
     <Modal title={t("catalog.requestOwner.title")} close={close}>
       <div className='flex flex-col gap-3'>
@@ -279,12 +265,13 @@ export function RequestOwnerDialog({
               value={out}
               change={setOut}
             />
+            <NextRecovery name={name} value={next} change={setNext} />
             <div className='flex justify-end gap-2'>
               <Button onClick={close}>{t("common.cancel")}</Button>
               <Button
                 look='main'
-                disabled={!out.trim() || isPending}
-                onClick={() => mutate(out.trim())}
+                disabled={!out.trim() || !next.trim() || isPending}
+                onClick={() => mutate({ out: out.trim(), recoveryOut: next.trim() })}
               >
                 {t("catalog.requestOwner.submit")}
               </Button>
@@ -302,6 +289,7 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
   const sign = useSign()
   const [request, setRequest] = useState("")
   const [typed, setTyped] = useState("")
+  const [recovery, setRecovery] = useState("")
   const key = readId(typed)
   return (
     <SignDialog
@@ -309,11 +297,11 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
       close={close}
       look='danger'
       submit={t("catalog.transfer.submit")}
-      disabled={!request.trim() || !key}
+      disabled={!request.trim() || !key || !recovery.trim()}
       action={() =>
         sign(
           "transferOwner",
-          { catalog, request: request.trim(), key: key ?? "" },
+          { catalog, request: request.trim(), key: key ?? "", recovery: recovery.trim() },
           t("catalog.transfer.done"),
         )
       }
@@ -331,18 +319,52 @@ export function TransferDialog({ catalog, close }: { catalog: string; close: () 
         onChange={(e) => setTyped(e.target.value)}
         note={typed.trim() && !key ? t("common.follow.idInvalid") : t("catalog.transfer.keyNote")}
       />
+      <PathField
+        label={t("catalog.recover.key")}
+        kind='file'
+        value={recovery}
+        change={setRecovery}
+      />
       <p className='text-sm text-warn-ink'>{t("catalog.transfer.recovery")}</p>
     </SignDialog>
   )
 }
 
+/** Where the recovery key goes that counts from the next owner key on. */
+function NextRecovery({
+  name,
+  value,
+  change,
+}: {
+  name: string
+  value: string
+  change: (path: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <PathField
+        label={t("catalog.recover.next")}
+        kind='new'
+        name={t("catalog.recover.nextName", { name, ...AS_IS })}
+        value={value}
+        change={change}
+      />
+      <p className='text-sm text-muted'>{t("catalog.recover.nextNote")}</p>
+    </>
+  )
+}
+
+/** Gives a catalog a new owner key on this node, which may be the owner already. */
 export function RecoverDialog({
   catalog,
   name,
+  owned,
   close,
 }: {
   catalog: string
   name: string
+  owned: boolean
   close: () => void
 }) {
   const { t } = useTranslation()
@@ -351,9 +373,9 @@ export function RecoverDialog({
   const [next, setNext] = useState("")
   return (
     <SignDialog
-      title={t("catalog.recover.title")}
+      title={t(owned ? "catalog.rotate.title" : "catalog.recover.title")}
       close={close}
-      submit={t("catalog.recover.submit")}
+      submit={t(owned ? "catalog.rotate.submit" : "catalog.recover.submit")}
       disabled={!recovery.trim() || !next.trim()}
       action={() =>
         sign(
@@ -363,22 +385,15 @@ export function RecoverDialog({
         )
       }
     >
-      <p>{t("catalog.recover.text")}</p>
+      <p>{t(owned ? "catalog.rotate.text" : "catalog.recover.text")}</p>
       <PathField
         label={t("catalog.recover.key")}
         kind='file'
         value={recovery}
         change={setRecovery}
       />
-      <PathField
-        label={t("catalog.recover.next")}
-        kind='new'
-        name={t("catalog.recover.nextName", { name, ...AS_IS })}
-        value={next}
-        change={setNext}
-      />
-      <p className='text-sm text-muted'>{t("catalog.recover.nextNote")}</p>
-      <p className='text-sm text-warn-ink'>{t("catalog.recover.stolen")}</p>
+      <NextRecovery name={name} value={next} change={setNext} />
+      {!owned && <p className='text-sm text-warn-ink'>{t("catalog.recover.stolen")}</p>}
     </SignDialog>
   )
 }

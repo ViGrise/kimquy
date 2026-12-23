@@ -15,8 +15,8 @@ use common::{genesis, header, key, record, tombstone};
 use kimquy_catalog::tree::MemoryNodes;
 use kimquy_catalog::{
   BlockEntry, Branch, BranchRoot, CatalogHead, DirectoryEntry, Entry, Genesis, Header, HeaderChain,
-  Jurisdictions, License, OwnerRequest, PublicKey, PublisherParams, RemovalReason, Reset,
-  Successor,
+  Jurisdictions, Kept, License, OwnerRequest, PublicKey, PublisherParams, RemovalReason, Reset,
+  Revoked,
 };
 use kimquy_content::cbor::decode_canonical;
 use kimquy_erasure::CodingParams;
@@ -37,8 +37,6 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     healing_threshold: Some(36),
     ..PublisherParams::default()
   };
-  header.successor = Some(Successor::sign(&key("vector-owner-2"), id, 1)?);
-  let header = header.sign(&key("vector-owner"))?;
 
   let reset = Reset::sign(
     &key("vector-recovery"),
@@ -49,8 +47,6 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     PublicKey::of(&key("vector-recovery-2")).id(),
     1_900_000_000,
   )?;
-
-  let owner_request = OwnerRequest::sign(&key("vector-owner-2"), id, 1)?;
 
   let mut public_domain = record(1, 1_800_000_100);
   public_domain.license = License::PublicDomain {
@@ -76,6 +72,24 @@ fn actual() -> Result<Value, Box<dyn Error>> {
     id,
     3,
     1_800_000_300,
+  )?;
+
+  header.revoked = vec![
+    Revoked {
+      key: PublicKey::of(&key("vector-stolen")).id(),
+      kept: Kept::Nothing,
+    },
+    Revoked {
+      key: PublicKey::of(&key("vector-retired")).id(),
+      kept: Kept::Root([7; 32]),
+    },
+  ];
+  let header = header.sign(&key("vector-owner"))?;
+  let owner_request = OwnerRequest::sign(
+    &key("vector-owner-2"),
+    1,
+    PublicKey::of(&key("vector-recovery-2")).id(),
+    common::header(id, "vector-owner-2", 2, &["vector-owner-2"])?,
   )?;
 
   let listing = DirectoryEntry {
@@ -164,26 +178,23 @@ fn bytes(vectors: &Value, name: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 
 #[test]
 fn the_signatures_of_the_vectors_hold() -> Result<(), Box<dyn Error>> {
-  let vectors: Value = serde_json::from_str(&fs::read_to_string(path())?)?;
+  let vectors = read("catalog-v3.json")?;
   let genesis = Genesis::decode(&bytes(&vectors, "genesis")?)?;
-  let handoff = Header::decode(&bytes(&vectors, "header")?)?;
-  let reset = Reset::decode(&bytes(&vectors, "reset")?)?;
   let mut chain = HeaderChain {
     genesis,
-    headers: vec![handoff],
+    headers: vec![Header::decode(&bytes(&vectors, "header")?)?],
     resets: vec![],
   };
   let verified = chain.verify()?;
-  assert_eq!(verified.owner, PublicKey::of(&key("vector-owner-2")).id());
-  chain.resets.push(reset);
-  let mut taken_back = header(verified.id, "vector-owner-3", 2, &[])?;
-  taken_back.time += 1;
-  chain.headers.push(taken_back.sign(&key("vector-owner-3"))?);
+  chain
+    .resets
+    .push(Reset::decode(&bytes(&vectors, "reset")?)?);
+  let taken_back = header(verified.id, "vector-owner-3", 2, &[])?;
+  chain.headers.push(taken_back);
   assert_eq!(chain.verify()?.epoch, 1);
 
   let request = OwnerRequest::decode(&bytes(&vectors, "owner_request")?)?;
-  assert_eq!(request.catalog, verified.id);
-  assert_eq!(request.successor.key.id(), verified.owner);
+  assert_eq!(request.header.catalog, verified.id);
 
   let (_, roots) = CatalogHead::decode(&bytes(&vectors, "catalog_head")?)?.verify()?;
   assert_eq!(roots.len(), 1);
@@ -191,13 +202,39 @@ fn the_signatures_of_the_vectors_hold() -> Result<(), Box<dyn Error>> {
   Ok(())
 }
 
-fn path() -> PathBuf {
-  PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/catalog-v2.json")
+/// Catalogs whose header is of format 2 keep working, without the successor
+/// that such a header may name.
+#[test]
+fn a_header_of_format_2_still_counts_and_hands_nothing_over() -> Result<(), Box<dyn Error>> {
+  let vectors = read("catalog-v2.json")?;
+  let encoded = bytes(&vectors, "header")?;
+  let header = Header::decode(&encoded)?;
+  assert_eq!(header.encode()?, encoded);
+  let chain = HeaderChain {
+    genesis: Genesis::decode(&bytes(&vectors, "genesis")?)?,
+    headers: vec![header],
+    resets: vec![],
+  };
+  assert_eq!(
+    chain.verify()?.owner,
+    PublicKey::of(&key("vector-owner")).id()
+  );
+  let head = bytes(&vectors, "catalog_head")?;
+  let (_, roots) = CatalogHead::decode(&head)?.verify()?;
+  assert_eq!(roots.len(), 1);
+  Ok(())
+}
+
+fn read(name: &str) -> Result<Value, Box<dyn Error>> {
+  let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors");
+  Ok(serde_json::from_str(&fs::read_to_string(
+    folder.join(name),
+  )?)?)
 }
 
 #[test]
 fn catalog_vectors_match() -> Result<(), Box<dyn Error>> {
-  let expected: Value = serde_json::from_str(&fs::read_to_string(path())?)?;
+  let expected = read("catalog-v3.json")?;
   let actual = actual()?;
   let shown = || serde_json::to_string_pretty(&actual).unwrap_or_default();
   for name in [

@@ -61,9 +61,14 @@ impl License {
   /// Whether other nodes replicate this content by default (runtime invariant 3).
   ///
   /// `OwnWork` and `Unknown` stay on the publisher's node unless another
-  /// node's operator opts in.
+  /// node's operator opts in, and so does an expression with a word that
+  /// says as much, such as `Unknown` or `NOASSERTION`.
   pub fn auto_replicates_by_default(&self) -> bool {
-    matches!(self, License::Spdx(_) | License::PublicDomain { .. })
+    match self {
+      License::Spdx(id) => !id.split([' ', '(', ')']).any(is_reserved),
+      License::PublicDomain { .. } => true,
+      License::OwnWork | License::Unknown => false,
+    }
   }
 
   /// The identifier used on the wire and in config files.
@@ -175,6 +180,15 @@ impl License {
   }
 }
 
+/// Whether `word` of a license expression names no license others may rely
+/// on: a word for a license kind of its own in any case, or one by which SPDX
+/// says that nothing is known.
+fn is_reserved(word: &str) -> bool {
+  [PUBLIC_DOMAIN, OWN_WORK, UNKNOWN, "NONE", "NOASSERTION"]
+    .iter()
+    .any(|reserved| word.eq_ignore_ascii_case(reserved))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -191,6 +205,15 @@ mod tests {
     );
     assert!(!License::OwnWork.auto_replicates_by_default());
     assert!(!License::Unknown.auto_replicates_by_default());
+    for misspelled in [
+      "Unknown",
+      " unknown",
+      "licenseref-own-work",
+      "MIT OR UNKNOWN",
+    ] {
+      let license = License::Spdx(misspelled.into());
+      assert!(!license.auto_replicates_by_default(), "{misspelled}");
+    }
   }
 
   #[test]

@@ -1,14 +1,14 @@
-//! The keys of the catalogs a node publishes: creating a catalog, handing it
-//! to a new owner key, and taking it back with its recovery key.
+//! The keys of the catalogs a node publishes: creating a catalog, and giving it
+//! a new owner key on this node or another one, which its recovery key signs.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use kimquy_catalog::{
-  BranchRoot, CatalogHead, CatalogId, CatalogKind, Genesis, Header, HeaderChain, KeyId,
-  OwnerRequest, PublicKey, PublisherParams, Reset, Revoked, SECRET_KEY_LEN, Signer, SigningKey,
-  Successor, VerifiedCatalog,
+  BranchRoot, CatalogError, CatalogHead, CatalogId, CatalogKind, Genesis, Header, HeaderChain,
+  Kept, KeyId, OwnerRequest, PublicKey, PublisherParams, Reset, Revoked, SECRET_KEY_LEN, Signer,
+  SigningKey, VerifiedCatalog,
 };
 
 use crate::publish::now;
@@ -174,39 +174,19 @@ pub(crate) fn create(
   Ok(catalog)
 }
 
-/// Hands `catalog` to a new owner key, which takes the place of the old one
-/// in `store` and among the signers. What the old key published stays.
-pub(crate) fn rotate(
-  store: &Path,
-  catalogs: &Catalogs,
-  catalog: CatalogId,
-) -> Result<(), NodeError> {
-  let (_, verified, _) = verified_head(catalogs, catalog)?;
-  let owner = owner_key(store, &verified)?;
-  let next = SigningKey::generate()?;
-  let seq = verified.header.seq + 1;
-  let mut handoff = verified.header.clone();
-  handoff.seq = seq;
-  handoff.time = now().max(handoff.time);
-  handoff.successor = Some(Successor::sign(&next, catalog, seq)?);
-  take_over(
-    store,
-    catalogs,
-    &next,
-    Change::Handoff(Box::new(handoff.sign(&owner)?)),
-  )
-}
-
 /// Asks to own `catalog`: writes to the new file `out` what its owner needs
 /// to hand it over, and returns the KeyID of the key that asks, which waits in
-/// `store`. The request holds for the next version of the header.
+/// `store`. The recovery key that counts after the handover goes to the new
+/// file `next_recovery_out`. The request holds for the version of the catalog
+/// that `store` has.
 pub(crate) fn request(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
   out: &Path,
+  next_recovery_out: &Path,
 ) -> Result<KeyId, NodeError> {
-  let (_, verified, _) = verified_head(catalogs, catalog)?;
+  let (_, verified, roots) = verified_head(catalogs, catalog)?;
   if let Some(found) = find_key(store, &verified)?
     && PublicKey::of(&found.key).id() == verified.owner
   {
@@ -221,83 +201,138 @@ pub(crate) fn request(
     write_secret(&waiting, &SigningKey::generate()?.to_bytes())?;
   }
   let key = read_key(&waiting)?;
-  let request = OwnerRequest::sign(&key, catalog, verified.header.seq + 1)?;
+  let asking = PublicKey::of(&key).id();
+  let header = handed_over(&verified, &roots, asking)?.sign(&key)?;
+  let next_recovery = SigningKey::generate()?;
+  let request = OwnerRequest::sign(
+    &key,
+    verified.epoch + 1,
+    PublicKey::of(&next_recovery).id(),
+    header,
+  )?
+  .encode()?;
+  write_secret(next_recovery_out, &next_recovery.to_bytes())?;
   let mut file = fs::OpenOptions::new()
     .write(true)
     .create_new(true)
     .open(out)?;
-  file.write_all(&request.encode()?)?;
-  Ok(request.successor.key.id())
+  file.write_all(&request)?;
+  Ok(asking)
+}
+
+/// The first header of the new owner `next` of the catalog as `verified` has
+/// it: `next` may publish, and the key of the former owner may not, whose
+/// files stay.
+fn handed_over(
+  verified: &VerifiedCatalog,
+  roots: &[BranchRoot],
+  next: KeyId,
+) -> Result<Header, NodeError> {
+  let mut header = verified.header.clone();
+  header.seq += 1;
+  header.time = now().max(header.time);
+  header
+    .signers
+    .retain(|signer| signer.key != verified.owner && signer.key != next);
+  header.signers.insert(
+    0,
+    Signer {
+      key: next,
+      label: OWNER_LABEL.into(),
+    },
+  );
+  header.revoked.push(Revoked {
+    key: verified.owner,
+    kept: kept_root(roots, &verified.owner)?,
+  });
+  name_kept_roots(&mut header, roots)?;
+  Ok(header)
+}
+
+/// What stays of the branch of `key` when it may publish no more: the root it
+/// has among `roots`.
+pub(crate) fn kept_root(roots: &[BranchRoot], key: &KeyId) -> Result<Kept, CatalogError> {
+  let root = roots.iter().find(|root| root.signer.id() == *key);
+  root.map_or(Ok(Kept::Nothing), |root| Ok(Kept::Root(root.hash()?)))
+}
+
+/// Names the one root that stays of each revoked signer, which a header of
+/// format 2 gives as a range of versions.
+pub(crate) fn name_kept_roots(
+  header: &mut Header,
+  roots: &[BranchRoot],
+) -> Result<(), CatalogError> {
+  for revoked in &mut header.revoked {
+    if matches!(revoked.kept, Kept::UpTo(_)) {
+      revoked.kept = kept_root(roots, &revoked.key)?;
+    }
+  }
+  Ok(())
+}
+
+/// Reads the recovery key in the file `path`, which must be the one in effect.
+fn recovery_key(path: &Path, verified: &VerifiedCatalog) -> Result<SigningKey, NodeError> {
+  let key = read_key(path)?;
+  if PublicKey::of(&key).id() != verified.recovery {
+    return Err(NodeError::Refused(format!(
+      "{} is not the current recovery key of catalog {}: it belongs to another catalog, or it gave this one a new owner before",
+      path.display(),
+      verified.id
+    )));
+  }
+  Ok(key)
 }
 
 /// Hands `catalog` to the node that made the request in the file `request`,
-/// whose key must be `key`. One header names the new owner, lets it publish
-/// and stops the key of this node, whose files stay.
+/// whose key must be `key`, and spends the recovery key in the file
+/// `recovery` on it. The new owner holds the next one.
 pub(crate) fn transfer(
   store: &Path,
   catalogs: &Catalogs,
   catalog: CatalogId,
   request: &Path,
   key: KeyId,
+  recovery: &Path,
 ) -> Result<(), NodeError> {
   let (head, verified, roots) = verified_head(catalogs, catalog)?;
-  let owner = owner_key(store, &verified)?;
+  owner_key(store, &verified)?;
+  let recovery = recovery_key(recovery, &verified)?;
   let request = OwnerRequest::decode(&fs::read(request)?)?;
-  if request.catalog != catalog {
+  if request.header.catalog != catalog {
     return Err(NodeError::Refused(format!(
       "the request is for catalog {}",
-      request.catalog
+      request.header.catalog
     )));
   }
-  let asked = request.successor.key.id();
+  let asked = request.header.owner.id();
   if asked != key {
     return Err(NodeError::Refused(format!(
       "the request is of the key {asked}, not {key}: compare it with the person who takes the catalog"
     )));
   }
-  let seq = verified.header.seq + 1;
-  if request.seq != seq {
+  let expected = handed_over(&verified, &roots, asked)?;
+  if request.epoch != verified.epoch + 1 || !request.header.says_the_same(&expected)? {
     return Err(NodeError::Refused(
       "the catalog changed since the request was made; once the other node has the current version, it makes a new one".into(),
     ));
   }
-  let mut handoff = verified.header.clone();
-  handoff.seq = seq;
-  handoff.time = now().max(handoff.time);
-  handoff
-    .signers
-    .retain(|signer| signer.key != verified.owner);
-  handoff.signers.insert(
-    0,
-    Signer {
-      key: asked,
-      label: OWNER_LABEL.into(),
-    },
-  );
-  handoff.revoked.push(Revoked {
-    key: verified.owner,
-    last_seq: roots
-      .iter()
-      .find(|root| root.signer.id() == verified.owner)
-      .map_or(0, |root| root.seq),
-  });
-  handoff.successor = Some(request.successor);
-  let mut headers = head.headers;
-  headers.push(handoff.sign(&owner)?);
-  let after = HeaderChain {
-    genesis: head.genesis.clone(),
-    headers,
-    resets: head.resets,
-  }
-  .verify()?;
-  catalogs.merge_head(&CatalogHead::new(&after, head.genesis, &roots))?;
-  Ok(())
+  let reset = Reset::sign(
+    &recovery,
+    catalog,
+    request.epoch,
+    verified.header.seq,
+    asked,
+    request.next_recovery,
+    now(),
+  )?;
+  name_owner(catalogs, head, reset, request.header, &roots)
 }
 
-/// Takes `catalog` back with the recovery key in the file `recovery`: a new
-/// owner key takes the place of the old one and continues from the version of
-/// the catalog that `store` holds, with its other signers. The recovery key is spent, and the next one is
-/// written to the new file `next_recovery_out`.
+/// Gives `catalog` a new owner key on this node with the recovery key in the
+/// file `recovery`: it takes the place of the old one and continues from the
+/// version of the catalog that `store` holds, with its other signers. The
+/// recovery key is spent, and the next one is written to the new file
+/// `next_recovery_out`.
 pub(crate) fn recover(
   store: &Path,
   catalogs: &Catalogs,
@@ -305,15 +340,8 @@ pub(crate) fn recover(
   recovery: &Path,
   next_recovery_out: &Path,
 ) -> Result<(), NodeError> {
-  let (_, verified, _) = verified_head(catalogs, catalog)?;
-  let recovery_path = recovery;
-  let recovery = read_key(recovery_path)?;
-  if PublicKey::of(&recovery).id() != verified.recovery {
-    return Err(NodeError::Refused(format!(
-      "{} is not the current recovery key of catalog {catalog}: it belongs to another catalog, or it took this one back before",
-      recovery_path.display()
-    )));
-  }
+  let (head, verified, roots) = verified_head(catalogs, catalog)?;
+  let recovery = recovery_key(recovery, &verified)?;
   let owner = SigningKey::generate()?;
   let next_recovery = SigningKey::generate()?;
   let reset = Reset::sign(
@@ -325,8 +353,56 @@ pub(crate) fn recover(
     PublicKey::of(&next_recovery).id(),
     now(),
   )?;
+  let mut header = verified.header.clone();
+  header.seq = reset.seq + 1;
+  header.time = now().max(header.time);
+  header.signers.retain(|signer| signer.key != verified.owner);
+  header.signers.insert(0, owner_signer(&owner));
+  name_kept_roots(&mut header, &roots)?;
+  let header = header.sign(&owner)?;
+  // The new key signs the branch of the old one again as its own.
+  let own = roots
+    .iter()
+    .find(|root| root.signer.id() == verified.owner)
+    .map(|root| {
+      let trees = (root.records, root.tombstones);
+      BranchRoot::sign(&owner, catalog, 1, now(), trees)
+    })
+    .transpose()?;
+  let roots: Vec<_> = roots.into_iter().chain(own).collect();
+
+  // Both keys are on disk before the catalog names them.
   write_secret(next_recovery_out, &next_recovery.to_bytes())?;
-  take_over(store, catalogs, &owner, Change::Reset(reset))
+  let next = next_key_path(store, &catalog);
+  match fs::remove_file(&next) {
+    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+    _ => {}
+  }
+  write_secret(&next, &owner.to_bytes())?;
+  name_owner(catalogs, head, reset, header, &roots)?;
+  // The catalog may have changed hands since it was read.
+  let (_, kept, _) = verified_head(catalogs, catalog)?;
+  signing_key(store, &kept).map(|_| ())
+}
+
+/// Adds `reset` and `header`, the first of the owner it names, to `head`.
+fn name_owner(
+  catalogs: &Catalogs,
+  head: CatalogHead,
+  reset: Reset,
+  header: Header,
+  roots: &[BranchRoot],
+) -> Result<(), NodeError> {
+  let mut resets = head.resets;
+  resets.push(reset);
+  let after = HeaderChain {
+    genesis: head.genesis.clone(),
+    headers: vec![header],
+    resets,
+  }
+  .verify()?;
+  catalogs.merge_head(&CatalogHead::new(&after, head.genesis, roots))?;
+  Ok(())
 }
 
 fn owner_signer(owner: &SigningKey) -> Signer {
@@ -334,71 +410,4 @@ fn owner_signer(owner: &SigningKey) -> Signer {
     key: PublicKey::of(owner).id(),
     label: OWNER_LABEL.into(),
   }
-}
-
-/// What gives a catalog a new owner key.
-enum Change {
-  /// The last header of the old owner key.
-  Handoff(Box<Header>),
-  /// A reset by the recovery key.
-  Reset(Reset),
-}
-
-/// Signs the first header of `owner`, which `change` names and which takes
-/// the place of the old owner key among the signers, and the branch of the old
-/// owner key again as its own. The key is on disk before the catalog names it.
-fn take_over(
-  store: &Path,
-  catalogs: &Catalogs,
-  owner: &SigningKey,
-  change: Change,
-) -> Result<(), NodeError> {
-  let catalog = match &change {
-    Change::Handoff(header) => header.catalog,
-    Change::Reset(reset) => reset.catalog,
-  };
-  let (head, before, roots) = verified_head(catalogs, catalog)?;
-  let mut chain = HeaderChain {
-    genesis: head.genesis.clone(),
-    headers: head.headers.clone(),
-    resets: head.resets.clone(),
-  };
-  let mut header = before.header.clone();
-  match change {
-    Change::Handoff(handoff) => {
-      header.seq = handoff.seq + 1;
-      chain.headers.push(*handoff);
-    }
-    Change::Reset(reset) => {
-      header.seq = reset.seq + 1;
-      chain.resets.push(reset);
-    }
-  }
-  header.time = now().max(header.time);
-  header.successor = None;
-  header.signers.retain(|signer| signer.key != before.owner);
-  header.signers.insert(0, owner_signer(owner));
-  chain.headers.push(header.sign(owner)?);
-  let after = chain.verify()?;
-
-  let own = roots
-    .iter()
-    .find(|root| root.signer.id() == before.owner)
-    .map(|root| {
-      let trees = (root.records, root.tombstones);
-      BranchRoot::sign(owner, catalog, 1, now(), trees)
-    })
-    .transpose()?;
-  let changed = CatalogHead::new(&after, head.genesis, roots.iter().chain(&own));
-
-  let next = next_key_path(store, &catalog);
-  match fs::remove_file(&next) {
-    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-    _ => {}
-  }
-  write_secret(&next, &owner.to_bytes())?;
-  catalogs.merge_head(&changed)?;
-  // The catalog may have changed hands since it was read.
-  let (_, kept, _) = verified_head(catalogs, catalog)?;
-  signing_key(store, &kept).map(|_| ())
 }

@@ -13,13 +13,13 @@ use crate::{
 /// Largest encoded head, in bytes.
 pub const MAX_HEAD: usize = 1024 * 1024;
 
-/// The genesis, the resets and handoff headers that apply, the current
-/// header, and the current branch root of each signer.
+/// The genesis, the resets that apply, the current header, and the current
+/// branch root of each signer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogHead {
   /// The catalog's genesis.
   pub genesis: Genesis,
-  /// Resets and handoffs that apply, then the current header.
+  /// The current header.
   pub headers: Vec<Header>,
   /// Resets that apply.
   pub resets: Vec<Reset>,
@@ -34,13 +34,9 @@ impl CatalogHead {
     genesis: Genesis,
     roots: impl IntoIterator<Item = &'a BranchRoot>,
   ) -> Self {
-    let mut headers = verified.handoffs.clone();
-    if !headers.contains(&verified.header) {
-      headers.push(verified.header.clone());
-    }
     Self {
       genesis,
-      headers,
+      headers: vec![verified.header.clone()],
       resets: verified.resets.clone(),
       roots: verified.current_branches(roots),
     }

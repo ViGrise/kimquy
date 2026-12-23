@@ -170,17 +170,14 @@ pub enum Request {
     /// The files; all that wait when empty.
     files: Vec<ContentId>,
   },
-  /// Hands a catalog to a new owner key; see [`Publisher::rotate_owner`].
-  RotateOwner {
-    /// The catalog.
-    catalog: CatalogId,
-  },
   /// Asks to own a catalog; see [`Publisher::request_owner`].
   RequestOwner {
     /// The catalog.
     catalog: CatalogId,
     /// New file for the request.
     out: PathBuf,
+    /// New file for the recovery key that counts after the handover.
+    next_recovery_out: PathBuf,
   },
   /// Hands a catalog to another node; see [`Publisher::transfer_owner`].
   TransferOwner {
@@ -190,8 +187,10 @@ pub enum Request {
     request: PathBuf,
     /// The key that asks.
     key: KeyId,
+    /// The file of the recovery key of the catalog.
+    recovery: PathBuf,
   },
-  /// Takes a catalog back; see [`Publisher::recover_catalog`].
+  /// Gives a catalog a new owner key; see [`Publisher::recover_catalog`].
   RecoverCatalog {
     /// The catalog.
     catalog: CatalogId,
@@ -538,36 +537,52 @@ impl Publisher {
     editing::revoke_signer(&self.folder, &self.catalogs, catalog, key, discard)
   }
 
-  /// Hands `catalog` to a new owner key, which replaces the old one in the
-  /// store folder. What the node published stays in the catalog.
-  pub fn rotate_owner(&self, catalog: CatalogId) -> Result<(), NodeError> {
-    let _changing = lock(&self.changing);
-    ownership::rotate(&self.folder, &self.catalogs, catalog)
-  }
-
   /// Asks to own `catalog`, which another node owns: writes a request for its
   /// owner to the new file `out` and returns the KeyID of the key that asks.
-  /// The key stays in the store folder.
-  pub fn request_owner(&self, catalog: CatalogId, out: &Path) -> Result<KeyId, NodeError> {
+  /// The key stays in the store folder. The recovery key that counts once the
+  /// owner hands the catalog over goes to `next_recovery_out`, a new file the
+  /// operator moves offline.
+  pub fn request_owner(
+    &self,
+    catalog: CatalogId,
+    out: &Path,
+    next_recovery_out: &Path,
+  ) -> Result<KeyId, NodeError> {
     let _changing = lock(&self.changing);
-    ownership::request(&self.folder, &self.catalogs, catalog, out)
+    ownership::request(
+      &self.folder,
+      &self.catalogs,
+      catalog,
+      out,
+      next_recovery_out,
+    )
   }
 
   /// Hands `catalog`, which this node owns, to the node whose request is in
   /// the file `request` and whose key is `key`. This node can no longer
-  /// publish in it; what it published stays. The recovery key does not change.
+  /// publish in it; what it published stays. The recovery key in the file
+  /// `recovery` is spent, and the new owner holds the next one.
   pub fn transfer_owner(
     &self,
     catalog: CatalogId,
     request: &Path,
     key: KeyId,
+    recovery: &Path,
   ) -> Result<(), NodeError> {
     let _changing = lock(&self.changing);
-    ownership::transfer(&self.folder, &self.catalogs, catalog, request, key)
+    ownership::transfer(
+      &self.folder,
+      &self.catalogs,
+      catalog,
+      request,
+      key,
+      recovery,
+    )
   }
 
-  /// Takes `catalog` back after its owner key was lost or stolen, with the
-  /// recovery key in the file `recovery`. The catalog continues from the
+  /// Gives `catalog` a new owner key on this node, such as after the old one
+  /// was lost, stolen or read by someone who left, with the recovery key in
+  /// the file `recovery`. The catalog continues from the
   /// version this node holds, with a new owner key in the store folder in
   /// place of the old one. The recovery key is spent; the next one goes to
   /// `next_recovery_out`, a new file the operator moves offline.

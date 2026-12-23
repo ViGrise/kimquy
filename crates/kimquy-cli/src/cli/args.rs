@@ -323,12 +323,6 @@ pub enum CatalogCommand {
     #[arg(long)]
     audits_per_day: Option<u32>,
   },
-  /// Hands a catalog this node publishes to a new owner key, such as when
-  /// people who could read the old one leave. What it lists stays.
-  RotateOwner {
-    /// The catalog, as 64 hexadecimal digits.
-    catalog: CatalogId,
-  },
   /// Asks to own a catalog that another node owns. Writes a request to a file
   /// for its owner and prints the KeyID of this node's new key. Send the owner
   /// the file, and tell them the KeyID another way, such as by telephone.
@@ -338,11 +332,15 @@ pub enum CatalogCommand {
     /// New file for the request. It holds no secret.
     #[arg(long)]
     out: PathBuf,
+    /// New file for the recovery key that counts once the catalog is yours.
+    /// Move it offline.
+    #[arg(long)]
+    new_recovery_key_out: PathBuf,
   },
   /// Hands a catalog this node owns to the node that made a request with
   /// kimquy catalog request-owner. What it lists stays; this node can no
-  /// longer publish in it. The recovery key does not change: whoever has it
-  /// can still take the catalog.
+  /// longer publish in it. This spends the recovery key, and the new owner
+  /// holds the next one.
   Transfer {
     /// The catalog, as 64 hexadecimal digits.
     catalog: CatalogId,
@@ -353,9 +351,13 @@ pub enum CatalogCommand {
     /// printed it.
     #[arg(long)]
     key: KeyId,
+    /// The file of the recovery key of the catalog.
+    #[arg(long)]
+    recovery_key: PathBuf,
   },
-  /// Takes a catalog back with its recovery key after the owner key was lost
-  /// or stolen. It continues from the version this node holds, with a new
+  /// Gives a catalog a new owner key on this node with its recovery key: after
+  /// the old one was lost or stolen, or when people who could read it leave.
+  /// The catalog continues from the version this node holds, with a new
   /// owner key on this node; what a stolen key signs after that version no
   /// longer counts. Its other signers stay.
   Recover {

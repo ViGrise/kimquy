@@ -11,7 +11,7 @@ This document specifies every Kimquy format that is written to disk for other no
 - **Extension keys:** a map key that starts with `x-` is an extension. Maps marked *open* keep extension entries they do not know and write them back unchanged; any other unknown key is an error. Maps marked *closed* refuse every key not listed here, because a key one node ignores could change what another node does.
 - **Signatures** cover a structure without its `signature` field, encoded as above, together with a `domain`, the ASCII string named for each structure. The signature is then added to the map as `signature`. There are two kinds:
   - **Node signatures** (address records, holder records, ratings): Ed25519 over the bytes `domain ‖ canonical(unsigned map)`, verified with the strict rules of `ed25519-dalek`'s `verify_strict` (canonical encodings, no small-order keys).
-  - **Catalog signatures** (headers, successors, resets, branch roots): Composite ML-DSA of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073) with `id-MLDSA65-Ed25519-SHA512`, over the message `canonical(unsigned map)` with `domain` as the context `ctx`. Both parts must verify, the Ed25519 part by the strict rules above. Vector: `tests/vectors/composite-mldsa65-ed25519.json`, from the RFC.
+  - **Catalog signatures** (headers, owner requests, resets, branch roots): Composite ML-DSA of [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073) with `id-MLDSA65-Ed25519-SHA512`, over the message `canonical(unsigned map)` with `domain` as the context `ctx`. Both parts must verify, the Ed25519 part by the strict rules above. Vector: `tests/vectors/composite-mldsa65-ed25519.json`, from the RFC.
 - **Size limits** are part of the format: a structure over its limit is refused.
 
 ## 2. Content
@@ -58,7 +58,7 @@ A chunk proof shows that 1 KiB chunk `i` of an object belongs to the object whos
 
 ## 3. Catalogs
 
-The genesis, headers, resets, branch roots and catalog heads carry `format` 2. Vectors: `tests/vectors/catalog-v2.json`. ML-DSA signatures differ each time the same bytes are signed, so an implementation matches a signed vector when everything but the signature is equal and the signature in the vector verifies.
+The genesis, resets, branch roots and catalog heads carry `format` 2, headers and owner requests `format` 3. Vectors: `tests/vectors/catalog-v3.json`, and `catalog-v2.json` with a header of format 2. ML-DSA signatures differ each time the same bytes are signed, so an implementation matches a signed vector when everything but the signature is equal and the signature in the vector verifies.
 
 ### Keys, genesis and CatalogID
 
@@ -69,35 +69,38 @@ The genesis, headers, resets, branch roots and catalog heads carry `format` 2. V
 
 ### Header
 
-The header is an open map signed by the current owner key with the domain `kimquy-catalog-header-v2`, at most 256 KiB:
+The header is an open map signed by the current owner key with the domain `kimquy-catalog-header-v3`, at most 256 KiB:
 
 | Key | Value |
 | --- | --- |
-| `format`, `catalog`, `owner` | 2; the CatalogID; the public key of the owner, which signs |
+| `format`, `catalog`, `owner` | 3; the CatalogID; the public key of the owner, which signs |
 | `seq`, `time` | version, starting at 1; seconds since the Unix epoch |
 | `kind` | `"directory"` or `"blocklist"`; absent for a content catalog |
 | `name`, `contact` | text, at most 256 and 512 bytes |
 | `description`, `homepage` | optional text, at most 16 KiB and 2 KiB |
 | `languages` | optional array of BCP 47 tags |
 | `signers` | optional array of closed maps `{key, label}`: the KeyIDs of the keys allowed to publish a branch, at most 64 |
-| `revoked` | optional array of closed maps `{key, last_seq}`: the KeyID of a revoked signer and the last branch version of it that still counts, at most 64 |
+| `revoked` | optional array of closed maps `{key, root}`: the KeyID of a revoked signer and the BLAKE3 hash of the one branch root of it that still counts, signature included; without `root` nothing of it counts. At most 64 |
 | `defaults` | optional publisher parameters (below) |
-| `successor` | optional closed map `{key, signature}`: the public key of the next owner and its signature, with the domain `kimquy-catalog-successor-v2`, over the closed map `{catalog, seq}` of this header |
 | `signature` | the signature of the owner |
 
 **Publisher parameters** form a closed map whose keys are the option names: `coding.data`, `coding.parity`, `coding.block_size` (`"auto"`, or a block size in bytes), `healing.threshold`, `placement.max_share_per_country`, `placement.max_share_per_network` (percent, 1 to 100), `audits.per_holder_per_day`, `compression.codec` (`auto`, `none`, `zstd`), `compression.level`, `compression.min_saving` (percent), `bittorrent.create_torrent` (boolean). A healing threshold must lie above the data shard count and at most the total shard count of the coding in effect: in a header, the coding the map sets or the built-in 10+30; in a record, the coding of the file's layout record. A record is valid with any threshold of at least 2, and a reader that finds a threshold outside the range of the layout's coding uses the header's threshold if it fits, else 90% of the shards.
 
 ### Reset
 
-A reset (closed map, at most 8 KiB) replaces a lost or stolen owner key. Fields: `format`, `catalog`, `epoch` (1 for the first reset, one more for each), `seq` (the last header version made before the old owner key was lost), `owner` (the KeyID of the new owner key, from header version `seq + 1` on), `next_recovery` (the KeyID of the next recovery key), `recovery` (the public key of the recovery key that signs), `time`, `signature` with the domain `kimquy-catalog-reset-v2`. The KeyID of `recovery` must be the one in effect: that of the genesis for epoch 1, then the one the previous reset named. Of two resets with the same epoch, the one with the later `time` wins, then the one whose encoding has the higher BLAKE3 hash.
+A reset (closed map, at most 8 KiB) gives a catalog another owner key, and nothing else does. Fields: `format`, `catalog`, `epoch` (1 for the first reset, one more for each), `seq` (the last header version of the former owner), `owner` (the KeyID of the new owner key, from header version `seq + 1` on), `next_recovery` (the KeyID of the next recovery key), `recovery` (the public key of the recovery key that signs), `time`, `signature` with the domain `kimquy-catalog-reset-v2`. The KeyID of `recovery` must be the one in effect: that of the genesis for epoch 1, then the one the previous reset named. Of two resets with the same epoch, the one with the later `time` wins, then the one whose encoding has the higher BLAKE3 hash.
 
 ### Owner chain
 
-A verifier applies resets in epoch order, each checked against the recovery KeyID in effect, then headers in `seq` order. Each header must be signed by the owner key in effect; a header that names a successor hands ownership to that key from the next version on, and only when the successor's signature checks. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins.
+A verifier applies resets in epoch order, each checked against the recovery KeyID in effect. The current header is the one with the highest `seq` that the owner key in effect signed, above the `seq` of the last reset. Of two headers with the same version, the one whose encoding has the higher BLAKE3 hash wins. An owner key cannot name its successor: a verifier that sees the catalog for the first time could not tell what the key signed while it was in use from what a copy of it signed later.
+
+### Headers of format 2
+
+A verifier takes headers of format 2, signed with the domain `kimquy-catalog-header-v2`, so catalogs made before format 3 keep their CatalogID and their header until the owner signs another. In them an entry of `revoked` is `{key, last_seq}`, and every branch root of the key up to that version counts. Their optional `successor`, a map that named the next owner key, has no effect.
 
 ### Owner request
 
-A node that takes a catalog over gives its owner a file with an owner request (closed map, at most 8 KiB): `format`, `catalog`, `seq` (the header version that hands the catalog over), `key` (the public key of the next owner) and `signature`, the signature a `successor` carries. The owner's node checks the signature and that `seq` is one more than the version of the current header, and signs a header of that version with `key` and `signature` as its `successor`. The request is sent by the people involved, and no protocol carries it. Vector: `owner_request` in `tests/vectors/catalog-v2.json`.
+A node that takes a catalog over gives its owner a file with an owner request (closed map): `format`, `epoch` (that of the reset that hands the catalog over), `next_recovery` (the KeyID of the recovery key the new owner made), `header` (the encoded first header of the new owner, signed with its key) and `signature` by the same key with the domain `kimquy-catalog-owner-request-v3`. The header is the current one with the next `seq`, the new owner in place of the former one among the signers, and the former one among the revoked with its current branch root. The owner's node checks that the request holds for the catalog as it is, and signs a reset that names both keys. The request is sent by the people involved, and no protocol carries it.
 
 ### Entries
 
@@ -119,8 +122,8 @@ Each branch holds its entries and tombstones in two Merkle search trees keyed by
 
 ### Branch root and catalog head
 
-- **Branch root** (closed, at most 8 KiB): `format`, `catalog`, `signer` (the public key of the signer), `seq`, `time`, `records` (root hash of the records tree), `tombstones` (root hash of the tombstones tree), `signature` by the signer with the domain `kimquy-catalog-branch-v2`. The signer's KeyID must be named in the header in effect and not revoked for that version.
-- **Catalog head** (closed, at most 1 MiB): `format`, `genesis` (the genesis bytes), `headers` (the encoded headers that hand ownership to a successor, then the current header), `resets` (the encoded resets that apply) and `roots` (the encoded current branch root of each signer the current header allows). Two heads merge by verifying the owner chain of the union of their headers and resets, then keeping the current header, the handoffs, the resets that apply and the current roots of both.
+- **Branch root** (closed, at most 8 KiB): `format`, `catalog`, `signer` (the public key of the signer), `seq` (version, starting at 1), `time`, `records` (root hash of the records tree), `tombstones` (root hash of the tombstones tree), `signature` by the signer with the domain `kimquy-catalog-branch-v2`. The header in effect must name the signer's KeyID among its signers, or the hash of the root among its revoked signers.
+- **Catalog head** (closed, at most 1 MiB): `format`, `genesis` (the genesis bytes), `headers` (the encoded current header), `resets` (the encoded resets that apply) and `roots` (the encoded current branch root of each signer the current header allows). Two heads merge by verifying the owner chain of the union of their headers and resets, then keeping the current header, the resets that apply and the current roots of both.
 
 ## 4. Network
 

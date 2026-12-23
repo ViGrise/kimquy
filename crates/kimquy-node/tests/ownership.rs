@@ -1,5 +1,5 @@
-//! A catalog that gets a new owner key, by a handoff or by its recovery key,
-//! keeps what it lists, and its followers accept the new key alone.
+//! A catalog that gets a new owner key keeps what it lists, and its followers
+//! accept the new key alone.
 
 use std::error::Error;
 use std::fs;
@@ -63,11 +63,15 @@ async fn a_catalog_changes_its_owner_key_and_is_taken_back_from_a_thief() -> Tes
     .join("owner.key");
   let first_key = fs::read(&key_file)?;
 
-  publisher.publisher().rotate_owner(catalog)?;
+  let second = work.path().join("recovery-2.key");
+  publisher
+    .publisher()
+    .recover_catalog(catalog, &recovery, &second)?;
+  let recovery = second;
   let second_key = fs::read(&key_file)?;
   assert_ne!(first_key, second_key);
   publish(&publisher, catalog, &file("two.txt")?)?;
-  assert_eq!(seen(&publisher, catalog)?, (2, 0));
+  assert_eq!(seen(&publisher, catalog)?, (2, 1));
 
   // A follower takes the new owner key over the network.
   publisher.upkeep().await?;
@@ -81,10 +85,10 @@ async fn a_catalog_changes_its_owner_key_and_is_taken_back_from_a_thief() -> Tes
   )
   .await?;
   follower.upkeep().await?;
-  assert_eq!(seen(&follower, catalog)?, (2, 0));
+  assert_eq!(seen(&follower, catalog)?, (2, 1));
 
-  // A thief with a copy of the current key hands the catalog to itself on
-  // another store, and the follower hears of it.
+  // A thief with a copy of the current key publishes on another store, and
+  // the follower hears of it.
   let thief_store = tempfile::tempdir()?;
   let thief = node(
     thief_store.path(),
@@ -107,7 +111,6 @@ async fn a_catalog_changes_its_owner_key_and_is_taken_back_from_a_thief() -> Tes
     .join("owner.key");
   fs::create_dir_all(thief_key.parent().ok_or("no folder")?)?;
   fs::write(&thief_key, &second_key)?;
-  thief.publisher().rotate_owner(catalog)?;
   publish(&thief, catalog, &file("forged.txt")?)?;
   let stolen = thief.catalogs().head(&catalog)?.ok_or("no head")?;
   follower.catalogs().merge_head(&stolen)?;
@@ -127,7 +130,7 @@ async fn a_catalog_changes_its_owner_key_and_is_taken_back_from_a_thief() -> Tes
   publisher
     .publisher()
     .recover_catalog(catalog, &recovery, &next)?;
-  assert_eq!(seen(&publisher, catalog)?, (2, 1));
+  assert_eq!(seen(&publisher, catalog)?, (2, 2));
   publish(&publisher, catalog, &file("three.txt")?)?;
   let taken_back = publisher.catalogs().head(&catalog)?.ok_or("no head")?;
   follower.catalogs().merge_head(&taken_back)?;
@@ -154,7 +157,7 @@ async fn a_catalog_changes_its_owner_key_and_is_taken_back_from_a_thief() -> Tes
   publisher
     .publisher()
     .recover_catalog(catalog, &next, &unused)?;
-  assert_eq!(seen(&publisher, catalog)?, (3, 2));
+  assert_eq!(seen(&publisher, catalog)?, (3, 3));
 
   for node in [publisher, follower, thief] {
     node.shutdown().await?;
@@ -167,15 +170,18 @@ async fn a_new_owner_key_left_waiting_by_a_crash_is_put_in_place() -> TestResult
   let work = tempfile::tempdir()?;
   let store = tempfile::tempdir()?;
   let publisher = node(store.path(), "").await?;
+  let recovery = work.path().join("recovery.key");
   let catalog = publisher.publisher().create_catalog(
     "Sử thi",
     "takedown@example.org",
     Default::default(),
-    &work.path().join("recovery.key"),
+    &recovery,
   )?;
   let keys = store.path().join("keys").join(catalog.to_string());
   let old = fs::read(keys.join("owner.key"))?;
-  publisher.publisher().rotate_owner(catalog)?;
+  publisher
+    .publisher()
+    .recover_catalog(catalog, &recovery, &work.path().join("next.key"))?;
   // As if the node stopped after the catalog named the new key.
   fs::rename(keys.join("owner.key"), keys.join("owner-next.key"))?;
   fs::write(keys.join("owner.key"), old)?;
@@ -183,7 +189,7 @@ async fn a_new_owner_key_left_waiting_by_a_crash_is_put_in_place() -> TestResult
   let file = work.path().join("one.txt");
   fs::write(&file, "một\n")?;
   publish(&publisher, catalog, &file)?;
-  assert_eq!(seen(&publisher, catalog)?, (1, 0));
+  assert_eq!(seen(&publisher, catalog)?, (1, 1));
   assert!(!keys.join("owner-next.key").exists());
   publisher.shutdown().await?;
   Ok(())
@@ -247,11 +253,12 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   let work = tempfile::tempdir()?;
   let stores = [tempfile::tempdir()?, tempfile::tempdir()?];
   let old = node(stores[0].path(), "").await?;
+  let recovery = work.path().join("recovery.key");
   let catalog = old.publisher().create_catalog(
     "Thư viện",
     "old@example.org",
     PublisherParams::default(),
-    &work.path().join("recovery.key"),
+    &recovery,
   )?;
   publish(&old, catalog, &write(work.path(), "one.txt")?)?;
   old.upkeep().await?;
@@ -259,7 +266,9 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   new.upkeep().await?;
 
   let early = work.path().join("early.request");
-  let key = new.publisher().request_owner(catalog, &early)?;
+  let key = new
+    .publisher()
+    .request_owner(catalog, &early, &work.path().join("early.key"))?;
   // The catalog changes after the request, so the new owner asks again.
   let edit = |contact: &str| CatalogEdit {
     contact: Some(contact.into()),
@@ -271,13 +280,17 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   assert!(
     old
       .publisher()
-      .transfer_owner(catalog, &early, key)
+      .transfer_owner(catalog, &early, key, &recovery)
       .is_err()
   );
   old.upkeep().await?;
   new.upkeep().await?;
   let request = work.path().join("request");
-  assert_eq!(new.publisher().request_owner(catalog, &request)?, key);
+  let next = work.path().join("next.key");
+  assert_eq!(
+    new.publisher().request_owner(catalog, &request, &next)?,
+    key
+  );
   // Asking gives nothing yet, and a request of another key is refused.
   assert!(
     new
@@ -288,12 +301,21 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   assert!(
     old
       .publisher()
-      .transfer_owner(catalog, &request, KeyId([7; 32]))
+      .transfer_owner(catalog, &request, KeyId([7; 32]), &recovery)
       .is_err()
   );
   assert_ne!(owner_of(&old, catalog)?, key);
 
-  old.publisher().transfer_owner(catalog, &request, key)?;
+  // The owner key alone gives nothing away.
+  assert!(
+    old
+      .publisher()
+      .transfer_owner(catalog, &request, key, &next)
+      .is_err()
+  );
+  old
+    .publisher()
+    .transfer_owner(catalog, &request, key, &recovery)?;
   assert!(matches!(
     publish(&old, catalog, &write(work.path(), "late.txt")?),
     Err(NodeError::Refused(_))
@@ -307,7 +329,7 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
     .publisher()
     .edit_catalog(catalog, edit("new@example.org"))?;
   let two = publish(&new, catalog, &write(work.path(), "two.txt")?)?;
-  assert_eq!(seen(&new, catalog)?, (2, 0));
+  assert_eq!(seen(&new, catalog)?, (2, 1));
 
   // The former owner follows the catalog as any other node.
   let seed = new.network().invite()?;
@@ -320,7 +342,16 @@ async fn an_owner_hands_a_catalog_to_another_node() -> TestResult {
   .await?;
   old.upkeep().await?;
   assert_eq!(owner_of(&old, catalog)?, key);
-  assert_eq!(seen(&old, catalog)?, (2, 0));
+  assert_eq!(seen(&old, catalog)?, (2, 1));
+  // The recovery key of the former owner is spent, and the new owner has its own.
+  let unused = work.path().join("unused.key");
+  assert!(
+    old
+      .publisher()
+      .recover_catalog(catalog, &recovery, &unused)
+      .is_err()
+  );
+  new.publisher().recover_catalog(catalog, &next, &unused)?;
   let copy = work.path().join("copy.txt");
   old.read(two, &copy).await?;
   assert_eq!(fs::read(copy)?, fs::read(work.path().join("two.txt"))?);

@@ -9,7 +9,7 @@
 //! [`License`]; the field is never optional. See `docs/catalogs.md`.
 //!
 //! Every part is deterministic CBOR ([`kimquy_content::cbor`]) and is covered
-//! by the test vectors in `tests/vectors/catalog-v2.json`.
+//! by the test vectors in `tests/vectors/catalog-v2.json` and `catalog-v3.json`.
 
 mod branch;
 mod chain;
@@ -29,7 +29,7 @@ pub use chain::{HeaderChain, VerifiedCatalog};
 pub use directory::{BlockEntry, DirectoryEntry};
 pub use entry::Entry;
 pub use head::{CatalogHead, MAX_HEAD};
-pub use header::{CatalogKind, Genesis, Header, OwnerRequest, Reset, Revoked, Signer, Successor};
+pub use header::{CatalogKind, Genesis, Header, Kept, OwnerRequest, Reset, Revoked, Signer};
 pub use keys::{CatalogId, KeyId, PUBLIC_KEY_LEN, PublicKey, SECRET_KEY_LEN, SigningKey};
 pub use license::{Jurisdictions, License};
 pub use merge::{MergedView, Visible};
@@ -41,7 +41,9 @@ use std::fmt;
 use kimquy_content::cbor::CborError;
 use kimquy_content::write_hex;
 
-/// Version of the catalog format. Bump it with every change to the format.
+/// Version of the format of every catalog part but the header and the owner
+/// request, which have version 3. Bump the version of a part with every change
+/// to it.
 pub const CATALOG_FORMAT: u64 = 2;
 
 /// Errors from reading, verifying or building catalogs.
@@ -56,7 +58,7 @@ pub enum CatalogError {
   /// A key cannot be made or used.
   #[error("{0}")]
   Key(&'static str),
-  /// The headers, handoffs and resets do not form a valid owner chain.
+  /// The headers and resets do not form a valid owner chain.
   #[error("invalid owner chain: {0}")]
   Chain(String),
   /// A tree node is not available from the node source.
