@@ -250,7 +250,7 @@ A browser names files and folders by their path on the node's machine, sends its
 
 ### Publishing from another computer
 
-"Publish a file" in the desktop app and the web interface takes files and whole folders of the computer in front of the person, chosen or dropped. The web interface, and a desktop app that shows a remote node, also publish a file by its path on the node's machine. The button "Add files" beside a publish folder sends them into that folder.
+"Publish a file" in the desktop app and the web interface takes files and whole folders of the computer in front of the person, chosen or dropped. Files dropped anywhere on a page open it with the catalog the page shows, or with a choice of the node's own catalogs. The web interface, and a desktop app that shows a remote node, also publish a file by its path on the node's machine. The button "Add files" beside a publish folder sends them into that folder.
 
 - **Into a catalog:** the node keeps each file in the store and publishes it under its path in the chosen folder, below the folder of the catalog that the person names. All files of one go get the same license. A file that changes on the computer later is not published again; a publish folder on the node's machine is for files that change.
 - **Into a publish folder:** the node puts the files into the folder and publishes them as any other in it, under a license given with them or the folder's own. It never replaces a file that is there, and the folder must be writable for the node's account.

@@ -174,10 +174,13 @@ const CatalogChoice = (props: {
 export function FileDialog({
   catalogs,
   folder: first = "",
+  files: dropped = [],
   close,
 }: {
   catalogs: Catalog[]
   folder?: string
+  /** Files that are chosen already. */
+  files?: Chosen[]
   close: () => void
 }) {
   const { t } = useTranslation()
@@ -187,7 +190,7 @@ export function FileDialog({
   const [catalog, setCatalog] = useState(catalogs[0]?.id ?? "")
   const chosen = catalogs.find((one) => one.id === catalog)
   const [from, setFrom] = useState<"here" | "node">("here")
-  const [files, setFiles] = useState<Chosen[]>([])
+  const [files, setFiles] = useState(dropped)
   const [again, setAgain] = useState(false)
   const [file, setFile] = useState("")
   const [folder, setFolder] = useState(first)

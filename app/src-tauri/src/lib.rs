@@ -109,3 +109,23 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
   tray.build(app)?;
   Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+  use serde_json::Value;
+
+  /// The file of a system replaces the whole list of windows, so each one has
+  /// to leave dropped files to the page.
+  #[test]
+  fn every_system_leaves_dropped_files_to_the_page() -> Result<(), serde_json::Error> {
+    for file in [
+      include_str!("../tauri.conf.json"),
+      include_str!("../tauri.macos.conf.json"),
+      include_str!("../tauri.windows.conf.json"),
+    ] {
+      let config: Value = serde_json::from_str(file)?;
+      assert_eq!(config["app"]["windows"][0]["dragDropEnabled"], false);
+    }
+    Ok(())
+  }
+}

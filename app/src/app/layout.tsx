@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Outlet } from "react-router"
+import { DropToPublish } from "@/components/DropToPublish"
 import { RestartNodeButton } from "@/components/RestartNodeButton"
 import { UploadsPanel } from "@/components/UploadsPanel"
 import { WindowButtons, windowFrame } from "@/components/WindowButtons"
 import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
 import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
-import { useStrayDrops } from "@/hooks/useStrayDrops"
+import { useStrayDrops } from "@/hooks/useFileDrop"
 import { Sidebar } from "@/layouts/Sidebar"
 import { SignedOut } from "@/services/common/client"
 import { useNodeState, useOverview, useStartNode, useStatusRounds } from "@/services/node/node.hook"
@@ -65,6 +66,7 @@ export default function Layout() {
         <WaitingBanner running={running} />
         <Outlet />
         <UploadsPanel />
+        <DropToPublish catalogs={overview.data.catalogs} />
       </div>
     )
   }

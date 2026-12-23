@@ -1138,11 +1138,6 @@ test("files of this computer go to a catalog or a publish folder of the node", a
     fireEvent.change(screen.getByLabelText("Choose files", { selector: "input" }), {
       target: { files: [song, hidden] },
     })
-  // A file dropped beside the place for it does not take the page away.
-  const beside = new Event("drop", { bubbles: true, cancelable: true })
-  Object.assign(beside, { dataTransfer: { types: ["Files"] } })
-  fireEvent(document.body, beside)
-  expect(beside.defaultPrevented).toBe(true)
   // Leaving the system's dialog without a file keeps this one open.
   const input = screen.getByLabelText("Choose files", { selector: "input" })
   fireEvent(input, new Event("cancel", { bubbles: true }))
@@ -1166,6 +1161,65 @@ test("files of this computer go to a catalog or a publish folder of the node", a
   const order = sent(asked, "finishUploads") as { to: unknown; claim: unknown }
   expect(order.to).toEqual({ publishFolder: { path: "/home/library/publish", folder: "" } })
   expect(order.claim).toBeUndefined()
+})
+
+/** Drops files of the names on an element, and tells whether the page takes them. */
+function drop(on: Element, ...names: string[]) {
+  const items = names.map((name) => ({
+    webkitGetAsEntry: () => ({
+      name,
+      isFile: true,
+      fullPath: `/${name}`,
+      file: (done: (file: File) => void) => done(new File(["x"], name)),
+    }),
+  }))
+  const dataTransfer = { types: ["Files"], items, dropEffect: "" }
+  // The cursor tells while the files are over the page.
+  let taken = false
+  for (const type of ["dragover", "drop"]) {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    fireEvent(on, Object.assign(event, { dataTransfer }))
+    // The browser would leave the page and open the file otherwise.
+    expect(event.defaultPrevented).toBe(true)
+    if (type === "dragover") taken = dataTransfer.dropEffect === "copy"
+  }
+  return taken
+}
+
+test("files dropped anywhere on a page or a dialog are published", async () => {
+  const [client, asked] = recording()
+  show(client, `/catalog/${OWN}`)
+  await screen.findByRole("button", { name: "Publish a file" })
+  expect(drop(document.body, "a.txt")).toBe(true)
+  const dialog = await screen.findByRole("dialog", { name: "Publish a file", hidden: true })
+  expect(within(dialog).getByText("a.txt")).toBeTruthy()
+  expect(drop(document.body, "b.txt")).toBe(true)
+  await within(dialog).findByText("b.txt")
+  fireEvent.click(within(dialog).getByRole("button", { name: "Publish", hidden: true }))
+  await screen.findByText("The files are published.")
+  expect(sent(asked, "finishUploads")).toMatchObject({
+    to: { catalog: { id: OWN } },
+    files: [{ name: "a.txt" }, { name: "b.txt" }],
+  })
+})
+
+test("a node without a catalog of its own takes no dropped files, and keeps the page", async () => {
+  const sample = sampleClient()
+  const client: Client = {
+    ...sample,
+    call: async (method, params) => {
+      const answer = await sample.call(method, params)
+      if (method === "overview") {
+        const overview = answer as Overview
+        overview.catalogs = overview.catalogs.filter((catalog) => !catalog.published)
+      }
+      return answer
+    },
+  }
+  show(client, "/catalogs")
+  await screen.findByRole("heading", { name: "Catalogs", level: 1 })
+  expect(drop(document.body, "a.txt")).toBe(false)
+  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull()
 })
 
 test("a license is set for waiting files, and for a folder with what is in it", async () => {

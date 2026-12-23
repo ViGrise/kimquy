@@ -1,17 +1,18 @@
 import { twMerge } from "tailwind-merge"
-import { useRef, useState } from "react"
+import { useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { FileLabel } from "@/components/FileLabel"
 import { Button } from "@/components/ui"
+import { useFileDrop } from "@/hooks/useFileDrop"
 import { useClient } from "@/providers/ClientProvider"
 import type { Chosen } from "@/services/uploads/uploads.type"
-import { chosenFrom, droppedFrom, withMore } from "@/utils/chosen"
+import { chosenFrom, withMore } from "@/utils/chosen"
 import { size } from "@/utils/format"
 
 /** How many of the chosen files are named. */
 const SHOWN = 5
 
-/** Files and folders of this computer, chosen or dropped. */
+/** Files and folders of this computer, chosen or dropped anywhere on the window. */
 export function ChooseFiles({
   chosen,
   change,
@@ -23,7 +24,7 @@ export function ChooseFiles({
   const { keep, desktop } = useClient()
   const files = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
+  const over = useFileDrop((dropped) => change(withMore(chosen, dropped)))
   const bytes = chosen.reduce((sum, { file }) => sum + file.size, 0)
   const input = (label: string, ref: typeof files, isFolder: boolean) => (
     <input
@@ -44,16 +45,6 @@ export function ChooseFiles({
   return (
     <div className='flex flex-col gap-2'>
       <div
-        onDragOver={(event) => {
-          event.preventDefault()
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={async (event) => {
-          event.preventDefault()
-          setOver(false)
-          change(withMore(chosen, await droppedFrom(event.dataTransfer.items)))
-        }}
         className={twMerge(
           "flex flex-col items-center gap-2 border border-dashed border-line-strong p-4",
           over && "border-forest-500 bg-tint",
