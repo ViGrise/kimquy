@@ -196,7 +196,8 @@ function networkMap(): NetworkMap {
       nodes.set(key, { id: key, route, country, contact: true, files: 0, down: 0, up: 0 })
     }
   })
-  return { country: "VN", nodes: [...nodes.values()] }
+  const relays = [{ url: "https://relay.example.org/", country: "SG" }]
+  return { country: "VN", nodes: [...nodes.values()], relays }
 }
 
 const option = (

@@ -1,13 +1,15 @@
 import map from "@/assets/world-map.json"
-import type { MapNode } from "@/services/node/node.type"
+import type { MapNode, NetworkMap } from "@/services/node/node.type"
 
 export interface Point {
   x: number
   y: number
 }
 
-/** The nodes of a country, each a dot, or one mark for all when they are many. */
+/** The nodes of a country, each a dot, or one mark for all when they are many; or a relay with the nodes behind it. */
 export interface Cluster extends Point {
+  /** The URL of the relay. */
+  relay?: string
   country: string
   nodes: MapNode[]
   /** Whether this node is in it, at its middle. */
@@ -24,6 +26,7 @@ const DOTS = 7
 /** Between the middles of two dots. */
 const SPACING = 7
 const MARK = 11
+const RELAY = 13
 /** Between two clusters. */
 const GAP = 3
 const ROUNDS = 40
@@ -35,8 +38,12 @@ function onSpiral(n: number): Point {
   return { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance }
 }
 
-/** Places nodes by country, and moves the countries apart where their nodes would overlap. */
-export function clustersOf(nodes: MapNode[], home: string | null): Cluster[] {
+/** Places nodes by country, or at their relay, and moves apart what would overlap. */
+export function clustersOf(
+  nodes: MapNode[],
+  home: string | null,
+  relays: NetworkMap["relays"] = [],
+): Cluster[] {
   const byCountry = new Map<string, MapNode[]>(home ? [[home, []]] : [])
   for (const node of nodes) {
     if (!node.country) continue
@@ -64,6 +71,23 @@ export function clustersOf(nodes: MapNode[], home: string | null): Cluster[] {
         : MARK * (isHome ? 2 : 1),
       x: center[0],
       y: center[1],
+    })
+  }
+  for (const { url, country } of relays) {
+    const center = country && CENTERS[country]
+    const behind = nodes.filter((node) => node.route?.relay === url)
+    if (!center || behind.length === 0) continue
+    const [x, y] = center
+    clusters.push({
+      relay: url,
+      country,
+      nodes: behind,
+      home: false,
+      dots: [],
+      radius: RELAY,
+      x,
+      // Below the nodes of its country, not among them.
+      y: y + 1,
     })
   }
   for (let round = 0; round < ROUNDS; round++) {

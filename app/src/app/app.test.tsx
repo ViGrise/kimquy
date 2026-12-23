@@ -249,6 +249,15 @@ test("a node on the map leads to its transfers alone", async () => {
   expect(await screen.findByText("plates/Orchids of Annam.tar")).toBeTruthy()
 })
 
+test("peers behind a relay are counted at the relay, without places of their own", async () => {
+  const [client] = recording()
+  show(client, "/network")
+  const relay = await screen.findByRole("img", { name: "relay.example.org, Singapore" })
+  expect(relay.textContent).toBe("3")
+  fireEvent.focus(relay)
+  expect(await screen.findByText(/A relay with 3 peers behind it/)).toBeTruthy()
+})
+
 test("nodes of neighboring countries do not cover each other on the map", () => {
   const node = (country: string, i: number): MapNode => ({
     id: `${country}${i}`,

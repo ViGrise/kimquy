@@ -65,6 +65,8 @@ export interface NetworkMap {
   /** Where this node is; null without IP data or a direct address. */
   country: string | null
   nodes: MapNode[]
+  /** Relays that files move through, with the country of the relay itself. */
+  relays: { url: string; country: string | null }[]
 }
 
 export interface FileHealth {

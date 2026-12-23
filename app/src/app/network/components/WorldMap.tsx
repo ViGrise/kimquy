@@ -6,7 +6,7 @@ import map from "@/assets/world-map.json"
 import { useCountryName } from "@/components/Country"
 import { addressText } from "@/components/PeerAddress"
 import { peerTransfersPath } from "@/config/router"
-import type { MapNode } from "@/services/node/node.type"
+import type { MapNode, NetworkMap } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
 import { type Cluster, type Point, clustersOf, curve, halfway } from "../map"
 
@@ -23,6 +23,8 @@ interface Shown {
   at: Point
   nodes: MapNode[]
   country: string
+  /** The URL of the relay it stands for. */
+  relay?: string
 }
 
 interface Flow extends Shown {
@@ -40,7 +42,7 @@ function flowsOf(clusters: Cluster[]): Flow[] {
   return clusters.flatMap((cluster) => {
     const ends: [key: string, at: Point, nodes: MapNode[]][] = cluster.dots.length
       ? cluster.nodes.map((node, i) => [node.id, dotAt(cluster, i), [node]])
-      : [[cluster.country, markAt(cluster), cluster.nodes]]
+      : [[cluster.relay ?? cluster.country, markAt(cluster), cluster.nodes]]
     return ends.flatMap(([key, at, nodes]) =>
       (["down", "up"] as const).flatMap((direction) => {
         const bytes = sum(nodes, direction)
@@ -54,6 +56,7 @@ function flowsOf(clusters: Cluster[]): Flow[] {
             above: middle.y < (from.y + to.y) / 2,
             nodes,
             country: cluster.country,
+            relay: cluster.relay,
             path: curve(from, to),
             direction,
             rate: bytes,
@@ -160,11 +163,13 @@ const markAt = ({ x, y, home }: Cluster): Point => ({ x: home ? x + 15 : x, y })
 /** A map of the world with a dot for each node, and the traffic of this one as moving lines. */
 export function WorldMap({
   nodes,
+  relays,
   home,
   label,
   className,
 }: {
   nodes: MapNode[]
+  relays: NetworkMap["relays"]
   /** The country of this node. */
   home: string | null
   label: string
@@ -180,8 +185,9 @@ export function WorldMap({
       clustersOf(
         [...nodes].sort((a, b) => a.id.localeCompare(b.id)),
         home,
+        relays,
       ),
-    [nodes, home],
+    [nodes, home, relays],
   )
   const flows = flowsOf(clusters)
   const fastest = Math.max(1, ...flows.map((flow) => flow.rate))
@@ -199,16 +205,18 @@ export function WorldMap({
           at: dotAt(cluster, i),
           nodes: [node],
           country: cluster.country,
+          relay: undefined,
           open: openOf([node]),
         }))
       : cluster.nodes.length
         ? [
             {
-              key: cluster.country,
+              key: cluster.relay ?? cluster.country,
+              relay: cluster.relay,
               at: markAt(cluster),
               nodes: cluster.nodes,
               country: cluster.country,
-              open: undefined,
+              open: openOf(cluster.nodes),
             },
           ]
         : [],
@@ -216,10 +224,12 @@ export function WorldMap({
   const line = flows.find((flow) => flow.key === hovered)
   const shown: Shown | undefined = line ?? marks.find((mark) => mark.key === hovered)
   const files = shown?.nodes.reduce((total, node) => total + node.files, 0) ?? 0
-  const nameOf = ({ nodes: [first, ...others], country }: Shown) =>
-    first && others.length === 0
-      ? `${addressText(first.route) ?? first.id.slice(0, 12)}, ${countryName(country)}`
-      : `${countryName(country)}, ${t("network.map.nodes", { count: others.length + 1 })}`
+  const nameOf = ({ nodes: [first, ...others], country, relay }: Shown) =>
+    relay
+      ? `${addressText({ address: null, relay })}, ${countryName(country)}`
+      : first && others.length === 0
+        ? `${addressText(first.route) ?? first.id.slice(0, 12)}, ${countryName(country)}`
+        : `${countryName(country)}, ${t("network.map.nodes", { count: others.length + 1 })}`
 
   return (
     <div className={twMerge("relative", className)}>
@@ -263,7 +273,6 @@ export function WorldMap({
             ),
         )}
         {marks.map((mark) => {
-          const many = mark.nodes.length > 1
           return (
             <g
               key={mark.key}
@@ -279,23 +288,7 @@ export function WorldMap({
               onKeyDown={(event) => event.key === "Enter" && mark.open?.()}
               className={twMerge("map-mark", mark.open && "cursor-pointer")}
             >
-              {mark.key === hovered && (
-                <circle r={many ? 14 : 7.5} className='fill-forest-500/30' />
-              )}
-              <circle
-                r={many ? 10 : 3.4}
-                strokeWidth={1}
-                className='fill-forest-600 stroke-white'
-              />
-              {many && (
-                <text
-                  y={3.5}
-                  textAnchor='middle'
-                  className='fill-white font-sans text-[10px] font-semibold'
-                >
-                  {mark.nodes.length}
-                </text>
-              )}
+              <Mark count={mark.nodes.length} relay={!!mark.relay} active={mark.key === hovered} />
             </g>
           )
         })}
@@ -313,6 +306,11 @@ export function WorldMap({
             </span>
           )}
           <strong className='block font-semibold'>{nameOf(shown)}</strong>
+          {shown.relay && (
+            <span className='block text-xs text-relay'>
+              {t("network.map.relay", { count: shown.nodes.length })}
+            </span>
+          )}
           {shown.nodes[0]?.id.length === 64 && shown.nodes.length === 1 && (
             <code className='block text-xs text-muted'>{shown.nodes[0].id.slice(0, 24)}</code>
           )}
@@ -323,15 +321,56 @@ export function WorldMap({
                   ? rate(line.rate)
                   : `↓ ${rate(sum(shown.nodes, "down"))} ↑ ${rate(sum(shown.nodes, "up"))}`}
               </span>
-              <span className='block text-xs text-muted'>
-                {t("network.map.files", { count: files })}
-                {openOf(shown.nodes) && `. ${t("network.map.open")}`}
-              </span>
+              {/* Peers may share a file, so the files of several are not added up. */}
+              {shown.nodes.length === 1 && (
+                <span className='block text-xs text-muted'>
+                  {t("network.map.files", { count: files })}
+                  {openOf(shown.nodes) && `. ${t("network.map.open")}`}
+                </span>
+              )}
             </>
           )}
         </Tip>
       )}
     </div>
+  )
+}
+
+/** A dot for one node, a disc with their number for many, or a diamond in a turning ring for a relay. */
+function Mark({ count, relay, active }: { count: number; relay: boolean; active: boolean }) {
+  const number = (relay || count > 1) && (
+    <text
+      y={3.5}
+      textAnchor='middle'
+      className='pointer-events-none fill-white font-sans text-[10px] font-semibold'
+    >
+      {count}
+    </text>
+  )
+  if (relay) {
+    return (
+      <>
+        <circle r={9} className='map-ripple fill-relay' />
+        <circle r={active ? 15 : 13} className='fill-relay/15' />
+        <circle
+          r={13}
+          fill='none'
+          strokeWidth={1.6}
+          strokeDasharray='5.2 3 1.2 4.21'
+          className='map-orbit stroke-relay'
+        />
+        <path d='M0 -9.5L9.5 0L0 9.5L-9.5 0z' className='fill-relay stroke-white' />
+        {number}
+      </>
+    )
+  }
+  const many = count > 1
+  return (
+    <>
+      {active && <circle r={many ? 14 : 7.5} className='fill-forest-500/30' />}
+      <circle r={many ? 10 : 3.4} className='fill-forest-600 stroke-white' />
+      {number}
+    </>
   )
 }
 

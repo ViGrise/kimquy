@@ -3,9 +3,11 @@ import { Trans, useTranslation } from "react-i18next"
 import { Country } from "@/components/Country"
 import { Panel, PanelTitle, Problem, Segmented } from "@/components/ui"
 import { useNetworkMap, useNode, useStatuses } from "@/services/node/node.hook"
-import type { MapNode } from "@/services/node/node.type"
+import type { MapNode, NetworkMap as Network } from "@/services/node/node.type"
 import { rate } from "@/utils/format"
 import { WorldMap } from "./WorldMap"
+
+const NO_RELAYS: Network["relays"] = []
 
 type Layer = "live" | "contacts" | "holders"
 
@@ -36,6 +38,10 @@ export function NetworkMap() {
   // What stands still on the map moves nothing.
   const drawn = layer === "live" ? nodes : nodes.map((node) => ({ ...node, down: 0, up: 0 }))
   const placed = nodes.filter((node) => node.country)
+  const relays = map.data?.relays ?? NO_RELAYS
+  const onMap = new Set(relays.filter((relay) => relay.country).map((relay) => relay.url))
+  const behind = nodes.filter((node) => node.route?.relay && onMap.has(node.route.relay)).length
+  const unplaced = nodes.length - placed.length - behind
   const countries = new Map<string, MapNode[]>()
   for (const node of placed) {
     const members = countries.get(node.country ?? "") ?? []
@@ -66,6 +72,12 @@ export function NetworkMap() {
           <p className='flex flex-wrap gap-x-5 text-sm text-muted'>
             <Key color='bg-forest-600' text={t("network.map.down")} />
             <Key color='bg-warn' text={t("network.map.up")} />
+            {behind > 0 && (
+              <span className='inline-flex items-center gap-2'>
+                <span className='size-2.5 rotate-45 bg-relay' />
+                {t("common.peer.relay")}
+              </span>
+            )}
           </p>
         )}
       </div>
@@ -73,6 +85,7 @@ export function NetworkMap() {
       <div className='flex flex-wrap items-start gap-4'>
         <WorldMap
           nodes={drawn}
+          relays={relays}
           home={home}
           label={t(`network.map.${layer}.label`)}
           className='min-w-0 flex-[3_1_420px]'
@@ -105,10 +118,11 @@ export function NetworkMap() {
               </ol>
             </>
           )}
-          {nodes.length > placed.length && (
-            <p className='mt-2 text-muted'>
-              {t("network.map.unplaced", { count: nodes.length - placed.length })}
-            </p>
+          {behind > 0 && (
+            <p className='mt-2 text-relay'>{t("network.map.behind", { count: behind })}</p>
+          )}
+          {unplaced > 0 && (
+            <p className='mt-2 text-muted'>{t("network.map.unplaced", { count: unplaced })}</p>
           )}
           {layer === "live" && placed.length > 0 && !home && (
             <p className='mt-2 text-muted'>{t("network.map.noHome")}</p>

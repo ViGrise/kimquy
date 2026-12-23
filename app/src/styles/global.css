@@ -41,6 +41,7 @@
   --color-bad: #c96c65;
   --color-bad-ink: #7c2f2a;
   --color-bad-soft: #f9e8e6;
+  --color-relay: #7a5596;
 }
 
 @layer base {
@@ -175,13 +176,23 @@ dialog:focus-visible {
     opacity: 0;
   }
 }
+/* The ring around a relay turns, since traffic passes through it. */
+.map-orbit {
+  animation: map-orbit 9s linear infinite;
+}
+@keyframes map-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
 /* A mark that has the focus shows a halo of its own. */
 .map-mark:focus {
   outline: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .map-pulse,
-  .map-ripple {
+  .map-ripple,
+  .map-orbit {
     animation: none;
   }
 }

@@ -740,8 +740,8 @@
         "none": "No holder placed yet. Holders show here once the catalog statuses name their countries."
       },
       "about": "Dots stand in the right country, and not at the place of a node: IP data tells no more.",
-      "unplaced_one": "{{count, number}} is not on the map: it is behind a relay, or the IP data does not know its address.",
-      "unplaced_other": "{{count, number}} are not on the map: they are behind a relay, or the IP data does not know their addresses.",
+      "unplaced_one": "{{count, number}} is not on the map: the IP data does not know its address, or where its relay is.",
+      "unplaced_other": "{{count, number}} are not on the map: the IP data does not know their addresses, or where their relays are.",
       "noHome": "This node has no place on the map, so its traffic is drawn without lines.",
       "down": "To this node",
       "up": "From this node",
@@ -750,7 +750,11 @@
       "nodes_other": "{{count, number}} nodes",
       "files_one": "{{count, number}} file moving",
       "files_other": "{{count, number}} files moving",
-      "open": "Click to see its transfers"
+      "open": "Click to see its transfers",
+      "relay_one": "A relay with {{count, number}} peer behind it, whose place it hides",
+      "relay_other": "A relay with {{count, number}} peers behind it, whose places it hides",
+      "behind_one": "{{count, number}} peer is behind a relay, which is shown in its place.",
+      "behind_other": "{{count, number}} peers are behind a relay, which is shown in their place."
     },
     "nodeId": "Node ID",
     "invite": {
