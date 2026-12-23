@@ -54,7 +54,11 @@ export default function Layout() {
   } else {
     content = (
       <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
-        {!running && <RestartBanner />}
+        {state.error ? (
+          <NoAnswerBanner reason={state.error.message} />
+        ) : (
+          !running && <RestartBanner />
+        )}
         <WaitingBanner running={running} />
         <Outlet />
       </div>
@@ -64,8 +68,26 @@ export default function Layout() {
   return (
     <div className='flex h-dvh max-md:flex-col' data-frame={frame}>
       <WindowButtons frame={frame} />
-      <Sidebar frame={frame} state={state.data} overview={overview.data} />
+      <Sidebar
+        frame={frame}
+        state={state.error ? undefined : state.data}
+        overview={overview.data}
+      />
       {content}
+    </div>
+  )
+}
+
+/** Shown over the pages while the node does not answer, which keep what they last showed. */
+function NoAnswerBanner({ reason }: { reason: string }) {
+  const { t } = useTranslation()
+  return (
+    <div
+      role='alert'
+      className='flex flex-wrap items-center gap-x-2 border-b border-bad bg-bad-soft px-page py-1.5 text-sm text-bad-ink'
+    >
+      <strong>{t("layout.noAnswer.title")}</strong>
+      <span className='min-w-0 wrap-anywhere'>{reason}</span>
     </div>
   )
 }

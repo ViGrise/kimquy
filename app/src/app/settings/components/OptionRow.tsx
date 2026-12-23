@@ -31,11 +31,14 @@ export function OptionRow({ option }: { option: Option }) {
   const changed =
     option.origin !== "default" &&
     written(option.value, option.kind) !== written(option.default, option.kind)
-  const change = (value: OptionValue) =>
-    set.mutate({
-      options: { [option.name]: value },
-      done: t("settings.changed", { name: option.name }),
-    })
+  const change = (value: OptionValue, saved?: () => void) =>
+    set.mutate(
+      {
+        options: { [option.name]: value },
+        done: t("settings.changed", { name: option.name }),
+      },
+      { onSuccess: saved },
+    )
   return (
     <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-6 gap-y-2 border-b border-line-soft py-3 last:border-0 max-lg:grid-cols-1'>
       <div className='min-w-0'>
@@ -68,21 +71,19 @@ function OptionControl({
 }: {
   id: string
   option: Option
-  change: (value: OptionValue) => void
+  /** Calls `saved` once the node took the value. */
+  change: (value: OptionValue, saved?: () => void) => void
   busy: boolean
 }) {
   const { t } = useTranslation()
   const shown = written(option.value, option.kind)
-  const [text, setText] = useState(shown)
-  const [last, setLast] = useState(shown)
-  // A value changed elsewhere, or saved, replaces what the field shows.
-  if (shown !== last) {
-    setLast(shown)
-    setText(shown)
-  }
+  // What the person typed stays until the node took it, also when the node
+  // refuses it.
+  const [draft, setText] = useState<string>()
+  const text = draft ?? shown
   const edited = text !== shown
   const reset = option.origin !== "default" && (
-    <Button disabled={busy} onClick={() => change(null)}>
+    <Button disabled={busy} onClick={() => change(null, () => setText(undefined))}>
       {t("settings.useDefault")}
     </Button>
   )
@@ -97,7 +98,7 @@ function OptionControl({
             on={option.value === true}
             busy={busy}
             disabled={option.blocked !== null}
-            change={change}
+            change={(on) => change(on)}
           />
           <span className='text-sm text-muted'>
             {option.value ? t("settings.on") : t("settings.off")}
@@ -118,7 +119,7 @@ function OptionControl({
           value={String(option.value ?? "")}
           options={option.choices.map((choice): [string, string] => [choice, choice])}
           disabled={busy}
-          change={change}
+          change={(choice) => change(choice)}
           className='min-w-0'
         />
         {busy && <Spinner className='text-muted' />}
@@ -128,7 +129,7 @@ function OptionControl({
   }
 
   const hint = HINTS[option.kind]
-  const save = () => change(readValue(text, option.kind))
+  const save = () => change(readValue(text, option.kind), () => setText(undefined))
   return (
     <div className='flex items-start gap-2'>
       <div className='flex min-w-0 flex-1 items-center gap-2'>

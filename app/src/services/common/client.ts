@@ -31,13 +31,14 @@ async function desktopClient(): Promise<Client> {
     const save = async (content: string, name: string) => {
       const out = await dialog.save({ defaultPath: name })
       if (out) await run("remote_save_file", { url: remote, content, out })
+      return out !== null
     }
     return {
       desktop: false,
       remote,
       call: (method, params) => run("remote_call", { url: remote, request: { method, params } }),
       startNode: async () => {},
-      openFile: (content) => save(content, content),
+      openFile: async (content) => void (await save(content, content)),
       saveFile: save,
       pick: async () => null,
       pickNew: async () => null,
@@ -53,6 +54,7 @@ async function desktopClient(): Promise<Client> {
     saveFile: async (content, name) => {
       const out = await dialog.save({ defaultPath: name })
       if (out) await run("save_file", { content, out })
+      return out !== null
     },
     pick: (what) => dialog.open({ directory: what === "folder", multiple: false }),
     pickNew: (name) => dialog.save({ defaultPath: name }),
@@ -92,15 +94,20 @@ export async function post(path: string, body: unknown): Promise<unknown> {
 
 async function webClient(): Promise<Client> {
   await signIn()
-  const download = async (content: string) => {
-    window.location.assign(`/api/files/${content}`)
+  const download = async (content: string, name = "") => {
+    // As a link to a download, a failure leaves the page as it is.
+    const link = document.createElement("a")
+    link.href = `/api/files/${content}`
+    link.download = name
+    link.click()
+    return true
   }
   return {
     desktop: false,
     remote: null,
     call: (method, params) => post("/api/call", { method, params }) as Promise<never>,
     startNode: async () => {},
-    openFile: download,
+    openFile: async (content) => void (await download(content)),
     saveFile: download,
     pick: async () => null,
     pickNew: async () => null,

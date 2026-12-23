@@ -44,6 +44,9 @@ function LivePieces({ catalog }: { catalog: Catalog }) {
       ? t("catalog.pieces.entries", { count: catalog.entries })
       : t("catalog.pieces.waiting")
     text = catalog.kind ? t("catalog.pieces.noPieces") : t("catalog.pieces.waitingText")
+  } else if (status && status.files > 0 && !weakest) {
+    // It lists files, and no holder told how they are cut into pieces.
+    title = t("common.health.unknown")
   } else if (status && !weakest) {
     title = t("catalog.pieces.noFiles")
     text = t("catalog.pieces.noFilesText")

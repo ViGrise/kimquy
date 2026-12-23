@@ -1,9 +1,26 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button, Field, Loading, Panel, PanelTitle, Problem, Toggle } from "@/components/ui"
+import { useClient } from "@/providers/ClientProvider"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
 import type { OptionValue } from "@/services/options/options.type"
 import { isChanging, listOf } from "@/utils/options"
+
+/**
+ * The port a node with a hidden address listened on before, so that showing the
+ * address again brings back what a router forwards to it.
+ */
+function useKeptBind() {
+  const { remote } = useClient()
+  const key = `kimquy-bind ${remote ?? ""}`
+  return {
+    kept: localStorage.getItem(key),
+    keep: (bind: OptionValue) => {
+      if (typeof bind === "string") localStorage.setItem(key, bind)
+      else localStorage.removeItem(key)
+    },
+  }
+}
 
 /** The relays of the node, and whether everything goes through them. */
 export function Relays() {
@@ -13,6 +30,8 @@ export function Relays() {
   const [relay, setRelay] = useState("")
   const relays = listOf(optionValue(options.data, "network.relays"))
   const hidden = optionValue(options.data, "network.address") === "relay-only"
+  const listening = optionValue(options.data, "network.bind") ?? null
+  const bind = useKeptBind()
   return (
     <Panel>
       <PanelTitle note={t("network.relays.note")}>{t("network.relays.title")}</PanelTitle>
@@ -73,11 +92,14 @@ export function Relays() {
                 // A port to listen on is refused together with a hidden address.
                 const next: Record<string, OptionValue> = on
                   ? { "network.address": "relay-only", "network.bind": null }
-                  : { "network.address": "public" }
-                set.mutate({
-                  options: next,
-                  done: on ? t("network.hide.on") : t("network.hide.off"),
-                })
+                  : { "network.address": "public", ...(bind.kept && { "network.bind": bind.kept }) }
+                set.mutate(
+                  {
+                    options: next,
+                    done: on ? t("network.hide.on") : t("network.hide.off"),
+                  },
+                  { onSuccess: () => bind.keep(on ? listening : null) },
+                )
               }}
             />
           </div>

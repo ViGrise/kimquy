@@ -143,6 +143,45 @@ test("a switch moves at once, and goes back when the node refuses the change", a
   expect((await screen.findByRole("alert")).textContent).toContain("refused")
 })
 
+test("what a person typed stays when the node refuses it", async () => {
+  const sample = sampleClient()
+  const [client] = recording({
+    call: (method, params) =>
+      method === "setOptions"
+        ? Promise.reject(new Error("line 2 is no seed"))
+        : sample.call(method, params),
+  })
+  show(client, "/settings")
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "network.seeds" } })
+  const seeds = (await screen.findByRole("textbox", { name: "network.seeds" })) as HTMLInputElement
+  fireEvent.change(seeds, { target: { value: "seeds.example.org\nseed s" } })
+  const row = within(seeds.parentElement?.parentElement as HTMLElement)
+  fireEvent.click(row.getByRole("button", { name: "Save" }))
+  expect((await screen.findByRole("alert")).textContent).toContain("line 2")
+  expect(seeds.value).toBe("seeds.example.org\nseed s")
+})
+
+test("a node that stops answering is said to, over what it last showed", async () => {
+  const sample = sampleClient()
+  let gone = false
+  let look = () => {}
+  const [client] = recording({
+    call: (method, params) =>
+      gone ? Promise.reject(new Error("connection refused")) : sample.call(method, params),
+    watch: (changed) => {
+      look = changed
+      return () => {}
+    },
+  })
+  show(client, "/catalogs")
+  await screen.findByRole("heading", { name: "Catalogs", level: 1 })
+  gone = true
+  act(() => look())
+  const banner = await screen.findByText("The node does not answer", {}, { timeout: 8000 })
+  expect(banner.parentElement?.textContent).toContain("connection refused")
+  expect(screen.getByRole("heading", { name: "Catalogs", level: 1 })).toBeTruthy()
+}, 10_000)
+
 test("links change the address without loading the page again, and back returns", async () => {
   const [client, asked] = recording()
   show(client, "/catalogs")
@@ -582,7 +621,7 @@ test("nodes of neighboring countries do not cover each other on the map", () => 
 test("a setting keeps the kind of its value", () => {
   expect(readValue("20", "count")).toBe(20)
   expect(readValue("5 GiB", "size")).toBe("5 GiB")
-  expect(readValue("a, b ,", "list")).toEqual(["a", "b"])
+  expect(readValue("ice=a,b\n\n c ", "list")).toEqual(["ice=a,b", "c"])
   expect(readValue("a\nb\n", "list")).toEqual(["a", "b"])
   expect(readValue("", "list")).toEqual([])
   expect(readValue("false", "flag")).toBe(false)

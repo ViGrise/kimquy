@@ -26,11 +26,19 @@ export function FileEditor() {
       </Panel>
     )
   }
+  // Without the file an empty field would replace it whole when it is saved.
+  if (!file.data) {
+    return (
+      <Panel>
+        <Problem>{file.error?.message}</Problem>
+      </Panel>
+    )
+  }
   return (
     <Panel>
       <div className='mb-2 flex flex-wrap items-baseline justify-between gap-2'>
         <label htmlFor={id} className='font-semibold'>
-          {file.data?.path ?? t("settings.file.label")}
+          {file.data.path}
         </label>
         <span className='text-sm text-muted'>{t("settings.file.note")}</span>
       </div>

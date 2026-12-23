@@ -26,7 +26,7 @@ export function FileActions({ content, path }: { content: string; path: string }
       )}
       <ActionButton
         action={async () => {
-          await client.saveFile(content, name)
+          if (!(await client.saveFile(content, name))) return
           toast.success(t("common.file.saved", { name }))
         }}
       >

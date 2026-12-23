@@ -630,7 +630,7 @@ export function sampleClient(): Client {
     },
     startNode: async () => {},
     openFile: async () => {},
-    saveFile: async () => {},
+    saveFile: async () => true,
     pick: async (what) => `/home/library/${what}`,
     pickNew: async (name) => `/media/usb/${name}`,
     watch: () => () => {},

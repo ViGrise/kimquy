@@ -80,7 +80,8 @@ export interface Client {
   call<M extends Method>(method: M, params: Params<M>): Promise<Answer<M>>
   startNode(): Promise<void>
   openFile(content: string): Promise<void>
-  saveFile(content: string, name: string): Promise<void>
+  /** Whether a file was written; the person may choose no place for it. */
+  saveFile(content: string, name: string): Promise<boolean>
   /** Asks for a file or folder; null when the person gives none. */
   pick(what: "file" | "folder"): Promise<string | null>
   pickNew(name: string): Promise<string | null>
