@@ -3,9 +3,8 @@ import { geoEqualEarth } from "d3-geo"
 import { afterEach, expect, test } from "vitest"
 import { BrowserRouter } from "react-router"
 import map from "@/assets/world-map.json"
-import { systemLanguage } from "@/i18n/constant"
+import { LANGUAGE_NAMES, LOCALE, systemLanguage } from "@/i18n/constant"
 import enUS from "@/i18n/locales/en-US.json"
-import viVN from "@/i18n/locales/vi-VN.json"
 import { SignedOut } from "@/services/common/client"
 import type { Client } from "@/services/common/client.type"
 import { sampleClient } from "@/services/common/sample"
@@ -23,6 +22,11 @@ import { App } from "."
 import { MOST_ZOOM, clustersOf, pointOf } from "./network/map"
 
 type Asked = [method: string, params: unknown]
+
+const TEXTS = import.meta.glob<Record<string, string>>("../i18n/locales/*.json", {
+  eager: true,
+  import: "default",
+})
 
 /** The sample node, with what the pages asked of it. */
 function recording(changes: Partial<Client> = {}): [Client, Asked[]] {
@@ -365,18 +369,22 @@ test("the language and the theme change at once and are remembered", async () =>
   stop()
 })
 
-test("every text is translated, with the same values in it", () => {
-  const values = (text: string) =>
+test("every language has every text, with its plural forms and the same values", () => {
+  const values = (text = "") =>
     [...text.matchAll(/\{\{\s*(\w+)|<(\/?\w+)>/g)].map((found) => found[1] ?? found[2]).sort()
-  // Vietnamese has one form for every number.
-  const wanted = Object.keys(enUS).filter((key) => !key.endsWith("_one"))
-  const vietnamese = viVN as Record<string, string>
-  expect(Object.keys(vietnamese).sort()).toEqual(wanted.sort())
-  for (const key of wanted) {
-    expect([key, values(vietnamese[key] ?? "")]).toEqual([
-      key,
-      values((enUS as Record<string, string>)[key] ?? ""),
-    ])
+  const english = enUS as Record<string, string>
+  for (const locale of Object.values(LOCALE)) {
+    const texts = TEXTS[`../i18n/locales/${locale}.json`] ?? {}
+    const forms = new Intl.PluralRules(locale).resolvedOptions().pluralCategories
+    const wanted = Object.keys(english).flatMap((key) => {
+      if (key.endsWith("_one")) return []
+      const base = key.replace(/_other$/, "")
+      return `${base}_one` in english ? forms.map((form) => [`${base}_${form}`, key]) : [[key, key]]
+    })
+    expect(Object.keys(texts).sort(), locale).toEqual(wanted.map(([key]) => key).sort())
+    for (const [key = "", source = ""] of wanted) {
+      expect([locale, key, values(texts[key])]).toEqual([locale, key, values(english[source])])
+    }
   }
 })
 
@@ -387,7 +395,10 @@ test("a choice is made with the keys, and Escape leaves it as it was", async () 
   const picked = () => useAppearanceStore.getState().language
   const options = () => screen.queryAllByRole("option", { hidden: true })
   fireEvent.keyDown(box, { key: "ArrowDown" })
-  expect(options().map((one) => one.textContent)).toEqual(["System", "English", "Tiếng Việt"])
+  expect(options().map((one) => one.textContent)).toEqual([
+    "System",
+    ...Object.values(LANGUAGE_NAMES),
+  ])
   fireEvent.keyDown(box, { key: "End" })
   fireEvent.keyDown(box, { key: "Escape" })
   expect(options()).toHaveLength(0)

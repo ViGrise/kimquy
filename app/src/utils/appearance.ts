@@ -1,17 +1,20 @@
-import i18n from "@/i18n"
+import { speak } from "@/i18n"
 import { systemLanguage } from "@/i18n/constant"
 import { useAppearanceStore } from "@/stores/useAppearanceStore"
 
 const prefersDark = () => window.matchMedia?.("(prefers-color-scheme: dark)")
 
+/** The language chosen, or the one of the system. */
+export function chosenLanguage() {
+  const { language } = useAppearanceStore.getState()
+  return language === "system" ? systemLanguage() : language
+}
+
 function apply() {
-  const { theme, language } = useAppearanceStore.getState()
+  const { theme } = useAppearanceStore.getState()
   const dark = theme === "dark" || (theme === "system" && !!prefersDark()?.matches)
-  const spoken = language === "system" ? systemLanguage() : language
-  const page = document.documentElement
-  page.dataset.theme = dark ? "dark" : "light"
-  page.lang = spoken
-  if (i18n.language !== spoken) void i18n.changeLanguage(spoken)
+  document.documentElement.dataset.theme = dark ? "dark" : "light"
+  void speak(chosenLanguage())
 }
 
 /** Shows the page in the theme and language chosen, and follows both. Returns how to stop. */
