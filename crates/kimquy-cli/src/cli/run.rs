@@ -50,23 +50,14 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
       state: Mutex::new(NodeState::Starting),
       restart: Notify::new(),
     });
-    let (stop, stopped) = watch::channel(false);
-    let web = match config.web().map_err(error)? {
-      Some((listen, files)) => {
-        let places = Places {
-          store: store.to_path_buf(),
-          config: config_path.to_path_buf(),
-        };
-        let api = Api::new(places, Arc::clone(&running) as Arc<dyn Host>);
-        let files = files.or_else(installed_interface);
-        Some(serve_web(api, listen, files, stopped).await?)
-      }
-      None => None,
-    };
+    let mut web = Web::default();
     let stopping = stop_requested();
     tokio::pin!(stopping);
     let mut again = false;
     let ran = loop {
+      if let Err(e) = web.follow(store, config_path, &running).await {
+        break Err(e);
+      }
       let restart = running.restart.notified();
       let mut asked_to_stop = false;
       let until = async {
@@ -81,9 +72,12 @@ pub fn run(store: &Path, config_path: &Path, interval: u64) -> Result<(), String
         break ran;
       }
     };
-    let _ = stop.send(true);
-    if let Some(web) = web {
-      let _ = web.await;
+    // Calls that wait for the node to start learn that it will not.
+    running.set(NodeState::Failed {
+      reason: "it was asked to stop".into(),
+    });
+    if let Some(server) = web.server.take() {
+      server.stop().await;
     }
     ran
   });
@@ -106,13 +100,83 @@ fn interface_beside(folder: &Path) -> Option<PathBuf> {
     .find(|files| files.join("index.html").is_file())
 }
 
-/// Serves the web interface until `stopped` turns true.
-async fn serve_web(
-  api: Api,
-  listen: SocketAddr,
-  files: Option<PathBuf>,
-  mut stopped: watch::Receiver<bool>,
-) -> Result<JoinHandle<()>, String> {
+/// A server that can be told to stop.
+struct Server {
+  stop: watch::Sender<bool>,
+  task: JoinHandle<()>,
+}
+
+/// How long the answers under way have to end when a server stops.
+const LAST_ANSWERS: Duration = Duration::from_secs(5);
+
+impl Server {
+  /// Serves `router` on `listener`; `name` is what a message calls it.
+  fn start(listener: tokio::net::TcpListener, router: http::Router, name: &'static str) -> Self {
+    let (stop, mut stopped) = watch::channel(false);
+    let task = tokio::spawn(async move {
+      let stop = async move {
+        let _ = stopped.wait_for(|stopped| *stopped).await;
+      };
+      if let Err(e) = http::serve(listener, router, stop).await {
+        eprintln!("{name} stopped: {e}");
+      }
+    });
+    Self { stop, task }
+  }
+
+  /// Takes no more connections, closes the idle ones, and gives answers a
+  /// moment to end: a paused download would never end.
+  async fn stop(mut self) {
+    let _ = self.stop.send(true);
+    if tokio::time::timeout(LAST_ANSWERS, &mut self.task)
+      .await
+      .is_err()
+    {
+      self.task.abort();
+    }
+  }
+}
+
+/// The web interface, which stays up while the node restarts.
+#[derive(Default)]
+struct Web {
+  /// `web.listen` and `web.files` as it was started with.
+  options: Option<(SocketAddr, Option<PathBuf>)>,
+  server: Option<Server>,
+}
+
+impl Web {
+  /// Serves the interface as the configuration file has it now, before the
+  /// node starts or starts again.
+  async fn follow(
+    &mut self,
+    store: &Path,
+    config_path: &Path,
+    running: &Arc<Running>,
+  ) -> Result<(), String> {
+    let options = load_config(config_path)?.web().map_err(error)?;
+    if options == self.options {
+      return Ok(());
+    }
+    if let Some(server) = self.server.take() {
+      server.stop().await;
+    }
+    if let Some((listen, files)) = options.clone() {
+      let places = Places {
+        store: store.to_path_buf(),
+        config: config_path.to_path_buf(),
+      };
+      let api = Api::new(places, Arc::clone(running) as Arc<dyn Host>);
+      let files = files.or_else(installed_interface);
+      self.server = Some(serve_web(api, listen, files).await?);
+    }
+    self.options = options;
+    Ok(())
+  }
+}
+
+/// Serves the web interface.
+async fn serve_web(api: Api, listen: SocketAddr, files: Option<PathBuf>) -> Result<Server, String> {
   std::fs::create_dir_all(&api.places().store).map_err(|e| e.to_string())?;
   let token = http::access_token(&api.places().store).map_err(|e| e.to_string())?;
   let listener = tokio::net::TcpListener::bind(listen)
@@ -126,14 +190,7 @@ async fn serve_web(
     );
   }
   let router = http::router(api, &token, files);
-  Ok(tokio::spawn(async move {
-    let stop = async move {
-      let _ = stopped.wait_for(|stopped| *stopped).await;
-    };
-    if let Err(e) = http::serve(listener, router, stop).await {
-      eprintln!("the web interface stopped: {e}");
-    }
-  }))
+  Ok(Server::start(listener, router, "the web interface"))
 }
 
 /// Runs the node with the configuration file as it is now, until `until`
@@ -214,29 +271,24 @@ async fn run_node(
     .await
     .map_err(error);
   if let Some(page) = page {
-    page.abort();
-    let _ = page.await;
+    page.stop().await;
   }
   ran
 }
 
-/// Serves the page for guests until the task is aborted.
+/// Serves the page for guests.
 async fn serve_guests(
   guests: Arc<Guests>,
   listen: SocketAddr,
   files: Option<PathBuf>,
-) -> Result<JoinHandle<()>, String> {
+) -> Result<Server, String> {
   let listener = tokio::net::TcpListener::bind(listen)
     .await
     .map_err(|e| format!("guest.listen = \"{listen}\": {e}"))?;
   let address = listener.local_addr().map_err(|e| e.to_string())?;
   println!("guests http://{address}/");
   let router = guest::router(guests, files.or_else(installed_interface));
-  Ok(tokio::spawn(async move {
-    if let Err(e) = http::serve(listener, router, std::future::pending()).await {
-      eprintln!("the page for guests stopped: {e}");
-    }
-  }))
+  Ok(Server::start(listener, router, "the page for guests"))
 }
 
 /// What went wrong in the last round, so a trouble that lasts is told once
