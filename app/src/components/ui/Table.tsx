@@ -28,6 +28,8 @@ export function Table({
       <table
         aria-label={label}
         className={twMerge(
+          // Names may break anywhere, so without a least width the other columns press them flat.
+          "[&_tr>*:first-child]:min-w-56",
           "w-full border-separate border-spacing-0 [&_tr>*:first-child]:ps-0 [&_tr>*:last-child]:pe-0",
           fill
             ? "[&_tr>*:first-child]:ps-3.5 [&_tr>*:last-child]:pe-3.5"
