@@ -52,6 +52,7 @@ export function sampleGuestClient(): GuestClient {
       map: {
         country: "VN",
         countries: { DE: 12, FR: 9, US: 8, NL: 6, JP: 4, BR: 3, VN: 2, ZA: 1 },
+        unplaced: 2,
       },
       invite: "kimquy1:bGlicmFyeS1zYW1wbGUtaW52aXRl",
     }),

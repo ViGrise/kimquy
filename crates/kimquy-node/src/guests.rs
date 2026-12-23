@@ -150,6 +150,9 @@ pub struct GuestMap {
   pub country: Option<String>,
   /// How many nodes it knows in each country, by ISO 3166-1 alpha-2 code.
   pub countries: BTreeMap<String, u64>,
+  /// Nodes it knows whose country it does not know: they show no address of
+  /// their own, or the node has no IP data.
+  pub unplaced: u64,
 }
 
 /// What a folder of a catalog holds, by name.
@@ -308,6 +311,9 @@ impl Guests {
       map: map.then(|| GuestMap {
         country: runtime.block_on(node.own_location()).country,
         countries: overview.contact_countries.clone(),
+        unplaced: overview
+          .contacts
+          .saturating_sub(overview.contact_countries.values().sum()),
       }),
       invite: overview.invite.clone().filter(|_| invite),
     })

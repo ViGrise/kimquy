@@ -25,8 +25,7 @@ export function NodePage() {
           {invite && <Invite invite={invite} />}
         </div>
       )}
-      {/* Without IP data the node places nobody. */}
-      {map && Object.keys(map.countries).length > 0 && <Contacts map={map} />}
+      {map && <Contacts map={map} />}
     </Page>
   )
 }
@@ -78,7 +77,11 @@ function Contacts({ map }: { map: NonNullable<GuestNode["map"]> }) {
           <CountryMap home={map.country} countries={map.countries} />
         </div>
         <div className='flex-[1_1_220px] text-sm'>
-          <p className='mb-1 text-muted'>{t("network.map.contacts.placed", { count: placed })}</p>
+          <p className='mb-1 text-muted'>
+            {placed + map.unplaced === 0
+              ? t("network.noContacts")
+              : t("network.map.contacts.placed", { count: placed })}
+          </p>
           <ol className='flex max-h-96 flex-col overflow-y-auto'>
             {ranked.map(([country, count]) => (
               <li
@@ -90,6 +93,9 @@ function Contacts({ map }: { map: NonNullable<GuestNode["map"]> }) {
               </li>
             ))}
           </ol>
+          {map.unplaced > 0 && (
+            <p className='mt-2 text-muted'>{t("network.map.unplaced", { count: map.unplaced })}</p>
+          )}
         </div>
       </div>
       <p className='mt-2 text-xs text-muted'>

@@ -136,6 +136,7 @@ fn answer(guests: &Arc<Guests>, call: GuestCall, runtime: &Handle) -> Result<Val
         "map": shown.map.map(|map| json!({
           "country": map.country,
           "countries": map.countries,
+          "unplaced": map.unplaced,
         })),
         "invite": shown.invite,
       })

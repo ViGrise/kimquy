@@ -46,7 +46,12 @@ export interface GuestHealth {
 export interface GuestNode {
   about: { publicKey: string; version: string; used: number; contacts: number } | null
   /** Where the nodes it knows are, by country alone. */
-  map: { country: string | null; countries: Record<string, number> } | null
+  map: {
+    country: string | null
+    countries: Record<string, number>
+    /** Nodes it knows whose country it does not know. */
+    unplaced: number
+  } | null
   invite: string | null
 }
 
