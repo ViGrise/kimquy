@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "جن کے دستیاب ٹکڑے کافی نہیں",
   "overview.metric.checkingShare": "اب تک {{share}} فائلیں چیک ہوئیں",
   "overview.attention.title": "توجہ درکار",
+  "overview.attention.none": "اس وقت کوئی چیز آپ کی توجہ طلب نہیں۔",
   "overview.attention.open": "کیٹلاگ کھولیں",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} فائل نیٹ ورک سے بحال نہیں ہو سکتی",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} فائلیں نیٹ ورک سے بحال نہیں ہو سکتیں",

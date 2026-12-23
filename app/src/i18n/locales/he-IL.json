@@ -124,6 +124,7 @@
   "overview.metric.belowNote": "עם מעט מדי חלקים זמינים",
   "overview.metric.checkingShare": "נבדקו {{share}} עד כה",
   "overview.attention.title": "דורש טיפול",
+  "overview.attention.none": "אין כרגע שום דבר שדורש את תשומת לבך.",
   "overview.attention.open": "פתיחת הקטלוג",
   "overview.attention.lostTitle_one": "{{name}}: יש קובץ אחד שלא ניתן לשחזר מהרשת",
   "overview.attention.lostTitle_two": "{{name}}: יש שני קבצים שלא ניתן לשחזר מהרשת",

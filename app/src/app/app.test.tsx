@@ -941,3 +941,24 @@ test("a recovery key without a backup is reminded of until a copy is checked", a
     }),
   )
 })
+
+test("the overview says so when nothing needs attention, and not beside a reminder", async () => {
+  const none = "Nothing needs your attention right now."
+  const [sample] = recording()
+  const answers: Partial<Record<string, unknown>> = {
+    status: { ...(await sample.call("status", { catalog: "01".repeat(32) })), files: 0 },
+  }
+  const client = (): Client => ({
+    ...sample,
+    call: async (method, params) =>
+      (answers[method] ?? (await sample.call(method, params))) as never,
+  })
+  show(client())
+  await screen.findByRole("link", { name: "Check the backups" })
+  expect(screen.queryByText(none)).toBeNull()
+
+  cleanup()
+  answers.keys = { nodeKey: "/node.key", catalogs: [] }
+  show(client())
+  expect(await screen.findByText(none)).toBeTruthy()
+})

@@ -139,6 +139,7 @@
   "overview.metric.belowNote": "قطعها المتاحة أقل من المطلوب",
   "overview.metric.checkingShare": "فُحص {{share}} حتى الآن",
   "overview.attention.title": "يحتاج إلى انتباهك",
+  "overview.attention.none": "لا شيء يحتاج إلى انتباهك الآن.",
   "overview.attention.open": "فتح الفهرس",
   "overview.attention.lostTitle_zero": "{{name}}: لا ملفات تتعذر إعادة بنائها",
   "overview.attention.lostTitle_one": "{{name}}: تتعذر إعادة بناء ملف واحد من الشبكة",

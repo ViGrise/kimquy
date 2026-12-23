@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "mit zu wenigen verfügbaren Teilen",
   "overview.metric.checkingShare": "bisher {{share}} geprüft",
   "overview.attention.title": "Hinweise",
+  "overview.attention.none": "Im Moment gibt es nichts zu tun.",
   "overview.attention.open": "Katalog öffnen",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} Datei lässt sich nicht aus dem Netzwerk wiederherstellen",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} Dateien lassen sich nicht aus dem Netzwerk wiederherstellen",

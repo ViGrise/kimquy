@@ -16,6 +16,7 @@ import {
 } from "@/components/ui"
 import { ROUTER, catalogPath, networkPath, settingsPath } from "@/config/router"
 import { useKeys } from "@/services/keys/keys.hook"
+import type { CatalogKey } from "@/services/keys/keys.type"
 import { useNode, useStatuses } from "@/services/node/node.hook"
 import type { Activity, Catalog, Status } from "@/services/node/node.type"
 import { catalogName } from "@/utils/catalog"
@@ -99,7 +100,6 @@ export default function OverviewPage() {
           }
         />
       </dl>
-      <Backups />
       <Attention catalogs={content} statuses={statuses} />
       <Panel>
         <PanelTitle>{t("overview.activity.title")}</PanelTitle>
@@ -138,11 +138,8 @@ export default function OverviewPage() {
 }
 
 /** Asks for a backup of the recovery keys that nobody showed a copy of. */
-function Backups() {
+function Backups({ unchecked }: { unchecked: CatalogKey[] }) {
   const { t } = useTranslation()
-  const keys = useKeys()
-  const unchecked = (keys.data?.catalogs ?? []).filter((one) => one.recovery?.checked === null)
-  if (unchecked.length === 0) return null
   return (
     <Note tone='warn' title={t("keys.remind.title")}>
       <p>{t("keys.remind.text", { names: unchecked.map((one) => one.name).join(", ") })}</p>
@@ -161,7 +158,12 @@ function Attention({
   statuses: Record<string, Status | undefined>
 }) {
   const { t } = useTranslation()
-  const checking = catalogs.filter((c) => !statuses[c.id]).length
+  const keys = useKeys()
+  const unchecked = (keys.data?.catalogs ?? []).filter((one) => one.recovery?.checked === null)
+  const checking = catalogs.filter((c) => {
+    const status = statuses[c.id]
+    return !status || health(status).state === "unknown"
+  }).length
   const healthy = catalogs.filter((c) => {
     const status = statuses[c.id]
     return status && health(status).tone === "good"
@@ -196,6 +198,7 @@ function Attention({
     <Panel>
       <PanelTitle>{t("overview.attention.title")}</PanelTitle>
       <div className='flex flex-col gap-2'>
+        {unchecked.length > 0 && <Backups unchecked={unchecked} />}
         {notes.map((note) => (
           <Note key={note.id} tone={note.tone} title={note.title}>
             <p>{note.text}</p>
@@ -212,6 +215,9 @@ function Attention({
             </div>
           </Note>
         ))}
+        {notes.length + unchecked.length + checking === 0 && !keys.isPending && (
+          <p className='text-muted'>{t("overview.attention.none")}</p>
+        )}
         <p className='text-sm text-muted'>
           {healthy > 0 && t("overview.attention.healthy", { count: healthy })}{" "}
           {checking > 0 && t("overview.attention.checking", { count: checking })}{" "}

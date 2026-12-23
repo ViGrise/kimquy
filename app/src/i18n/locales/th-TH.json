@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "มีชิ้นส่วนพร้อมใช้น้อยเกินไป",
   "overview.metric.checkingShare": "ตรวจไปแล้ว {{share}}",
   "overview.attention.title": "ต้องดูแล",
+  "overview.attention.none": "ตอนนี้ไม่มีอะไรที่คุณต้องดูแล",
   "overview.attention.open": "เปิดคลัง",
   "overview.attention.lostTitle_other": "{{name}}: มี {{count, number}} ไฟล์ที่กู้คืนจากเครือข่ายไม่ได้",
   "overview.attention.holdersTitle": "{{name}} มีโหนดช่วยเก็บ {{holders}} จาก {{all}} โหนด",

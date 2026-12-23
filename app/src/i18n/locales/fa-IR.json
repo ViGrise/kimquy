@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "تکهٔ کافی در دسترس ندارند",
   "overview.metric.checkingShare": "تا الان {{share}} بررسی شده",
   "overview.attention.title": "نیازمند توجه",
+  "overview.attention.none": "فعلاً چیزی نیست که به رسیدگی شما نیاز داشته باشد.",
   "overview.attention.open": "باز کردن مجموعه",
   "overview.attention.lostTitle_one": "در {{name}} بازسازی {{count, number}} فایل از شبکه ممکن نیست",
   "overview.attention.lostTitle_other": "در {{name}} بازسازی {{count, number}} فایل از شبکه ممکن نیست",

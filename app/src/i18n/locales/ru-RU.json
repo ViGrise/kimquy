@@ -129,6 +129,7 @@
   "overview.metric.belowNote": "доступно слишком мало фрагментов",
   "overview.metric.checkingShare": "пока проверено {{share}}",
   "overview.attention.title": "Требует внимания",
+  "overview.attention.none": "Сейчас ничего не требует вашего внимания.",
   "overview.attention.open": "Открыть каталог",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} файл нельзя восстановить из сети",
   "overview.attention.lostTitle_few": "{{name}}: {{count, number}} файла нельзя восстановить из сети",

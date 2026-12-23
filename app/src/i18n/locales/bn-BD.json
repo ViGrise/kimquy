@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "যথেষ্ট টুকরো পাওয়া যাচ্ছে না",
   "overview.metric.checkingShare": "এ পর্যন্ত {{share}} চেক হয়েছে",
   "overview.attention.title": "যেদিকে নজর দেওয়া দরকার",
+  "overview.attention.none": "এই মুহূর্তে আপনার নজর দেওয়ার মতো কিছু নেই।",
   "overview.attention.open": "ক্যাটালগ খুলুন",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}}টি ফাইল নেটওয়ার্ক থেকে পুনরুদ্ধার করা যাচ্ছে না",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}}টি ফাইল নেটওয়ার্ক থেকে পুনরুদ্ধার করা যাচ্ছে না",

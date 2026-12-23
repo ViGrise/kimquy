@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "利用可能なピースが目標未満",
   "overview.metric.checkingShare": "{{share}}まで確認済み",
   "overview.attention.title": "対応が必要な項目",
+  "overview.attention.none": "今のところ、対応が必要なことはありません。",
   "overview.attention.open": "カタログを開く",
   "overview.attention.lostTitle_other": "{{name}}：{{count, number}}件のファイルをネットワークから復元できません",
   "overview.attention.holdersTitle": "{{name}}：保管ノードが不足しています（{{all}}台中{{holders}}台）",

@@ -129,6 +129,7 @@
   "overview.metric.belowNote": "mają za mało dostępnych fragmentów",
   "overview.metric.checkingShare": "na razie sprawdzono {{share}}",
   "overview.attention.title": "Wymaga uwagi",
+  "overview.attention.none": "Na razie nic nie wymaga Twojej uwagi.",
   "overview.attention.open": "Otwórz katalog",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} pliku nie da się odbudować z sieci",
   "overview.attention.lostTitle_few": "{{name}}: {{count, number}} plików nie da się odbudować z sieci",

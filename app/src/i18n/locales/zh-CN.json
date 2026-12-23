@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "可用分片低于目标",
   "overview.metric.checkingShare": "已检查 {{share}}",
   "overview.attention.title": "需要留意",
+  "overview.attention.none": "目前没有需要您关注的事项。",
   "overview.attention.open": "打开目录",
   "overview.attention.lostTitle_other": "“{{name}}”有 {{count, number}} 个文件无法从网络还原",
   "overview.attention.holdersTitle": "“{{name}}”需要 {{all}} 个存储节点，目前有 {{holders}} 个",

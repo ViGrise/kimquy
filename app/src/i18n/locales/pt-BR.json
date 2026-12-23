@@ -124,6 +124,7 @@
   "overview.metric.belowNote": "com poucos pedaços disponíveis",
   "overview.metric.checkingShare": "{{share}} verificados até agora",
   "overview.attention.title": "Precisa de atenção",
+  "overview.attention.none": "Nada precisa da sua atenção no momento.",
   "overview.attention.open": "Abrir o catálogo",
   "overview.attention.lostTitle_one": "{{name}}: faltam pedaços na rede para reconstruir {{count, number}} arquivo",
   "overview.attention.lostTitle_many": "{{name}}: faltam pedaços na rede para reconstruir {{count, number}} de arquivos",

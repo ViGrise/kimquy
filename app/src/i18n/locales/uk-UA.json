@@ -129,6 +129,7 @@
   "overview.metric.belowNote": "замало доступних частин",
   "overview.metric.checkingShare": "поки перевірено {{share}}",
   "overview.attention.title": "Потребує уваги",
+  "overview.attention.none": "Зараз ніщо не потребує вашої уваги.",
   "overview.attention.open": "Відкрити каталог",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} файл зараз неможливо відновити з мережі",
   "overview.attention.lostTitle_few": "{{name}}: {{count, number}} файли зараз неможливо відновити з мережі",

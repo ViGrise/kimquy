@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "erişilebilir parçası az",
   "overview.metric.checkingShare": "şu ana kadar {{share}} kontrol edildi",
   "overview.attention.title": "İlgilenmeniz gerekenler",
+  "overview.attention.none": "Şu anda ilgilenmeniz gereken bir şey yok.",
   "overview.attention.open": "Kataloğu aç",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} dosya ağdaki parçalarla onarılamıyor",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} dosya ağdaki parçalarla onarılamıyor",

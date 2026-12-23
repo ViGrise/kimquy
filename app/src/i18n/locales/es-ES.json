@@ -124,6 +124,7 @@
   "overview.metric.belowNote": "con pocos fragmentos disponibles",
   "overview.metric.checkingShare": "{{share}} comprobado hasta ahora",
   "overview.attention.title": "Requiere atención",
+  "overview.attention.none": "Ahora mismo no hay nada que requiera tu atención.",
   "overview.attention.open": "Abrir el catálogo",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} archivo no se puede reconstruir desde la red",
   "overview.attention.lostTitle_many": "{{name}}: {{count, number}} de archivos no se pueden reconstruir desde la red",

@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "có quá ít mảnh khả dụng",
   "overview.metric.checkingShare": "đã kiểm tra được {{share}}",
   "overview.attention.title": "Cần bạn chú ý",
+  "overview.attention.none": "Hiện không có gì cần bạn chú ý.",
   "overview.attention.open": "Mở catalog",
   "overview.attention.lostTitle_other": "{{name}}: không thể khôi phục {{count, number}} file từ mạng",
   "overview.attention.holdersTitle": "{{name}} mới có {{holders}}/{{all}} node lưu trữ",

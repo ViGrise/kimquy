@@ -124,6 +124,7 @@
   "overview.metric.belowNote": "hanno pochi frammenti disponibili",
   "overview.metric.checkingShare": "controllati finora: {{share}}",
   "overview.attention.title": "Da tenere d’occhio",
+  "overview.attention.none": "Al momento non c’è nulla che richieda la tua attenzione.",
   "overview.attention.open": "Apri il catalogo",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} file non si può ricostruire dalla rete",
   "overview.attention.lostTitle_many": "{{name}}: {{count, number}} di file non si possono ricostruire dalla rete",

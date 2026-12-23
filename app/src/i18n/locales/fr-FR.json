@@ -124,6 +124,7 @@
   "overview.metric.belowNote": "trop peu de fragments disponibles",
   "overview.metric.checkingShare": "vérification à {{share}}",
   "overview.attention.title": "À surveiller",
+  "overview.attention.none": "Rien ne demande votre attention pour le moment.",
   "overview.attention.open": "Ouvrir le catalogue",
   "overview.attention.lostTitle_one": "{{name}} : {{count, number}} fichier impossible à reconstituer depuis le réseau",
   "overview.attention.lostTitle_many": "{{name}} : {{count, number}} de fichiers impossibles à reconstituer depuis le réseau",

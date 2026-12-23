@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "met te weinig beschikbare fragmenten",
   "overview.metric.checkingShare": "tot nu toe {{share}} gecontroleerd",
   "overview.attention.title": "Aandacht nodig",
+  "overview.attention.none": "Er is nu niets dat je aandacht nodig heeft.",
   "overview.attention.open": "Catalogus openen",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} bestand is niet te herstellen vanuit het netwerk",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} bestanden zijn niet te herstellen vanuit het netwerk",

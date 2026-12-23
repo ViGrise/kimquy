@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "with too few live pieces",
   "overview.metric.checkingShare": "checked {{share}} so far",
   "overview.attention.title": "Needs attention",
+  "overview.attention.none": "Nothing needs your attention right now.",
   "overview.attention.open": "Open the catalog",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} file cannot be rebuilt from the network",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} files cannot be rebuilt from the network",

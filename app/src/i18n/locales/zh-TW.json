@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "可用片段不足",
   "overview.metric.checkingShare": "目前已檢查 {{share}}",
   "overview.attention.title": "需要留意",
+  "overview.attention.none": "目前沒有需要您留意的事項。",
   "overview.attention.open": "開啟目錄",
   "overview.attention.lostTitle_other": "「{{name}}」有 {{count, number}} 個檔案無法從網路還原",
   "overview.attention.holdersTitle": "「{{name}}」需要 {{all}} 個保存節點，目前有 {{holders}} 個",

@@ -119,6 +119,7 @@
   "overview.metric.belowNote": "उपलब्ध टुकड़े लक्ष्य से कम",
   "overview.metric.checkingShare": "अब तक {{share}} की जाँच हुई",
   "overview.attention.title": "इन पर ध्यान दें",
+  "overview.attention.none": "अभी ऐसा कुछ नहीं है जिस पर आपको ध्यान देना हो।",
   "overview.attention.open": "कैटलॉग खोलें",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} फ़ाइल नेटवर्क से दोबारा नहीं बन सकती",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} फ़ाइलें नेटवर्क से दोबारा नहीं बन सकतीं",

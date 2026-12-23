@@ -129,6 +129,7 @@
   "overview.metric.belowNote": "s nedostatkem dostupných částí",
   "overview.metric.checkingShare": "zatím zkontrolováno {{share}}",
   "overview.attention.title": "Vyžaduje pozornost",
+  "overview.attention.none": "Teď není nic, co by vyžadovalo vaši pozornost.",
   "overview.attention.open": "Otevřít katalog",
   "overview.attention.lostTitle_one": "{{name}}: {{count, number}} soubor nejde ze sítě obnovit",
   "overview.attention.lostTitle_few": "{{name}}: {{count, number}} soubory nejdou ze sítě obnovit",

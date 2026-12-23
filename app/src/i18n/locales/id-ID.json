@@ -114,6 +114,7 @@
   "overview.metric.belowNote": "potongan tersedia terlalu sedikit",
   "overview.metric.checkingShare": "{{share}} sudah diperiksa",
   "overview.attention.title": "Perlu perhatian",
+  "overview.attention.none": "Saat ini tidak ada yang perlu Anda perhatikan.",
   "overview.attention.open": "Buka katalog",
   "overview.attention.lostTitle_other": "{{name}}: {{count, number}} file tidak bisa dipulihkan dari jaringan",
   "overview.attention.holdersTitle": "{{name}} baru punya {{holders}} dari {{all}} penyimpan",
