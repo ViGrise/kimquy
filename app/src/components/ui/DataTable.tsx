@@ -76,7 +76,7 @@ export function DataTable<Row>({
   const [menu, setMenu] = useState<{ x: number; y: number }>()
   const closeMenu = useCallback(() => setMenu(undefined), [])
   const shown = columns.filter((c, i) => i === 0 || (view.shown?.[c.id] ?? !c.hidden))
-  const sort = view.sort ?? firstSort
+  const sort = view.sort === undefined ? firstSort : view.sort
   const by = shown.find((c) => c.id === sort?.column)?.value
   const down = sort?.down ?? false
   const ordered = useMemo(
@@ -132,8 +132,11 @@ export function DataTable<Row>({
                   {column.value ? (
                     <button
                       type='button'
+                      // Up, then down, then the order the rows came in.
                       onClick={() =>
-                        change(id, { sort: { column: column.id, down: active && !down } })
+                        change(id, {
+                          sort: active && down ? null : { column: column.id, down: active },
+                        })
                       }
                       className={twMerge(
                         "inline-flex min-h-6 items-center gap-0.5 hover:text-ink",

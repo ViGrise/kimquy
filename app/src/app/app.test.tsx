@@ -177,6 +177,29 @@ test("a table sorts by the column clicked and remembers the columns shown", asyn
   expect(columnOf(again, "Held")[0]).toBe("62.1 GB")
 })
 
+test("a third click on a header takes the sorting away, also where a table has one", async () => {
+  const [client] = recording()
+  show(client, "/catalogs")
+  const table = await screen.findByRole("table")
+  const first = () => within(table).getAllByRole("rowheader")[0]?.textContent
+  const name = within(table).getByRole("button", { name: "Catalog" })
+  fireEvent.click(name)
+  expect(first()).toBe("Catalogs we recommend")
+  fireEvent.click(name)
+  expect(first()).toBe("World Documentary Archive")
+  fireEvent.click(name)
+  expect(first()).toMatch(/^Public Domain Library/)
+  expect(name.closest("th")?.getAttribute("aria-sort")).toBeNull()
+  cleanup()
+
+  show(client, "/explore")
+  const header = await screen.findByRole("columnheader", { name: "Catalog" })
+  expect(header.getAttribute("aria-sort")).toBe("ascending")
+  fireEvent.click(within(header).getByRole("button"))
+  fireEvent.click(within(header).getByRole("button"))
+  expect(header.getAttribute("aria-sort")).toBeNull()
+})
+
 test("a missing value sorts last in both directions", () => {
   const sorted = (down: boolean) => [null, 2, 10].sort((a, b) => compare(a, b, down))
   expect(sorted(false)).toEqual([2, 10, null])

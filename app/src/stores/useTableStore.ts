@@ -2,7 +2,8 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 export interface TableView {
-  sort?: { column: string; down: boolean }
+  /** The order the person picked; null for none, unset for that of the table. */
+  sort?: { column: string; down: boolean } | null
   /** Columns shown or hidden by the person; the others follow their default. */
   shown?: Record<string, boolean>
 }
