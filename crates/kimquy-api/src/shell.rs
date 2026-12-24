@@ -300,7 +300,7 @@ fn program() -> (CommandBuilder, String) {
 mod session {
   use std::time::{Duration, Instant};
 
-  use rustix::process::{Pid, Signal, getsid, kill_process, kill_process_group};
+  use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 
   /// How long programs have to end by themselves.
   const PATIENCE: Duration = Duration::from_millis(1500);
@@ -310,28 +310,34 @@ mod session {
     Pid::from_raw(i32::try_from(id).ok()?)
   }
 
-  /// Every process of the system.
-  fn processes() -> Vec<Pid> {
-    let ids: Vec<String> = if cfg!(target_os = "linux") {
-      let entries = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-      entries
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect()
-    } else {
-      let listed = std::process::Command::new("/bin/ps")
-        .args(["-A", "-o", "pid="])
-        .output();
-      let listed = listed.map(|out| out.stdout).unwrap_or_default();
-      let listed = String::from_utf8_lossy(&listed);
-      listed.split_whitespace().map(String::from).collect()
+  /// The processes of the session. The system's own processes have session 0,
+  /// which `getsid` of `rustix` cannot tell.
+  #[cfg(target_os = "linux")]
+  fn members(leader: Pid) -> Vec<Pid> {
+    let entries = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let member = |entry: std::fs::DirEntry| {
+      let id = entry.file_name().to_str()?.parse().ok()?;
+      let stat = std::fs::read(entry.path().join("stat")).ok()?;
+      let stat = String::from_utf8_lossy(&stat);
+      // The name of the program, in brackets, may hold spaces and brackets.
+      // The state, the parent, the group and the session follow it.
+      let (_, fields) = stat.rsplit_once(')')?;
+      let session: i32 = fields.split_whitespace().nth(3)?.parse().ok()?;
+      (session == leader.as_raw_pid()).then(|| pid(id))?
     };
-    let ids = ids.iter().filter_map(|id| id.parse().ok());
-    ids.filter_map(pid).collect()
+    entries.filter_map(member).collect()
   }
 
+  #[cfg(not(target_os = "linux"))]
   fn members(leader: Pid) -> Vec<Pid> {
-    let mut all = processes();
-    all.retain(|one| getsid(Some(*one)).is_ok_and(|session| session == leader));
+    let listed = std::process::Command::new("/bin/ps")
+      .args(["-A", "-o", "pid="])
+      .output();
+    let listed = listed.map(|out| out.stdout).unwrap_or_default();
+    let listed = String::from_utf8_lossy(&listed);
+    let ids = listed.split_whitespace().filter_map(|id| id.parse().ok());
+    let mut all: Vec<Pid> = ids.filter_map(pid).collect();
+    all.retain(|one| rustix::process::getsid(Some(*one)).is_ok_and(|session| session == leader));
     all
   }
 

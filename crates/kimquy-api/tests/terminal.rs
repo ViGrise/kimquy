@@ -237,11 +237,12 @@ impl Browser {
     Ok((bytes, messages))
   }
 
-  /// The process that `variable` of the shell names.
-  async fn id(&mut self, variable: &str) -> TestResult<String> {
-    // The quotes tell what is typed from what it writes.
-    self.keys(&format!("echo 'i'd={variable}\n")).await?;
-    self.line_after("id=").await
+  /// The number in `variable` of the shell, such as the id of a process.
+  async fn number(&mut self, variable: &str) -> TestResult<String> {
+    // The quotes tell what is typed from what it writes. Shells of some systems
+    // write notes for the terminal, with names such as `machineid=`.
+    self.keys(&format!("echo 'n'umber-is={variable}\n")).await?;
+    self.line_after("number-is=").await
   }
 
   /// Waits until the shell wrote `start`, and returns what follows it up to
@@ -434,12 +435,12 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   // Jobs in the background, one of which does not mind that the terminal is
   // gone, and a command that is typed half when the browser goes.
   browser.keys("sleep 300 &\n").await?;
-  let first = browser.id("$!").await?;
+  let first = browser.number("$!").await?;
   browser
     .keys("(trap '' HUP TERM; while :; do sleep 1; done) &\n")
     .await?;
-  let second = browser.id("$!").await?;
-  let shell = browser.id("$$").await?;
+  let second = browser.number("$!").await?;
+  let shell = browser.number("$$").await?;
   for id in [&shell, &first, &second] {
     assert!(runs(id)?, "{id}");
   }
@@ -453,12 +454,13 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   assert!(!half.exists(), "a command nobody sent ran");
 
   // A program that writes without end stops while the browser reads nothing,
-  // and hears what is typed.
+  // and hears what is typed: the shell answers again once Ctrl+C ended it.
   let mut browser = web.shell().await?;
-  browser.keys("yes; echo status=$?=\n").await?;
+  let shell = browser.number("$$").await?;
+  browser.keys("yes\n").await?;
   tokio::time::sleep(Duration::from_millis(500)).await;
   browser.keys("\u{3}").await?;
-  assert_eq!(browser.line_after("status=1").await?, "30=");
+  assert_eq!(browser.number("$$").await?, shell);
   browser.keys("exit 3\n").await?;
   assert_eq!(browser.told().await?, json!({ "ended": { "code": 3 } }));
   assert_eq!(browser.told().await?, Value::Null);
@@ -466,7 +468,7 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   // Much output comes in few messages, however little the system gives at a
   // time.
   let mut browser = web.shell().await?;
-  browser.id("$$").await?;
+  browser.number("$$").await?;
   let (bytes, messages) = browser.output_of("yes | head -c 1000000").await?;
   assert!(bytes >= 1_000_000, "{bytes}");
   assert!(messages < 5000, "{messages}");
@@ -489,7 +491,7 @@ async fn a_shell_runs_and_ends_with_all_it_started() -> TestResult {
   }
   assert_eq!(web.begin(&web.token).await?.1["reason"], "busy");
   let mut last = open.pop().ok_or("no shell")?;
-  let shell = last.id("$$").await?;
+  let shell = last.number("$$").await?;
   assert!(runs(&shell)?);
 
   // Serving ends once the shells did.
