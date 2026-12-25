@@ -13,12 +13,15 @@ use tokio::sync::oneshot;
 
 use crate::PDF_TEXT;
 
-/// Event the page gets when the node's state changes or a round of upkeep
-/// ends.
+/// Event the page gets when the node's state changes or the node did something
+/// that the page shows.
 const CHANGED: &str = "node-changed";
 
 /// Time between two rounds of upkeep. Changes run a round at once.
 const INTERVAL: Duration = Duration::from_secs(600);
+
+/// The least time between two of these events while the node runs.
+const REST: Duration = Duration::from_millis(300);
 
 /// How long a node that another program runs may be away after it was
 /// asked to restart, before the app runs one of its own.
@@ -213,18 +216,24 @@ fn run_node(
       };
       set(state, app, NodeState::Running { external: false });
       let restarts = node.restart_requests();
+      let mut changes = node.changes();
+      let telling = async {
+        while changes.changed().await.is_ok() {
+          let _ = app.emit(CHANGED, ());
+          // What happens meanwhile is in the next event.
+          tokio::time::sleep(REST).await;
+        }
+        std::future::pending::<()>().await;
+      };
       let mut restarting = false;
       let until = async {
         tokio::select! {
           _ = &mut stopped => {}
+          () = telling => {}
           () = restarts.notified() => restarting = true,
         }
       };
-      node
-        .run_until(INTERVAL, until, |_| {
-          let _ = app.emit(CHANGED, ());
-        })
-        .await?;
+      node.run_until(INTERVAL, until, |_| {}).await?;
       if !restarting {
         return Ok(());
       }

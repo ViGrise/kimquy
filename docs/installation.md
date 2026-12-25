@@ -4,7 +4,7 @@ Each release on [GitHub Releases](https://github.com/ViGrise/kimquy/releases) ho
 
 ## Desktop app
 
-The desktop app runs a node of its own and shows it in a window, or shows the node that already runs on the same store folder, or a node on another machine through its [web interface](production.md#web-interface). Closing the window keeps the node running, with an icon in the menu bar or tray; quitting from there stops it. The app uses the same [store folder and configuration file](#store-folder-and-configuration-file) as the command line.
+The desktop app runs a node of its own and shows it in a window, or shows the node that already runs on the same store folder, or a node on another machine through its [web interface](production.md#web-interface). Closing the window keeps the node running, with an icon in the menu bar or tray; quitting from there stops it. A switch in the general settings has the app start as the person signs in, with its window closed. The app uses the same [store folder and configuration file](#store-folder-and-configuration-file) as the command line.
 
 | System | Release file |
 | --- | --- |

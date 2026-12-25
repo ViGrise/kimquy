@@ -9,6 +9,8 @@ use kimquy_api::{Api, ApiError, Call, NotTaken};
 use serde_json::{Value, json};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::host::NodeHost;
@@ -71,6 +73,32 @@ fn piece(request: &Request<'_>) -> Result<Vec<u8>, String> {
       serde_json::from_value(list.clone()).map_err(|_| "a piece of a file is bytes".into())
     }
   }
+}
+
+/// Whether the system starts the app as this person signs in.
+#[tauri::command]
+pub fn starts_with_system(app: AppHandle) -> Result<bool, String> {
+  app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Has the system start the app as this person signs in, or no longer.
+#[tauri::command]
+pub fn start_with_system(app: AppHandle, on: bool) -> Result<(), String> {
+  let autolaunch = app.autolaunch();
+  let changed = if on {
+    autolaunch.enable()
+  } else {
+    autolaunch.disable()
+  };
+  changed.map_err(|e| e.to_string())
+}
+
+/// Tells the person something through the system, also while the window is
+/// closed.
+#[tauri::command]
+pub fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+  let notification = app.notification().builder().title(title).body(body);
+  notification.show().map_err(|e| e.to_string())
 }
 
 /// Runs the node again after it stopped.
