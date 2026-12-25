@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -369,10 +369,11 @@ fn commands_reach_a_running_node_and_a_stopped_one() -> TestResult {
     .spawn()?;
   let control = store.join("control");
   // The node has the store open before it answers commands, which wait for it.
-  let mut waited = 0;
-  while !store.join("index.redb").exists() && waited < 600 {
+  // A command that comes earlier opens the store itself, and the node ends.
+  let deadline = Instant::now() + Duration::from_secs(60);
+  while !store.join("index.redb").exists() {
+    assert!(Instant::now() < deadline, "the node opened no store");
     std::thread::sleep(Duration::from_millis(5));
-    waited += 1;
   }
 
   // Paths are relative to the command's working folder, which the node does not share.
