@@ -27,17 +27,30 @@ const BANNER: &str = r"
 struct Running {
   state: Mutex<NodeState>,
   restart: Notify,
+  /// Counts what the web interface may show differently.
+  changes: watch::Sender<u64>,
 }
 
 impl Running {
   fn set(&self, state: NodeState) {
     *self.state.lock().unwrap_or_else(|p| p.into_inner()) = state;
+    self.touch();
+  }
+
+  fn touch(&self) {
+    self
+      .changes
+      .send_modify(|count| *count = count.wrapping_add(1));
   }
 }
 
 impl Host for Running {
   fn state(&self) -> NodeState {
     self.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
+  }
+
+  fn changes(&self) -> Option<watch::Receiver<u64>> {
+    Some(self.changes.subscribe())
   }
 
   fn restart(&self) -> Restart {
@@ -66,6 +79,7 @@ pub fn run(store: &Path, config_path: &Path, interval: u64, log: &LogArgs) -> Re
     let running = Arc::new(Running {
       state: Mutex::new(NodeState::Starting),
       restart: Notify::new(),
+      changes: watch::Sender::new(0),
     });
     let mut web = Web::default();
     let stopping = stop_requested();
@@ -279,9 +293,17 @@ async fn run_node(
   };
   running.set(NodeState::Running { external: false });
   let restarts = node.restart_requests();
+  let mut changes = node.changes();
+  let telling = async {
+    while changes.changed().await.is_ok() {
+      running.touch();
+    }
+    std::future::pending::<()>().await;
+  };
   let until = async {
     tokio::select! {
       () = until => {}
+      () = telling => {}
       () = restarts.notified() => running.set(NodeState::Starting),
     }
   };

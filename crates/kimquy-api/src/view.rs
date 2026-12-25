@@ -77,6 +77,14 @@ pub(crate) fn overview(overview: &Overview) -> Json {
     "proven": overview.proven,
     "catalogs": catalogs.collect::<Vec<_>>(),
     "activity": activity.collect::<Vec<_>>(),
+    "weak": overview.weak.iter().map(|weak| json!({
+      "catalog": weak.catalog.to_string(),
+      "holders": weak.holders,
+      "needed": weak.needed,
+      "belowTarget": weak.below_target,
+      "needsSource": weak.needs_source,
+    })).collect::<Vec<_>>(),
+    "newerRelease": overview.newer_release,
   })
 }
 

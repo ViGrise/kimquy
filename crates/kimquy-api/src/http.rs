@@ -24,6 +24,7 @@ use tokio_util::io::ReaderStream;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use crate::events::{self, Streams};
 use crate::terminal::{self, Terminals};
 use crate::uploads::NotTaken;
 use crate::{Api, ApiError, Call};
@@ -40,7 +41,7 @@ const COOKIE: &str = "kimquy-session";
 /// smaller ones where a proxy on the way takes less.
 const MOST_PIECE: usize = 32 << 20;
 
-const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// The access token of the node in `store`, made on first use.
 pub fn access_token(store: &Path) -> Result<String, ApiError> {
@@ -66,6 +67,7 @@ pub fn access_token(store: &Path) -> Result<String, ApiError> {
 pub(crate) struct Server {
   pub api: Api,
   pub terminals: Terminals,
+  pub streams: Streams,
   /// The hash of what a request proves itself with: the token, or the
   /// session cookie made from it. Hashes compare in constant time.
   token: blake3::Hash,
@@ -100,6 +102,7 @@ impl Server {
 pub struct Site {
   router: Router,
   terminals: Option<Terminals>,
+  streams: Streams,
 }
 
 impl From<Router> for Site {
@@ -107,18 +110,21 @@ impl From<Router> for Site {
     Self {
       router,
       terminals: None,
+      streams: Streams::default(),
     }
   }
 }
 
 /// The routes: `/api/site`, `/api/session`, `/api/call`,
 /// `/api/files/{content}`, `/api/folder-files`, `/api/uploads/{id}/{at}`,
-/// `/api/terminal`, and the interface in the folder `files`, when it is given.
+/// `/api/terminal`, `/api/events`, and the interface in the folder `files`, when it is given.
 pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Site {
   let terminals = Terminals::default();
+  let streams = Streams::default();
   let server = Server {
     api: api.over_http(),
     terminals: terminals.clone(),
+    streams: streams.clone(),
     token: blake3::hash(token.as_bytes()),
     session: blake3::derive_key("kimquy web session v1", token.as_bytes())
       .iter()
@@ -134,6 +140,7 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Site {
       put(upload).layer(DefaultBodyLimit::max(MOST_PIECE)),
     )
     .route("/api/terminal", get(terminal::open))
+    .route("/api/events", get(events::stream))
     .route_layer(from_fn_with_state(server.clone(), admit));
   let router = Router::new()
     .route("/api/session", post(session))
@@ -143,6 +150,7 @@ pub fn router(api: Api, token: &str, files: Option<PathBuf>) -> Site {
   Site {
     router: with_interface(router, files),
     terminals: Some(terminals),
+    streams,
   }
 }
 
@@ -168,10 +176,15 @@ pub async fn serve(
   site: impl Into<Site>,
   stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-  let Site { router, terminals } = site.into();
+  let Site {
+    router,
+    terminals,
+    streams,
+  } = site.into();
   let ending = terminals.clone();
   let stop = async move {
     stop.await;
+    streams.stop();
     if let Some(terminals) = ending {
       terminals.stop();
     }

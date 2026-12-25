@@ -10,6 +10,10 @@ mod api;
 mod browse;
 mod call;
 mod error;
+#[cfg(feature = "http")]
+mod events;
+#[cfg(feature = "http")]
+mod feeds;
 mod files;
 #[cfg(feature = "http")]
 pub mod guest;

@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,83 @@ fn download(
   let answer = request.call()?;
   let status = answer.status().as_u16();
   Ok((status, answer.into_body().read_to_vec()?))
+}
+
+/// The status and the text of the page `path`.
+fn read(base: &str, path: &str) -> TestResult<(u16, String)> {
+  let answer = agent().get(format!("{base}{path}")).call()?;
+  let status = answer.status().as_u16();
+  Ok((status, answer.into_body().read_to_string()?))
+}
+
+/// What other programs read: the same files as on the page, and no others.
+fn feeds(base: &str, open: &str, private: &str, drum: &str, secret: &str) -> TestResult {
+  let (_, root) = read(base, "/opds")?;
+  assert!(root.contains("<title>City Library</title>"), "{root}");
+  assert!(root.contains(&format!("href=\"/opds/{open}\"")), "{root}");
+  assert!(!root.contains(private), "{root}");
+  assert_eq!(read(base, &format!("/opds/{private}"))?.0, 404);
+  let (_, files) = read(base, &format!("/opds/{open}"))?;
+  assert_eq!(files.matches("<entry>").count(), 2, "{files}");
+  let place = format!("/api/files/{open}/{drum}");
+  assert!(files.contains(&format!("href=\"{place}\"")), "{files}");
+  assert!(
+    files.contains("<rights>CC-BY-4.0 (Museum)</rights>"),
+    "{files}"
+  );
+  assert!(!files.contains("rel=\"next\""), "{files}");
+
+  let oai = |query: &str| -> TestResult<String> { Ok(read(base, &format!("/oai?{query}"))?.1) };
+  let about = oai("verb=Identify")?;
+  assert!(
+    about.contains(&format!("<baseURL>{base}/oai</baseURL>")),
+    "{about}"
+  );
+  assert!(
+    about.contains("<adminEmail>takedown@example.org</adminEmail>"),
+    "{about}"
+  );
+  let sets = oai("verb=ListSets")?;
+  assert!(sets.contains(open) && !sets.contains(private), "{sets}");
+  let records = oai("verb=ListRecords&metadataPrefix=oai_dc")?;
+  assert_eq!(records.matches("<record>").count(), 2, "{records}");
+  assert!(records.contains(&format!("{base}{place}")), "{records}");
+  let one = |catalog: &str, content: &str| {
+    oai(&format!(
+      "verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:kimquy.org:{catalog}/{content}"
+    ))
+  };
+  assert!(one(open, drum)?.contains("<dc:title>Drum a/b/drum.txt</dc:title>"));
+  for (error, answer) in [
+    ("idDoesNotExist", one(private, secret)?),
+    ("idDoesNotExist", one(open, secret)?),
+    (
+      "noRecordsMatch",
+      oai(&format!(
+        "verb=ListRecords&metadataPrefix=oai_dc&set={private}"
+      ))?,
+    ),
+    (
+      "noRecordsMatch",
+      oai("verb=ListIdentifiers&metadataPrefix=oai_dc&until=1999-12-31")?,
+    ),
+    (
+      "cannotDisseminateFormat",
+      oai("verb=ListRecords&metadataPrefix=marc21")?,
+    ),
+    ("badArgument", oai("verb=ListRecords")?),
+    (
+      "badResumptionToken",
+      oai("verb=ListRecords&resumptionToken=x")?,
+    ),
+    ("badVerb", oai("verb=Drop")?),
+  ] {
+    assert!(
+      answer.contains(&format!("code=\"{error}\"")),
+      "{error}: {answer}"
+    );
+  }
+  Ok(())
 }
 
 fn send(store: &Path, request: &Request) -> TestResult<Reply> {
@@ -161,12 +239,34 @@ fn look(store: &Path, work: &Path, config: &Path, base_config: &str, base: &str)
     Ok(())
   };
 
+  // A page that listens hears of what guests see, and of nothing else.
+  let answer = agent().get(format!("{base}/api/events")).call()?;
+  let (tell, heard) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    let lines = BufReader::new(answer.into_body().into_reader()).lines();
+    for line in lines
+      .map_while(Result::ok)
+      .filter(|l| l.starts_with("data:"))
+    {
+      if tell.send(line).is_err() {
+        return;
+      }
+    }
+  });
+  let hears = |within: u64| heard.recv_timeout(Duration::from_secs(within)).is_ok();
+  set("[storage]\nquota = \"2 GiB\"\n")?;
+  assert!(
+    !hears(12),
+    "guests were told of a setting that is not theirs"
+  );
+
   // Nothing is shown until the operator says so.
   assert_eq!(ask(base, "catalogs", Value::Null)?, (200, json!([])));
   let shown = |downloads: &str, more: &str| {
     format!("[catalog.\"{open_id}\"]\nguest.show = true\nguest.downloads = \"{downloads}\"\n{more}")
   };
   set(&shown("whole", ""))?;
+  assert!(hears(12), "guests were not told of a new catalog");
   let (_, catalogs) = ask(base, "catalogs", Value::Null)?;
   assert_eq!(catalogs.as_array().map(Vec::len), Some(1), "{catalogs}");
   assert_eq!(catalogs[0]["name"], "open");
@@ -209,8 +309,16 @@ fn look(store: &Path, work: &Path, config: &Path, base_config: &str, base: &str)
   let rest = download(base, &open_id, drum, Some("bytes=500000-"))?;
   assert_eq!(rest, (206, whole[500_000..].to_vec()));
 
+  feeds(base, &open_id, &private_id, drum, secret)?;
+
   // To look only: files stay listed, and none can be downloaded.
   set(&shown("none", ""))?;
+  let (_, feed) = read(base, &format!("/opds/{open_id}"))?;
+  assert!(!feed.contains("<entry>"), "{feed}");
+  let (_, records) = read(base, "/oai?verb=ListRecords&metadataPrefix=oai_dc")?;
+  assert!(
+    records.contains("<dc:title>Drum top.txt</dc:title>") && !records.contains("/api/files/")
+  );
   assert_eq!(folder("a/b")?.1["files"][0]["offered"], false);
   assert_eq!(download(base, &open_id, drum, None)?.0, 403);
 

@@ -228,7 +228,7 @@ A node that is told to stop, with Ctrl-C or by a service manager, removes its mo
 
 ## Web interface
 
-The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing in your own, the [files of the node's machine](#files-of-the-nodes-machine), the transfers under way, the network and every option. The header of a table sorts it up, down or not at all, and chooses its columns, which each browser or app remembers. The files of a catalog are shown in their folders, each asked of the node as it is opened, or as one list. The settings page begins with the name of the node ([names](network.md#names)), and the theme and language of the pages, which each browser or app remembers: light or dark, one of 41 languages, or as the system has them. The tabs after it hold the [keys](#backing-up-the-recovery-key) and the options, by what they are for: storage, network, sharing, external sources, web and guests, and upkeep. Each option has what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and each tab shows them in sections that fold, with the ones that few people change in a section of their own. The page also edits the whole configuration file as text. Either way the node checks what is typed as the configuration loader does, while it is typed, and saves only what it accepts. What is not saved outlives a reload of the page, and the page asks before it is left. `kimquy run` serves the web interface where `web.listen` says:
+The [desktop app](installation.md#desktop-app) and the web interface show the same pages: what needs attention, search, the catalogs with their health and space, publishing in your own, the [files of the node's machine](#files-of-the-nodes-machine), the transfers under way, the network and every option. The header of a table sorts it up, down or not at all, and chooses its columns, which each browser or app remembers. The files of a catalog are shown in their folders, each asked of the node as it is opened, or as one list. The settings page begins with the name of the node ([names](network.md#names)), and the theme and language of the pages, which each browser or app remembers: light or dark, one of 41 languages, or as the system has them. The tabs after it hold the [keys](#backing-up-the-recovery-key) and the options, by what they are for: storage, network, sharing, external sources, web and guests, and upkeep. Each option has what it does and its default, taken from the comments of [`config/kimquy.toml`](../config/kimquy.toml), and each tab shows them in sections that fold, with the ones that few people change in a section of their own. The page also edits the whole configuration file as text. Either way the node checks what is typed as the configuration loader does, while it is typed, and saves only what it accepts. What is not saved outlives a reload of the page, and the page asks before it is left. The pages follow the node: it tells the desktop app and the browser each time it did something, over `/api/events` in a browser, so a change shows within a second. A proxy in front has to pass that stream on as it comes; without it, a page asks again every 15 seconds. `kimquy run` serves the web interface where `web.listen` says:
 
 ```toml
 [web]
@@ -247,6 +247,8 @@ The node menu at the top of the sidebar switches to another node by the address 
 In a container, listen on `0.0.0.0:8433` and publish the port on the loopback address of the machine with `-p 127.0.0.1:8433:8433`.
 
 A browser names files and folders by their path on the node's machine, sends its own files ([below](#publishing-from-another-computer)), and downloads what it reads and what is in the folders of the [Files page](#files-of-the-nodes-machine). An option changed on a page goes to the configuration file, and the node takes it as [changing a running node](configuration.md#changing-a-running-node) describes. The same calls serve other programs: `POST /api/call` takes `{"method": ..., "params": ...}` with the header `Authorization: Bearer <token>`, `GET /api/files/<content-id>` downloads a file of a catalog, `GET /api/folder-files?root=<folder>&path=<path>` one of a folder on the node's machine, `PUT /api/uploads/<id>/<bytes there>` adds a piece to a file that `openUpload` began, and `GET /api/terminal` is the WebSocket of a [terminal](#terminal). The methods are the variants of `Call` in `crates/kimquy-api/src/call.rs`.
+
+A browser also shows files on the page, there and on the [page for guests](#page-for-guests): images, sound, video, PDF, plain text and EPUB books, up to 256 MiB. The media type comes from a list in `app/src/utils/viewer.ts` and never from the file, and types that can run scripts, such as HTML and SVG, are only downloaded. A book is shown without its scripts, links and styles, in a frame that runs nothing and calls no server. The desktop app opens files with the person's own programs.
 
 ### Terminal
 
@@ -321,7 +323,18 @@ guest.downloads = "whole"
 - **Limits:** `guest.total_rate` holds for all downloads together, `guest.download_rate` for each, and `guest.downloads_at_once` for their number. They apply to a running node, also to downloads under way. A download that broke off goes on where it stopped, and one whose guest takes nothing for a minute ends.
 - **What guests never reach:** the calls of a guest are a list of their own, `GuestCall` in `crates/kimquy-api/src/guest.rs`. None changes anything, and no answer names a catalog that is not shown, an address or key of another node, a path on the machine or a transfer. Files that wait for approval, were removed or are on the blocklist are not listed.
 
-The health of a catalog is asked of its holders at most every 15 minutes, however many guests look.
+The health of a catalog is asked of its holders at most every 15 minutes, however many guests look. A page that is open shows a changed catalog within some seconds: the node tells up to 500 pages, over `/api/events`, when guests see something else, at most every 5 seconds and never of its other work. Pages beyond that number look by themselves every minute.
+
+#### Feeds for other programs
+
+The page for guests also serves its catalogs in two forms that other programs read. They tell what guests see and offer the files guests may download, under the same limits.
+
+| Address | Form | For |
+| --- | --- | --- |
+| `/opds` | [OPDS 1.2](https://specs.opds.io/opds-1.2): the catalogs, then the files of each, the latest first, with a search | Reading apps, which add it as a catalog |
+| `/oai` | [OAI-PMH 2.0](https://www.openarchives.org/OAI/openarchivesprotocol.html) with Dublin Core (`oai_dc`): each catalog is a set, each file a record | Library systems and search services, which harvest the metadata |
+
+A record in OAI-PMH is named `oai:kimquy.org:<catalog-id>/<content-id>`, and its date is when its entry was published. The repository keeps no record of removed files (`deletedRecord` is `no`), so a harvester that wants them gone harvests again from the beginning. The addresses in the answers take the host name of the request, and `https` when the proxy sets `X-Forwarded-Proto: https`.
 
 ## Logs
 
@@ -342,5 +355,24 @@ A running node writes events to the terminal (the standard output stream) and to
 - The Invites tab of the Network page lists the invites and seed names the node joins through, asks each of their nodes whether it is there, and removes the ones from `network.seeds`. The Contacts tab lists every node it knows, also those behind a relay.
 - `kimquy catalog needs` lists the catalogs the node follows, and those the directories it follows list, that have fewer holders than shards per group, most in need first, with how many established holders: those that pass this node's audits and have passed them, or those of a node in `reputation.trusted`, for a week. An operator with space to give picks from it and follows a catalog with `kimquy catalog follow`.
 - A node checks each catalog it publishes once a day, a large one over several rounds, and the [logs](#logs) warn when the catalog has fewer holders than shards per group, or files below their durability target, with how many only an external source can rebuild.
+- A node asks GitHub once a day whether a newer release is out (`releases.check`), and the Overview page and the logs tell of it. The request shows GitHub the node's IP address and version. A node that hides its address asks only through `sources.http.proxy`.
 - `kimquy folder status` shows the state of each publish folder ([publish folders](#publish-folders)), and `kimquy folder license` declares the license of files and folders in one ([licenses](#licenses-of-files-and-folders)).
 - `kimquy config show` prints the value in effect for each option and the scope that set it.
+
+### Alerts
+
+A node tells its operator when a catalog it publishes is short of holders or has files below their durability target, and when a newer release is out:
+
+- **Notifications:** the desktop app shows them through the system, also while its window is closed. It tells of the same catalog at most once a week.
+- **Webhook:** the node posts each message as JSON to the address in `alerts.webhook`, also when a catalog has enough holders again. A message that the address does not take waits, up to 50 of them, and is sent again in the next upkeep round.
+
+```json
+{
+  "event": "catalogWeak",
+  "text": "Kimquy: the catalog \"Maps\" has 12 of the 40 holders it needs, 3 files below their target and 0 that only an external source can rebuild.",
+  "content": "...",
+  "details": { "catalog": "<catalog-id>", "name": "Maps", "holders": 12, "needed": 40, "belowTarget": 3, "needsSource": 0 }
+}
+```
+
+`event` is `catalogWeak`, `catalogRecovered` or `newRelease`. Slack, Mattermost and Google Chat show `text`, and Discord shows `content`, which holds the same words. The address may be on the node's own machine or network, so only the configuration file and the desktop app change it.

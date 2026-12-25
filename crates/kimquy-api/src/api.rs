@@ -21,6 +21,7 @@ use kimquy_node::{
 use kimquy_search::{Search, SearchIndex};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
+use tokio::sync::watch;
 
 use crate::browse::browse;
 use crate::call::{Arrivals, ArrivedFile, Destination, FileOnItsWay, GivenFile};
@@ -90,6 +91,11 @@ pub trait Host: Send + Sync {
   fn state(&self) -> NodeState;
   /// Has the node read its configuration file again.
   fn restart(&self) -> Restart;
+  /// Changes each time an interface should look again; `None` when the host
+  /// cannot tell.
+  fn changes(&self) -> Option<watch::Receiver<u64>> {
+    None
+  }
   /// The program that runs the node was asked to restart it, so the node
   /// is away for a while and comes back.
   fn restarted_elsewhere(&self) {}
@@ -223,6 +229,12 @@ impl Api {
       elsewhere: true,
       ..self
     }
+  }
+
+  /// Changes each time an interface should look again.
+  #[cfg(feature = "http")]
+  pub(crate) fn changes(&self) -> Option<watch::Receiver<u64>> {
+    self.host.changes()
   }
 
   /// Whether the configuration file lets the web interface open a shell of

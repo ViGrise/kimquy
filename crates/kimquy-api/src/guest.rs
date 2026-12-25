@@ -77,17 +77,19 @@ pub enum GuestCall {
 }
 
 /// The routes: `/api/site`, `/api/call`, `/api/files/{catalog}/{content}`,
-/// and the interface in the folder `files`, when it is given.
+/// `/api/events`, the feeds for other programs, and the interface in the folder `files`, when it is given.
 pub fn router(guests: Arc<Guests>, files: Option<PathBuf>) -> Router {
   let router = Router::new()
     .route("/api/site", get(site))
     .route("/api/call", post(call))
     .route("/api/files/{catalog}/{content}", get(download))
+    .route("/api/events", get(crate::events::for_guests))
+    .merge(crate::feeds::router())
     .with_state(guests);
   with_interface(router, files)
 }
 
-fn refusal(error: &GuestError) -> Response {
+pub(crate) fn refusal(error: &GuestError) -> Response {
   let status = match error {
     GuestError::NotShown => StatusCode::NOT_FOUND,
     GuestError::NotOffered => StatusCode::FORBIDDEN,
