@@ -40,8 +40,11 @@ const TEXTS = import.meta.glob<Record<string, string>>("../i18n/locales/*.json",
  */
 const ONE_FORM: string[] = [
   LOCALE.ID_ID,
+  LOCALE.MS_MY,
   LOCALE.VI_VN,
   LOCALE.TH_TH,
+  LOCALE.MY_MM,
+  LOCALE.KM_KH,
   LOCALE.KO_KR,
   LOCALE.JA_JP,
   LOCALE.ZH_CN,
@@ -509,12 +512,15 @@ test("a number whose form a language lacks is told in that language", async () =
 })
 
 test("the first language of the system that the app speaks is used", () => {
-  expect(systemLanguage(["sw-KE", "vi", "en-US"])).toBe("vi-VN")
+  expect(systemLanguage(["zu-ZA", "vi", "en-US"])).toBe("vi-VN")
   expect(systemLanguage(["en-GB"])).toBe("en-US")
   expect(systemLanguage(["zh-HK"])).toBe("zh-TW")
   expect(systemLanguage(["zh-SG"])).toBe("zh-CN")
   expect(systemLanguage(["ar-EG"])).toBe("ar")
-  expect(systemLanguage(["sw-KE"])).toBe("en-US")
+  expect(systemLanguage(["sw-KE"])).toBe("sw-TZ")
+  expect(systemLanguage(["pt"])).toBe("pt-BR")
+  expect(systemLanguage(["pt-PT"])).toBe("pt-PT")
+  expect(systemLanguage(["zu-ZA"])).toBe("en-US")
 })
 
 test("a page read from right to left keeps names and sizes in their own order", async () => {

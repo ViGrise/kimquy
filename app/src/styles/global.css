@@ -131,7 +131,8 @@
   }
 }
 
-/* DM Sans has no Cyrillic letters, and Manrope has. */
+/* DM Sans has no Greek or Cyrillic letters, and Manrope has. */
+:lang(el),
 :lang(ru),
 :lang(uk) {
   --font-sans: "Manrope Variable", system-ui, sans-serif;
