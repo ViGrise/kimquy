@@ -997,5 +997,20 @@
   "settings.node.note": "Son nom, son identifiant et l’emplacement de ses fichiers.",
   "settings.app.languageNote": "Les descriptions des options et les erreurs du nœud sont en anglais.",
   "settings.node.copy": "Copier",
-  "settings.node.copied": "Identifiant du nœud copié."
+  "settings.node.copied": "Identifiant du nœud copié.",
+  "settings.app.startsAlong": "Lancer au démarrage de l’ordinateur",
+  "settings.app.startsAlongNote": "Le nœud fonctionne alors en arrière-plan dès l’ouverture de votre session.",
+  "overview.release.title": "Kimquy {{version}} est disponible",
+  "overview.release.text": "Ce nœud utilise la version {{current}}.",
+  "overview.release.open": "Voir la nouvelle version",
+  "network.invite.code": "Afficher le code QR",
+  "viewer.loading": "Récupération du fichier",
+  "viewer.broken": "Ce fichier ne peut pas être affiché ici. Téléchargez-le pour l’ouvrir avec un autre programme.",
+  "viewer.previous": "Partie précédente",
+  "viewer.next": "Partie suivante",
+  "viewer.part": "Partie {{at}} sur {{all}}",
+  "settings.groups.releases": "Nouvelles versions",
+  "settings.groups.alerts": "Alertes",
+  "guest.feeds": "Pour d’autres programmes",
+  "guest.feedsNote": "La première adresse est destinée aux applications de lecture, la seconde aux systèmes de bibliothèque."
 }

@@ -951,5 +951,20 @@
   "settings.node.note": "De naam, de ID en waar de bestanden staan.",
   "settings.app.languageNote": "Beschrijvingen van opties en foutmeldingen van de node zijn alleen beschikbaar in het Engels.",
   "settings.node.copy": "Kopiëren",
-  "settings.node.copied": "Node-ID gekopieerd."
+  "settings.node.copied": "Node-ID gekopieerd.",
+  "settings.app.startsAlong": "Starten met de computer",
+  "settings.app.startsAlongNote": "De node draait dan op de achtergrond zodra je bent aangemeld.",
+  "overview.release.title": "Kimquy {{version}} is uit",
+  "overview.release.text": "Deze node gebruikt versie {{current}}.",
+  "overview.release.open": "Nieuwe versie bekijken",
+  "network.invite.code": "QR-code tonen",
+  "viewer.loading": "Bestand ophalen",
+  "viewer.broken": "Dit bestand kan hier niet worden getoond. Download het om het met een ander programma te openen.",
+  "viewer.previous": "Vorig deel",
+  "viewer.next": "Volgend deel",
+  "viewer.part": "Deel {{at}} van {{all}}",
+  "settings.groups.releases": "Nieuwe versies",
+  "settings.groups.alerts": "Meldingen",
+  "guest.feeds": "Voor andere programma’s",
+  "guest.feedsNote": "Het eerste adres is voor lees-apps, het tweede voor bibliotheeksystemen."
 }

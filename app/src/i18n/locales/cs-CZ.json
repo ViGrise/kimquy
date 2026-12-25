@@ -1043,5 +1043,20 @@
   "settings.node.note": "Název, ID a místo, kde má uložené soubory.",
   "settings.app.languageNote": "Popisy možností a chybové zprávy uzlu jsou jen v angličtině.",
   "settings.node.copy": "Kopírovat",
-  "settings.node.copied": "ID uzlu zkopírováno."
+  "settings.node.copied": "ID uzlu zkopírováno.",
+  "settings.app.startsAlong": "Spouštět při startu počítače",
+  "settings.app.startsAlongNote": "Uzel pak po přihlášení běží na pozadí.",
+  "overview.release.title": "Vyšla verze Kimquy {{version}}",
+  "overview.release.text": "Tento uzel používá verzi {{current}}.",
+  "overview.release.open": "Zobrazit novou verzi",
+  "network.invite.code": "Zobrazit QR kód",
+  "viewer.loading": "Načítá se soubor",
+  "viewer.broken": "Tento soubor tu nelze zobrazit. Stáhněte si ho a otevřete v jiném programu.",
+  "viewer.previous": "Předchozí část",
+  "viewer.next": "Další část",
+  "viewer.part": "Část {{at}} z {{all}}",
+  "settings.groups.releases": "Nové verze",
+  "settings.groups.alerts": "Upozornění",
+  "guest.feeds": "Pro jiné programy",
+  "guest.feedsNote": "První adresu otevřete ve čtečce knih, druhá je pro knihovní systémy."
 }

@@ -951,5 +951,20 @@
   "settings.node.note": "नोड का नाम, ID और फ़ाइलें रखने की जगह।",
   "settings.app.languageNote": "विकल्पों के विवरण और नोड की गड़बड़ियों के मैसेज सिर्फ़ अंग्रेज़ी में हैं।",
   "settings.node.copy": "कॉपी करें",
-  "settings.node.copied": "नोड ID कॉपी हो गई।"
+  "settings.node.copied": "नोड ID कॉपी हो गई।",
+  "settings.app.startsAlong": "कंप्यूटर के साथ चालू करें",
+  "settings.app.startsAlongNote": "आपके साइन इन करने के बाद नोड बैकग्राउंड में चलेगा।",
+  "overview.release.title": "Kimquy {{version}} आ गया है",
+  "overview.release.text": "इस नोड पर {{current}} चल रहा है।",
+  "overview.release.open": "नया वर्शन देखें",
+  "network.invite.code": "QR कोड दिखाएँ",
+  "viewer.loading": "फ़ाइल लाई जा रही है",
+  "viewer.broken": "यह फ़ाइल यहाँ नहीं दिखाई जा सकती। इसे डाउनलोड करके किसी और प्रोग्राम में खोलें।",
+  "viewer.previous": "पिछला भाग",
+  "viewer.next": "अगला भाग",
+  "viewer.part": "{{all}} में से भाग {{at}}",
+  "settings.groups.releases": "नए वर्शन",
+  "settings.groups.alerts": "अलर्ट",
+  "guest.feeds": "दूसरे प्रोग्राम के लिए",
+  "guest.feedsNote": "पहला पता किताब पढ़ने वाले ऐप के लिए है और दूसरा लाइब्रेरी सिस्टम के लिए।"
 }

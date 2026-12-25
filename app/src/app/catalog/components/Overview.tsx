@@ -32,9 +32,12 @@ export function Overview({ catalog }: { catalog: Catalog }) {
   )
 }
 
+/** The pieces of a group when the publisher chose nothing else, drawn until the holders answer. */
+const USUAL_PIECES = 40
+
 function LivePieces({ catalog }: { catalog: Catalog }) {
   const { t } = useTranslation()
-  const status = useStatus(catalog.id).data
+  const { data: status, error } = useStatus(catalog.id)
   const check = useCheckStatus()
   const weakest = status?.weakest
   let title = t("catalog.pieces.asking")
@@ -69,6 +72,7 @@ function LivePieces({ catalog }: { catalog: Catalog }) {
         </h2>
         <p className='mt-1 max-w-[60ch]'>{text}</p>
       </div>
+      {catalog.kind === "content" && !status && !error && <PieceGrid live={0} all={USUAL_PIECES} />}
       {status && weakest && (
         <>
           <PieceGrid live={weakest.live} all={status.piecesPerGroup} />
@@ -133,7 +137,9 @@ function YourPart({ catalog }: { catalog: Catalog }) {
         </div>
       )}
       {options.isPending ? (
-        <Loading text={t("common.loadingSettings")} />
+        <div className='min-h-60'>
+          <Loading text={t("common.loadingSettings")} />
+        </div>
       ) : (
         <>
           <Toggle

@@ -8,6 +8,7 @@ import { WindowButtons, windowFrame } from "@/components/WindowButtons"
 import { Button, Icon, Loading, Note, Page, Spinner } from "@/components/ui"
 import { useDesktopContextMenu } from "@/hooks/useDesktopContextMenu"
 import { useStrayDrops } from "@/hooks/useFileDrop"
+import { useNotices } from "@/hooks/useNotices"
 import { Sidebar } from "@/layouts/Sidebar"
 import { SignedOut } from "@/services/common/client"
 import { useNodeState, useOverview, useStartNode, useStatusRounds } from "@/services/node/node.hook"
@@ -22,6 +23,7 @@ export default function Layout() {
   const overview = useOverview(running)
   const start = useStartNode()
   useStatusRounds(overview.data?.catalogs ?? [])
+  useNotices(overview.data)
   useDesktopContextMenu()
   useStrayDrops()
   const frame = windowFrame()

@@ -402,6 +402,8 @@ function sampleAnswers(): { [M in keyof Calls]: (params: Calls[M][0]) => Calls[M
         { time: now() - 1560, catalog: id(5), event: "holdersLost", count: 1, text: null },
         { time: now() - 9000, catalog: id(6), event: "published", count: 12, text: null },
       ],
+      weak: [],
+      newerRelease: "9.0.0",
     }),
     fileTransfers: ({ with: peer }) =>
       transfers().filter(
@@ -846,6 +848,7 @@ function folderPage(path: string): FolderPage {
 
 export function sampleClient(): Client {
   const answers = sampleAnswers()
+  let startsAlong = false
   const desktop = new URLSearchParams(window.location.search).get("as") !== "web"
   return {
     desktop,
@@ -867,6 +870,16 @@ export function sampleClient(): Client {
     keep: desktop ? null : async () => true,
     send: async ({ at, data }) => at + data.size,
     terminal: desktop ? null : { connect: sampleSocket },
+    read: desktop ? null : async () => new Blob(["Trăm năm trong cõi người ta\n"]),
+    system: desktop
+      ? {
+          startsAlong: async () => startsAlong,
+          startAlong: async (on) => {
+            startsAlong = on
+          },
+          notify: async () => {},
+        }
+      : null,
     watch: () => () => {},
   }
 }

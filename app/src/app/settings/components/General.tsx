@@ -1,8 +1,12 @@
+import { useMutation, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
+import toast from "react-hot-toast"
 import { useTranslation } from "react-i18next"
-import { Button, Segmented, Select } from "@/components/ui"
+import { Button, Segmented, Select, Toggle } from "@/components/ui"
 import { useCopy } from "@/hooks/useCopy"
 import { LANGUAGE_NAMES, LOCALE } from "@/i18n/constant"
+import { useClient } from "@/providers/ClientProvider"
+import type { SystemWay } from "@/services/common/client.type"
 import { useNode } from "@/services/node/node.hook"
 import { type Theme, useAppearanceStore } from "@/stores/useAppearanceStore"
 import { Card } from "./Card"
@@ -19,6 +23,7 @@ export function General() {
   const { overview, state } = useNode()
   const { theme, language, change } = useAppearanceStore()
   const copy = useCopy()
+  const { system } = useClient()
   return (
     <div className='grid gap-3 lg:grid-cols-2'>
       <Card
@@ -71,7 +76,35 @@ export function General() {
           />
           <p className='text-sm text-muted'>{t("settings.app.languageNote")}</p>
         </div>
+        {system && <StartsAlong system={system} />}
       </Card>
+    </div>
+  )
+}
+
+/** Whether the app starts with the computer, which the system keeps. */
+function StartsAlong({ system }: { system: SystemWay }) {
+  const { t } = useTranslation()
+  const starts = useQuery({
+    queryKey: ["system", "startsAlong"],
+    queryFn: () => system.startsAlong(),
+    meta: { live: false },
+  })
+  const change = useMutation({
+    mutationFn: (on: boolean) => system.startAlong(on),
+    onError: (e) => toast.error(e.message),
+    onSettled: () => starts.refetch(),
+  })
+  return (
+    <div className='border-t border-line-soft'>
+      <Toggle
+        label={t("settings.app.startsAlong")}
+        note={t("settings.app.startsAlongNote")}
+        on={change.isPending ? change.variables : (starts.data ?? false)}
+        busy={change.isPending}
+        disabled={starts.data === undefined}
+        change={(on) => change.mutate(on)}
+      />
     </div>
   )
 }

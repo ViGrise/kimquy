@@ -951,5 +951,20 @@
   "settings.node.note": "نام، شناسه و محل نگه‌داری فایل‌های گره.",
   "settings.app.languageNote": "توضیح گزینه‌ها و خطاهای گره به انگلیسی است.",
   "settings.node.copy": "کپی",
-  "settings.node.copied": "شناسهٔ گره کپی شد."
+  "settings.node.copied": "شناسهٔ گره کپی شد.",
+  "settings.app.startsAlong": "اجرا با روشن شدن رایانه",
+  "settings.app.startsAlongNote": "پس از ورود شما، گره در پس‌زمینه کار می‌کند.",
+  "overview.release.title": "Kimquy {{version}} منتشر شد",
+  "overview.release.text": "این گره نسخهٔ {{current}} را اجرا می‌کند.",
+  "overview.release.open": "دیدن نسخهٔ جدید",
+  "network.invite.code": "نمایش کد QR",
+  "viewer.loading": "در حال دریافت فایل",
+  "viewer.broken": "این فایل اینجا نمایش داده نمی‌شود. آن را دانلود کنید و با برنامهٔ دیگری باز کنید.",
+  "viewer.previous": "بخش قبلی",
+  "viewer.next": "بخش بعدی",
+  "viewer.part": "بخش {{at}} از {{all}}",
+  "settings.groups.releases": "نسخه‌های جدید",
+  "settings.groups.alerts": "هشدارها",
+  "guest.feeds": "برای برنامه‌های دیگر",
+  "guest.feedsNote": "نشانی اول برای برنامه‌های کتاب‌خوان است و دومی برای سامانه‌های کتابخانه."
 }

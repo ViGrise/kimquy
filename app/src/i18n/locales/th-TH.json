@@ -905,5 +905,20 @@
   "settings.node.note": "ชื่อ ID และที่เก็บไฟล์ของโหนด",
   "settings.app.languageNote": "คำอธิบายตัวเลือกและข้อความแจ้งข้อผิดพลาดของโหนดเป็นภาษาอังกฤษ",
   "settings.node.copy": "คัดลอก",
-  "settings.node.copied": "คัดลอก ID ของโหนดแล้ว"
+  "settings.node.copied": "คัดลอก ID ของโหนดแล้ว",
+  "settings.app.startsAlong": "เริ่มพร้อมคอมพิวเตอร์",
+  "settings.app.startsAlongNote": "โหนดจะทำงานอยู่เบื้องหลังหลังจากคุณลงชื่อเข้าใช้",
+  "overview.release.title": "Kimquy {{version}} ออกแล้ว",
+  "overview.release.text": "โหนดนี้ใช้เวอร์ชัน {{current}}",
+  "overview.release.open": "ดูเวอร์ชันใหม่",
+  "network.invite.code": "แสดงคิวอาร์โค้ด",
+  "viewer.loading": "กำลังดึงไฟล์",
+  "viewer.broken": "แสดงไฟล์นี้ที่นี่ไม่ได้ ดาวน์โหลดเพื่อเปิดด้วยโปรแกรมอื่น",
+  "viewer.previous": "ส่วนก่อนหน้า",
+  "viewer.next": "ส่วนถัดไป",
+  "viewer.part": "ส่วนที่ {{at}} จาก {{all}}",
+  "settings.groups.releases": "เวอร์ชันใหม่",
+  "settings.groups.alerts": "การแจ้งเตือน",
+  "guest.feeds": "สำหรับโปรแกรมอื่น",
+  "guest.feedsNote": "ที่อยู่แรกสำหรับแอปอ่านหนังสือ ที่อยู่ที่สองสำหรับระบบห้องสมุด"
 }

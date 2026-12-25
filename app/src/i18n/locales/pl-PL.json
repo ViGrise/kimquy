@@ -1043,5 +1043,20 @@
   "settings.node.note": "Nazwa, identyfikator i miejsce przechowywania plików.",
   "settings.app.languageNote": "Opisy opcji i komunikaty o błędach węzła są po angielsku.",
   "settings.node.copy": "Kopiuj",
-  "settings.node.copied": "Identyfikator węzła skopiowany."
+  "settings.node.copied": "Identyfikator węzła skopiowany.",
+  "settings.app.startsAlong": "Uruchamiaj razem z komputerem",
+  "settings.app.startsAlongNote": "Po zalogowaniu węzeł będzie działać w tle.",
+  "overview.release.title": "Jest już Kimquy {{version}}",
+  "overview.release.text": "Ten węzeł ma wersję {{current}}.",
+  "overview.release.open": "Zobacz nową wersję",
+  "network.invite.code": "Pokaż kod QR",
+  "viewer.loading": "Pobieranie pliku",
+  "viewer.broken": "Tego pliku nie można tu wyświetlić. Pobierz go i otwórz w innym programie.",
+  "viewer.previous": "Poprzednia część",
+  "viewer.next": "Następna część",
+  "viewer.part": "Część {{at}} z {{all}}",
+  "settings.groups.releases": "Nowe wersje",
+  "settings.groups.alerts": "Alerty",
+  "guest.feeds": "Dla innych programów",
+  "guest.feedsNote": "Pierwszy adres jest dla aplikacji do czytania, a drugi dla systemów bibliotecznych."
 }

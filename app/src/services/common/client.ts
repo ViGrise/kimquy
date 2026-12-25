@@ -4,8 +4,9 @@ import { chosenNode, inDesktopApp } from "@/services/nodes/nodes.service"
 import type { Piece, Sent } from "@/services/uploads/uploads.type"
 import { isPrivateWay, saveBase64 } from "@/utils/files"
 import { fileName } from "@/utils/format"
-import { LOOK_AGAIN, NODE_CHANGED_EVENT } from "./client.constant"
-import type { Client } from "./client.type"
+import { LOOK_AGAIN, LOOK_AGAIN_TOLD, NODE_CHANGED_EVENT } from "./client.constant"
+import type { Client, SystemWay } from "./client.type"
+import { listenToServer } from "./listen"
 
 /** The page has no session; the address with the access token opens one. */
 export class SignedOut extends Error {}
@@ -51,6 +52,11 @@ async function desktopClient(): Promise<Client> {
   }
   const run = <T>(name: string, args?: Record<string, unknown>) =>
     invoke<T>(name, args).catch(fail) as Promise<T>
+  const system: SystemWay = {
+    startsAlong: () => run("starts_with_system"),
+    startAlong: (on) => run("start_with_system", { on }),
+    notify: (title, body) => run("notify", { title, body }),
+  }
   const remote = chosenNode()
   if (remote) {
     const save = async (content: string, name: string) => {
@@ -89,6 +95,8 @@ async function desktopClient(): Promise<Client> {
         return sent(answer.status, answer.body)
       },
       terminal: { browse: () => run("open_remote_terminal", { url: remote }) },
+      read: null,
+      system,
       watch: lookAgain,
     }
   }
@@ -127,6 +135,8 @@ async function desktopClient(): Promise<Client> {
       return answer.here
     },
     terminal: null,
+    read: null,
+    system,
     watch: (changed) => {
       const listening = listen(NODE_CHANGED_EVENT, changed)
       return () => void listening.then((stop) => stop())
@@ -165,6 +175,19 @@ export async function post(path: string, body: unknown): Promise<unknown> {
     throw response.status >= 500 ? new NodeAway(text) : new Error(text)
   }
   return answer
+}
+
+/** The bytes of a file at `address`, whole. */
+export async function readFile(address: string): Promise<Blob> {
+  const response = await fetch(address).catch((e: Error) => {
+    throw new NodeAway(e.message)
+  })
+  if (response.status === 401) throw new SignedOut()
+  if (!response.ok) {
+    const answer = (await response.json().catch(() => null)) as { error?: string } | null
+    throw new Error(answer?.error ?? `the node answered ${response.status}`)
+  }
+  return response.blob()
 }
 
 /** Sends a piece of a file. Only this kind of request tells how far it is. */
@@ -224,7 +247,9 @@ async function webClient(): Promise<Client> {
       : null,
     send: put,
     terminal: { connect: openTerminal },
-    watch: lookAgain,
+    read: (content) => readFile(`/api/files/${content}`),
+    system: null,
+    watch: (changed) => listenToServer(changed, { told: LOOK_AGAIN_TOLD, untold: LOOK_AGAIN }),
   }
 }
 

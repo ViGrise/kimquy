@@ -58,6 +58,15 @@ type SignedCalls = {
   [M in keyof SignedChanges]: [SignedChanges[M], Signed]
 }
 
+/** What the desktop app asks of the system it runs on. */
+export interface SystemWay {
+  /** Whether the app starts as this person signs in. */
+  startsAlong(): Promise<boolean>
+  startAlong(on: boolean): Promise<void>
+  /** Shows a notification of the system. */
+  notify(title: string, body: string): Promise<void>
+}
+
 /** Every call of kimquy-api, with its parameters and its answer. */
 export interface Calls extends SignedCalls {
   state: [undefined, AppState]
@@ -156,6 +165,13 @@ export interface Client {
   send: (piece: Piece) => Promise<Sent>
   /** Null for the node of the desktop app, whose machine has a terminal of its own. */
   terminal: TerminalWay | null
+  /**
+   * Reads a file whole to show it on the page. Null in the desktop app, which
+   * opens files with other programs.
+   */
+  read: ((content: string) => Promise<Blob>) | null
+  /** What the desktop app does on this computer; null in a browser. */
+  system: SystemWay | null
   /** Calls `changed` when the node did something. Returns how to stop. */
   watch(changed: () => void): () => void
 }

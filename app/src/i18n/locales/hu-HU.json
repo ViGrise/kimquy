@@ -951,5 +951,20 @@
   "settings.node.note": "A neve, az azonosítója és a fájljainak helye.",
   "settings.app.languageNote": "A beállítások leírása és a csomópont hibaüzenetei angolul jelennek meg.",
   "settings.node.copy": "Másolás",
-  "settings.node.copied": "Csomópontazonosító másolva."
+  "settings.node.copied": "Csomópontazonosító másolva.",
+  "settings.app.startsAlong": "Indítás a számítógéppel együtt",
+  "settings.app.startsAlongNote": "A csomópont bejelentkezés után a háttérben fut.",
+  "overview.release.title": "Megjelent a Kimquy {{version}}",
+  "overview.release.text": "Ezen a csomóponton a {{current}} verzió fut.",
+  "overview.release.open": "Az új verzió megtekintése",
+  "network.invite.code": "QR-kód megjelenítése",
+  "viewer.loading": "Fájl lekérése",
+  "viewer.broken": "Ez a fájl itt nem jeleníthető meg. Töltse le, és nyissa meg egy másik programmal.",
+  "viewer.previous": "Előző rész",
+  "viewer.next": "Következő rész",
+  "viewer.part": "{{at}}. rész, összesen {{all}}",
+  "settings.groups.releases": "Új verziók",
+  "settings.groups.alerts": "Riasztások",
+  "guest.feeds": "Más programoknak",
+  "guest.feedsNote": "Az első cím olvasóalkalmazásoknak, a második könyvtári rendszereknek szól."
 }

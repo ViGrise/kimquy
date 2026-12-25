@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { Panel, PanelTitle, Problem, Select, Toggle } from "@/components/ui"
+import { Loading, Panel, PanelTitle, Problem, Select, Toggle } from "@/components/ui"
 import { settingsPath } from "@/config/router"
 import type { Catalog } from "@/services/node/node.type"
 import { optionValue, useOptions, useSetOptions } from "@/services/options/options.hook"
@@ -14,7 +14,19 @@ export function GuestAccess({ catalog }: { catalog: Catalog }) {
   const node = useOptions()
   const options = useOptions(catalog.id)
   const set = useSetOptions(catalog.id)
-  if (!options.data || !node.data) return null
+  const error = options.error ?? node.error
+  if (!options.data || !node.data) {
+    return (
+      <Panel className='min-h-28'>
+        <PanelTitle>{t("settings.groups.guest")}</PanelTitle>
+        {error ? (
+          <Problem>{error.message}</Problem>
+        ) : (
+          <Loading text={t("common.loadingSettings")} />
+        )}
+      </Panel>
+    )
+  }
   const shown = optionValue(options.data, "guest.show") === true
   const page = optionValue(node.data, "guest.listen")
   return (

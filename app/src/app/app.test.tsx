@@ -14,6 +14,7 @@ import type { MapNode, Overview, Status } from "@/services/node/node.type"
 import { useAppearanceStore } from "@/stores/useAppearanceStore"
 import { useDraftStore } from "@/stores/useDraftStore"
 import { useLayoutStore } from "@/stores/useLayoutStore"
+import { useNoticeStore } from "@/stores/useNoticeStore"
 import { useTableStore } from "@/stores/useTableStore"
 import { followAppearance } from "@/utils/appearance"
 import { fileIcon } from "@/utils/fileType"
@@ -84,6 +85,7 @@ afterEach(() => {
   useDraftStore.setState(useDraftStore.getInitialState())
   useTableStore.setState({ views: {} })
   useLayoutStore.setState(useLayoutStore.getInitialState())
+  useNoticeStore.setState(useNoticeStore.getInitialState())
 })
 
 test("following a catalog sends its ID and the space chosen", async () => {
@@ -1437,4 +1439,38 @@ test("keys cross the network only where nobody on the way can read them", () => 
   for (const address of ["http://192.168.1.5:8433", "http://127.example.org", "http://node.lan"]) {
     expect(isPrivateWay(address), address).toBe(false)
   }
+})
+
+test("the app starts with the computer once the person asks for it", async () => {
+  const startAlong = vi.fn(async () => {})
+  const [client] = recording({
+    system: { startsAlong: async () => false, startAlong, notify: async () => {} },
+  })
+  show(client, "/settings")
+  const along = await screen.findByRole("switch", { name: "Start with the computer" })
+  await waitFor(() => expect((along as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(along)
+  await waitFor(() => expect(startAlong).toHaveBeenCalledWith(true))
+})
+
+test("a weak catalog and a new release are told through the system once", async () => {
+  const sample = sampleClient()
+  const notify = vi.fn(async () => {})
+  const weak = { catalog: "02".repeat(32), holders: 12, needed: 40, belowTarget: 3, needsSource: 0 }
+  const [client] = recording({
+    system: { startsAlong: async () => false, startAlong: async () => {}, notify },
+    call: async (method, params) => {
+      const answer = await sample.call(method, params)
+      return method === "overview" ? { ...(answer as object), weak: [weak] } : (answer as never)
+    },
+  } as Partial<Client>)
+  show(client)
+  await waitFor(() => expect(notify).toHaveBeenCalledTimes(2))
+  const titles = (notify.mock.calls as unknown as [string, string][]).map(([title]) => title)
+  expect(titles[0]).toMatch(/ has 12 of 40 holders$/)
+  expect(titles[1]).toBe("Kimquy 9.0.0 is out")
+  cleanup()
+  show(client)
+  await screen.findByRole("heading", { name: "Overview", level: 1 })
+  expect(notify).toHaveBeenCalledTimes(2)
 })

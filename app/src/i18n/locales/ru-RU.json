@@ -1043,5 +1043,20 @@
   "settings.node.note": "Имя, ID и место хранения файлов.",
   "settings.app.languageNote": "Описания параметров и сообщения узла об ошибках доступны только на английском.",
   "settings.node.copy": "Скопировать",
-  "settings.node.copied": "ID узла скопирован."
+  "settings.node.copied": "ID узла скопирован.",
+  "settings.app.startsAlong": "Запускать вместе с компьютером",
+  "settings.app.startsAlongNote": "После входа в систему узел будет работать в фоне.",
+  "overview.release.title": "Вышла версия Kimquy {{version}}",
+  "overview.release.text": "На этом узле установлена версия {{current}}.",
+  "overview.release.open": "Посмотреть новую версию",
+  "network.invite.code": "Показать QR-код",
+  "viewer.loading": "Получаем файл",
+  "viewer.broken": "Этот файл нельзя показать здесь. Скачайте его и откройте в другой программе.",
+  "viewer.previous": "Предыдущая часть",
+  "viewer.next": "Следующая часть",
+  "viewer.part": "Часть {{at}} из {{all}}",
+  "settings.groups.releases": "Новые версии",
+  "settings.groups.alerts": "Оповещения",
+  "guest.feeds": "Для других программ",
+  "guest.feedsNote": "Первый адрес - для приложений для чтения, второй - для библиотечных систем."
 }

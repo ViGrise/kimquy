@@ -951,5 +951,20 @@
   "settings.node.note": "Το όνομά του, το αναγνωριστικό του και πού φυλάσσει τα αρχεία του.",
   "settings.app.languageNote": "Οι περιγραφές των ρυθμίσεων και τα σφάλματα του κόμβου είναι στα αγγλικά.",
   "settings.node.copy": "Αντιγραφή",
-  "settings.node.copied": "Το αναγνωριστικό του κόμβου αντιγράφηκε."
+  "settings.node.copied": "Το αναγνωριστικό του κόμβου αντιγράφηκε.",
+  "settings.app.startsAlong": "Εκκίνηση μαζί με τον υπολογιστή",
+  "settings.app.startsAlongNote": "Ο κόμβος θα λειτουργεί στο παρασκήνιο μόλις συνδεθείτε.",
+  "overview.release.title": "Κυκλοφόρησε το Kimquy {{version}}",
+  "overview.release.text": "Αυτός ο κόμβος έχει την έκδοση {{current}}.",
+  "overview.release.open": "Δείτε τη νέα έκδοση",
+  "network.invite.code": "Εμφάνιση κωδικού QR",
+  "viewer.loading": "Λήψη του αρχείου",
+  "viewer.broken": "Το αρχείο δεν μπορεί να εμφανιστεί εδώ. Κατεβάστε το για να το ανοίξετε με άλλο πρόγραμμα.",
+  "viewer.previous": "Προηγούμενο μέρος",
+  "viewer.next": "Επόμενο μέρος",
+  "viewer.part": "Μέρος {{at}} από {{all}}",
+  "settings.groups.releases": "Νέες εκδόσεις",
+  "settings.groups.alerts": "Ειδοποιήσεις",
+  "guest.feeds": "Για άλλα προγράμματα",
+  "guest.feedsNote": "Η πρώτη διεύθυνση είναι για εφαρμογές ανάγνωσης και η δεύτερη για συστήματα βιβλιοθηκών."
 }

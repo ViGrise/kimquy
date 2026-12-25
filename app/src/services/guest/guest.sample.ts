@@ -81,5 +81,6 @@ export function sampleGuestClient(): GuestClient {
     showsNode: true,
     call: async (method, params) => answers[method](params as never) as never,
     address: (file) => `#${file.content}`,
+    watch: () => () => {},
   }
 }

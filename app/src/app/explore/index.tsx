@@ -204,7 +204,7 @@ function Files({ words }: { words: string }) {
       id: "read",
       name: t("explore.column.read"),
       number: true,
-      cell: (hit) => <FileActions content={hit.content} path={hit.path} />,
+      cell: (hit) => <FileActions content={hit.content} path={hit.path} size={hit.size} />,
     },
   ]
   return (

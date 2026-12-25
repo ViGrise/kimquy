@@ -997,5 +997,20 @@
   "settings.node.note": "השם, המזהה והמקום שבו נשמרים הקבצים.",
   "settings.app.languageNote": "תיאורי האפשרויות והודעות השגיאה של הצומת מוצגים באנגלית.",
   "settings.node.copy": "העתקה",
-  "settings.node.copied": "מזהה הצומת הועתק."
+  "settings.node.copied": "מזהה הצומת הועתק.",
+  "settings.app.startsAlong": "הפעלה עם עליית המחשב",
+  "settings.app.startsAlongNote": "הצומת ירוץ ברקע אחרי הכניסה לחשבון.",
+  "overview.release.title": "יצאה גרסה {{version}} של Kimquy",
+  "overview.release.text": "בצומת הזה פועלת גרסה {{current}}.",
+  "overview.release.open": "לגרסה החדשה",
+  "network.invite.code": "הצגת קוד QR",
+  "viewer.loading": "הקובץ בדרך",
+  "viewer.broken": "אי אפשר להציג את הקובץ כאן. אפשר להוריד אותו ולפתוח בתוכנה אחרת.",
+  "viewer.previous": "החלק הקודם",
+  "viewer.next": "החלק הבא",
+  "viewer.part": "חלק {{at}} מתוך {{all}}",
+  "settings.groups.releases": "גרסאות חדשות",
+  "settings.groups.alerts": "התראות",
+  "guest.feeds": "לתוכנות אחרות",
+  "guest.feedsNote": "הכתובת הראשונה מיועדת לאפליקציות קריאה, והשנייה למערכות של ספריות."
 }

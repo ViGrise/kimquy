@@ -905,5 +905,20 @@
   "settings.node.note": "နုဒ်ရဲ့ အမည်၊ ID နဲ့ ဖိုင်သိမ်းတဲ့နေရာ",
   "settings.app.languageNote": "ရွေးချယ်စရာတွေရဲ့ ဖော်ပြချက်နဲ့ နုဒ်ရဲ့ အမှားစာတွေကို အင်္ဂလိပ်လို ပြပါတယ်။",
   "settings.node.copy": "ကူးယူရန်",
-  "settings.node.copied": "နုဒ် ID ကို ကူးယူပြီးပါပြီ။"
+  "settings.node.copied": "နုဒ် ID ကို ကူးယူပြီးပါပြီ။",
+  "settings.app.startsAlong": "ကွန်ပျူတာဖွင့်တာနဲ့ စတင်ရန်",
+  "settings.app.startsAlongNote": "သင် ဝင်ပြီးတာနဲ့ နုဒ်က နောက်ခံမှာ အလုပ်လုပ်နေပါမယ်။",
+  "overview.release.title": "Kimquy {{version}} ထွက်ပါပြီ",
+  "overview.release.text": "ဒီနုဒ်က ဗားရှင်း {{current}} ကို သုံးနေပါတယ်။",
+  "overview.release.open": "ဗားရှင်းအသစ် ကြည့်ရန်",
+  "network.invite.code": "QR ကုဒ် ပြရန်",
+  "viewer.loading": "ဖိုင်ကို ယူနေပါတယ်",
+  "viewer.broken": "ဒီဖိုင်ကို ဒီမှာ ပြလို့ မရပါဘူး။ ဒေါင်းလုဒ်လုပ်ပြီး တခြားပရိုဂရမ်နဲ့ ဖွင့်ပါ။",
+  "viewer.previous": "ရှေ့အပိုင်း",
+  "viewer.next": "နောက်အပိုင်း",
+  "viewer.part": "အပိုင်း {{at}} / {{all}}",
+  "settings.groups.releases": "ဗားရှင်းအသစ်များ",
+  "settings.groups.alerts": "သတိပေးချက်များ",
+  "guest.feeds": "တခြားပရိုဂရမ်များအတွက်",
+  "guest.feedsNote": "ပထမလိပ်စာက စာဖတ်အက်ပ်တွေအတွက်၊ ဒုတိယလိပ်စာက စာကြည့်တိုက်စနစ်တွေအတွက် ဖြစ်ပါတယ်။"
 }

@@ -951,5 +951,20 @@
   "settings.node.note": "Nodens navn, dens id og hvor den gemmer sine filer.",
   "settings.app.languageNote": "Beskrivelser af indstillinger og fejlmeddelelser fra noden er på engelsk.",
   "settings.node.copy": "Kopiér",
-  "settings.node.copied": "Node-id’et er kopieret."
+  "settings.node.copied": "Node-id’et er kopieret.",
+  "settings.app.startsAlong": "Start sammen med computeren",
+  "settings.app.startsAlongNote": "Noden kører så i baggrunden, når du er logget ind.",
+  "overview.release.title": "Kimquy {{version}} er udkommet",
+  "overview.release.text": "Denne node kører {{current}}.",
+  "overview.release.open": "Se den nye version",
+  "network.invite.code": "Vis QR-kode",
+  "viewer.loading": "Henter filen",
+  "viewer.broken": "Filen kan ikke vises her. Hent den, og åbn den i et andet program.",
+  "viewer.previous": "Forrige del",
+  "viewer.next": "Næste del",
+  "viewer.part": "Del {{at}} af {{all}}",
+  "settings.groups.releases": "Nye versioner",
+  "settings.groups.alerts": "Advarsler",
+  "guest.feeds": "Til andre programmer",
+  "guest.feedsNote": "Den første adresse er til læseapps, den anden til bibliotekssystemer."
 }

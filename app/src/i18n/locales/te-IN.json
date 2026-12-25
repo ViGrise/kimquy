@@ -951,5 +951,20 @@
   "settings.node.note": "దీని పేరు, ID, ఫైళ్లను ఉంచే చోటు.",
   "settings.app.languageNote": "ఆప్షన్‌ల వివరణలు, నోడ్ ఎర్రర్‌లు ఇంగ్లీష్‌లో ఉంటాయి.",
   "settings.node.copy": "కాపీ చేయండి",
-  "settings.node.copied": "నోడ్ ID కాపీ అయింది."
+  "settings.node.copied": "నోడ్ ID కాపీ అయింది.",
+  "settings.app.startsAlong": "కంప్యూటర్‌తో పాటు ప్రారంభించండి",
+  "settings.app.startsAlongNote": "మీరు సైన్ ఇన్ చేశాక నోడ్ బ్యాక్‌గ్రౌండ్‌లో రన్ అవుతుంది.",
+  "overview.release.title": "Kimquy {{version}} వచ్చింది",
+  "overview.release.text": "ఈ నోడ్‌లో {{current}} రన్ అవుతోంది.",
+  "overview.release.open": "కొత్త వెర్షన్ చూడండి",
+  "network.invite.code": "QR కోడ్ చూపించండి",
+  "viewer.loading": "ఫైల్‌ను తెస్తోంది",
+  "viewer.broken": "ఈ ఫైల్‌ను ఇక్కడ చూపించలేము. డౌన్‌లోడ్ చేసి వేరే ప్రోగ్రామ్‌లో తెరవండి.",
+  "viewer.previous": "మునుపటి భాగం",
+  "viewer.next": "తర్వాతి భాగం",
+  "viewer.part": "భాగం {{at}} / {{all}}",
+  "settings.groups.releases": "కొత్త వెర్షన్‌లు",
+  "settings.groups.alerts": "అలర్ట్‌లు",
+  "guest.feeds": "ఇతర ప్రోగ్రామ్‌ల కోసం",
+  "guest.feedsNote": "మొదటి అడ్రస్ పుస్తకాలు చదివే యాప్‌ల కోసం, రెండోది లైబ్రరీ సిస్టమ్‌ల కోసం."
 }

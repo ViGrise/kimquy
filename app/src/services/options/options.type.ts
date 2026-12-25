@@ -13,6 +13,7 @@ export type OptionKind =
   | "file"
   | "folder"
   | "proxy"
+  | "url"
 
 export interface Option {
   name: string

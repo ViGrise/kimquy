@@ -905,5 +905,20 @@
   "settings.node.note": "Tên, ID và nơi node lưu tệp.",
   "settings.app.languageNote": "Phần mô tả tùy chọn và thông báo lỗi của node hiện chỉ có tiếng Anh.",
   "settings.node.copy": "Sao chép",
-  "settings.node.copied": "Đã sao chép ID của node."
+  "settings.node.copied": "Đã sao chép ID của node.",
+  "settings.app.startsAlong": "Khởi động cùng máy tính",
+  "settings.app.startsAlongNote": "Node sẽ chạy nền sau khi bạn đăng nhập.",
+  "overview.release.title": "Đã có Kimquy {{version}}",
+  "overview.release.text": "Node này đang dùng bản {{current}}.",
+  "overview.release.open": "Xem bản mới",
+  "network.invite.code": "Hiện mã QR",
+  "viewer.loading": "Đang lấy tệp",
+  "viewer.broken": "Không xem được tệp này tại đây. Hãy tải xuống để mở bằng chương trình khác.",
+  "viewer.previous": "Phần trước",
+  "viewer.next": "Phần sau",
+  "viewer.part": "Phần {{at}}/{{all}}",
+  "settings.groups.releases": "Bản phát hành mới",
+  "settings.groups.alerts": "Cảnh báo",
+  "guest.feeds": "Dành cho chương trình khác",
+  "guest.feedsNote": "Địa chỉ đầu dành cho ứng dụng đọc sách, địa chỉ sau dành cho hệ thống thư viện."
 }

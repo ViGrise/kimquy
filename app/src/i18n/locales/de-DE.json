@@ -951,5 +951,20 @@
   "settings.node.note": "Name, ID und Speicherorte des Knotens.",
   "settings.app.languageNote": "Beschreibungen der Optionen und Fehlermeldungen des Knotens gibt es nur auf Englisch.",
   "settings.node.copy": "Kopieren",
-  "settings.node.copied": "Knoten-ID kopiert."
+  "settings.node.copied": "Knoten-ID kopiert.",
+  "settings.app.startsAlong": "Mit dem Computer starten",
+  "settings.app.startsAlongNote": "Der Knoten läuft dann nach der Anmeldung im Hintergrund.",
+  "overview.release.title": "Kimquy {{version}} ist da",
+  "overview.release.text": "Auf diesem Knoten läuft {{current}}.",
+  "overview.release.open": "Neue Version ansehen",
+  "network.invite.code": "QR-Code anzeigen",
+  "viewer.loading": "Datei wird geholt",
+  "viewer.broken": "Diese Datei lässt sich hier nicht anzeigen. Laden Sie sie herunter, um sie mit einem anderen Programm zu öffnen.",
+  "viewer.previous": "Voriger Teil",
+  "viewer.next": "Nächster Teil",
+  "viewer.part": "Teil {{at}} von {{all}}",
+  "settings.groups.releases": "Neue Versionen",
+  "settings.groups.alerts": "Benachrichtigungen",
+  "guest.feeds": "Für andere Programme",
+  "guest.feedsNote": "Die erste Adresse ist für Lese-Apps, die zweite für Bibliothekssysteme."
 }

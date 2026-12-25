@@ -951,5 +951,20 @@
   "settings.node.note": "त्याचे नाव, ID आणि फायली ठेवण्याची जागा.",
   "settings.app.languageNote": "पर्यायांची वर्णने आणि नोडचे एरर मेसेज इंग्रजीत असतात.",
   "settings.node.copy": "कॉपी करा",
-  "settings.node.copied": "नोड ID कॉपी केला."
+  "settings.node.copied": "नोड ID कॉपी केला.",
+  "settings.app.startsAlong": "कॉम्प्युटरसोबत सुरू करा",
+  "settings.app.startsAlongNote": "तुम्ही साइन इन केल्यावर नोड बॅकग्राउंडमध्ये सुरू राहील.",
+  "overview.release.title": "Kimquy {{version}} आले आहे",
+  "overview.release.text": "या नोडवर {{current}} सुरू आहे.",
+  "overview.release.open": "नवी आवृत्ती पाहा",
+  "network.invite.code": "QR कोड दाखवा",
+  "viewer.loading": "फाइल आणत आहे",
+  "viewer.broken": "ही फाइल इथे दाखवता येत नाही. दुसऱ्या प्रोग्राममध्ये उघडण्यासाठी ती डाउनलोड करा.",
+  "viewer.previous": "मागचा भाग",
+  "viewer.next": "पुढचा भाग",
+  "viewer.part": "{{all}} पैकी भाग {{at}}",
+  "settings.groups.releases": "नव्या आवृत्त्या",
+  "settings.groups.alerts": "सूचना",
+  "guest.feeds": "इतर प्रोग्रामसाठी",
+  "guest.feedsNote": "पहिला पत्ता वाचनाच्या ॲपसाठी, तर दुसरा ग्रंथालयांच्या सिस्टिमसाठी आहे."
 }

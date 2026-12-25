@@ -997,5 +997,20 @@
   "settings.node.note": "Su nombre, su ID y dónde guarda los archivos.",
   "settings.app.languageNote": "Las descripciones de las opciones y los errores del nodo solo están en inglés.",
   "settings.node.copy": "Copiar",
-  "settings.node.copied": "ID del nodo copiado."
+  "settings.node.copied": "ID del nodo copiado.",
+  "settings.app.startsAlong": "Iniciar con el ordenador",
+  "settings.app.startsAlongNote": "El nodo funcionará en segundo plano cuando inicies sesión.",
+  "overview.release.title": "Ya está disponible Kimquy {{version}}",
+  "overview.release.text": "Este nodo usa la versión {{current}}.",
+  "overview.release.open": "Ver la nueva versión",
+  "network.invite.code": "Mostrar código QR",
+  "viewer.loading": "Obteniendo el archivo",
+  "viewer.broken": "Este archivo no se puede mostrar aquí. Descárgalo para abrirlo con otro programa.",
+  "viewer.previous": "Parte anterior",
+  "viewer.next": "Parte siguiente",
+  "viewer.part": "Parte {{at}} de {{all}}",
+  "settings.groups.releases": "Versiones nuevas",
+  "settings.groups.alerts": "Avisos",
+  "guest.feeds": "Para otros programas",
+  "guest.feedsNote": "La primera dirección es para aplicaciones de lectura y la segunda, para sistemas de bibliotecas."
 }

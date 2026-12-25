@@ -73,4 +73,6 @@ export interface GuestClient {
   call<M extends keyof GuestCalls>(method: M, params: GuestCalls[M][0]): Promise<GuestCalls[M][1]>
   /** Where a file is downloaded from. */
   address(file: GuestFile): string
+  /** Calls `changed` when guests may see something else. Returns how to stop. */
+  watch(changed: () => void): () => void
 }

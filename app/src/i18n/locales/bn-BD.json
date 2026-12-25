@@ -951,5 +951,20 @@
   "settings.node.note": "নোডের নাম, আইডি ও ফাইল রাখার জায়গা।",
   "settings.app.languageNote": "অপশনের বিবরণ ও নোডের ত্রুটির বার্তা শুধু ইংরেজিতে আছে।",
   "settings.node.copy": "কপি করুন",
-  "settings.node.copied": "নোড আইডি কপি হয়েছে।"
+  "settings.node.copied": "নোড আইডি কপি হয়েছে।",
+  "settings.app.startsAlong": "কম্পিউটারের সঙ্গে চালু করুন",
+  "settings.app.startsAlongNote": "আপনি সাইন ইন করলে নোডটি ব্যাকগ্রাউন্ডে চলবে।",
+  "overview.release.title": "Kimquy {{version}} এসেছে",
+  "overview.release.text": "এই নোডে চলছে {{current}}।",
+  "overview.release.open": "নতুন সংস্করণ দেখুন",
+  "network.invite.code": "QR কোড দেখান",
+  "viewer.loading": "ফাইল আনা হচ্ছে",
+  "viewer.broken": "ফাইলটি এখানে দেখানো যাচ্ছে না। অন্য প্রোগ্রামে খুলতে ডাউনলোড করুন।",
+  "viewer.previous": "আগের অংশ",
+  "viewer.next": "পরের অংশ",
+  "viewer.part": "{{all}}টির মধ্যে {{at}} নম্বর অংশ",
+  "settings.groups.releases": "নতুন সংস্করণ",
+  "settings.groups.alerts": "সতর্কতা",
+  "guest.feeds": "অন্য প্রোগ্রামের জন্য",
+  "guest.feedsNote": "প্রথম ঠিকানাটি বই পড়ার অ্যাপের জন্য, দ্বিতীয়টি লাইব্রেরি সিস্টেমের জন্য।"
 }

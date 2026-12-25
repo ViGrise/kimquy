@@ -951,5 +951,20 @@
   "settings.node.note": "Solmun nimi, tunnus ja tiedostojen tallennuspaikka.",
   "settings.app.languageNote": "Asetusten kuvaukset ja solmun virheilmoitukset ovat englanniksi.",
   "settings.node.copy": "Kopioi",
-  "settings.node.copied": "Solmun tunnus kopioitu."
+  "settings.node.copied": "Solmun tunnus kopioitu.",
+  "settings.app.startsAlong": "Käynnistä tietokoneen mukana",
+  "settings.app.startsAlongNote": "Solmu toimii taustalla, kun olet kirjautunut sisään.",
+  "overview.release.title": "Kimquy {{version}} on julkaistu",
+  "overview.release.text": "Tässä solmussa on versio {{current}}.",
+  "overview.release.open": "Katso uusi versio",
+  "network.invite.code": "Näytä QR-koodi",
+  "viewer.loading": "Haetaan tiedostoa",
+  "viewer.broken": "Tiedostoa ei voi näyttää tässä. Lataa se ja avaa toisella ohjelmalla.",
+  "viewer.previous": "Edellinen osa",
+  "viewer.next": "Seuraava osa",
+  "viewer.part": "Osa {{at}}/{{all}}",
+  "settings.groups.releases": "Uudet versiot",
+  "settings.groups.alerts": "Ilmoitukset",
+  "guest.feeds": "Muille ohjelmille",
+  "guest.feedsNote": "Ensimmäinen osoite on lukusovelluksille, toinen kirjastojärjestelmille."
 }

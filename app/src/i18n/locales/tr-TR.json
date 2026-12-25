@@ -951,5 +951,20 @@
   "settings.node.note": "Adı, kimliği ve dosyalarını sakladığı yer.",
   "settings.app.languageNote": "Seçenek açıklamaları ve düğümün hata mesajları İngilizcedir.",
   "settings.node.copy": "Kopyala",
-  "settings.node.copied": "Düğüm kimliği kopyalandı."
+  "settings.node.copied": "Düğüm kimliği kopyalandı.",
+  "settings.app.startsAlong": "Bilgisayarla birlikte başlat",
+  "settings.app.startsAlongNote": "Oturum açtıktan sonra düğüm arka planda çalışır.",
+  "overview.release.title": "Kimquy {{version}} yayınlandı",
+  "overview.release.text": "Bu düğüm {{current}} sürümünü kullanıyor.",
+  "overview.release.open": "Yeni sürümü gör",
+  "network.invite.code": "QR kodunu göster",
+  "viewer.loading": "Dosya alınıyor",
+  "viewer.broken": "Bu dosya burada gösterilemiyor. İndirip başka bir programla açın.",
+  "viewer.previous": "Önceki bölüm",
+  "viewer.next": "Sonraki bölüm",
+  "viewer.part": "Bölüm {{at}} / {{all}}",
+  "settings.groups.releases": "Yeni sürümler",
+  "settings.groups.alerts": "Uyarılar",
+  "guest.feeds": "Diğer programlar için",
+  "guest.feedsNote": "İlk adres okuma uygulamaları, ikincisi kütüphane sistemleri içindir."
 }

@@ -951,5 +951,20 @@
   "settings.node.note": "Nodens namn och id, och var den sparar sina filer.",
   "settings.app.languageNote": "Beskrivningar av alternativ och felmeddelanden från noden är på engelska.",
   "settings.node.copy": "Kopiera",
-  "settings.node.copied": "Nod-id:t är kopierat."
+  "settings.node.copied": "Nod-id:t är kopierat.",
+  "settings.app.startsAlong": "Starta med datorn",
+  "settings.app.startsAlongNote": "Noden körs då i bakgrunden när du har loggat in.",
+  "overview.release.title": "Kimquy {{version}} har släppts",
+  "overview.release.text": "Den här noden kör {{current}}.",
+  "overview.release.open": "Se den nya versionen",
+  "network.invite.code": "Visa QR-kod",
+  "viewer.loading": "Hämtar filen",
+  "viewer.broken": "Filen kan inte visas här. Ladda ner den och öppna den i ett annat program.",
+  "viewer.previous": "Föregående del",
+  "viewer.next": "Nästa del",
+  "viewer.part": "Del {{at}} av {{all}}",
+  "settings.groups.releases": "Nya versioner",
+  "settings.groups.alerts": "Varningar",
+  "guest.feeds": "För andra program",
+  "guest.feedsNote": "Den första adressen är för läsappar, den andra för bibliotekssystem."
 }

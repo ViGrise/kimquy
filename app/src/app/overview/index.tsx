@@ -101,6 +101,9 @@ export default function OverviewPage() {
           }
         />
       </dl>
+      {overview.newerRelease && (
+        <NewRelease version={overview.newerRelease} current={state.version} />
+      )}
       <Attention catalogs={content} statuses={statuses} />
       <Panel>
         <PanelTitle>{t("overview.activity.title")}</PanelTitle>
@@ -135,6 +138,26 @@ export default function OverviewPage() {
         )}
       </Panel>
     </Page>
+  )
+}
+
+/** Where the project publishes its releases. */
+const RELEASES = "https://github.com/ViGrise/kimquy/releases"
+
+function NewRelease({ version, current }: { version: string; current: string }) {
+  const { t } = useTranslation()
+  return (
+    <Note tone='good' title={t("overview.release.title", { version })}>
+      <p>{t("overview.release.text", { current })}</p>
+      <a
+        href={`${RELEASES}/tag/v${version}`}
+        target='_blank'
+        rel='noreferrer'
+        className='self-start font-semibold underline'
+      >
+        {t("overview.release.open")}
+      </a>
+    </Note>
   )
 }
 

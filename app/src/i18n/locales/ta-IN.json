@@ -951,5 +951,20 @@
   "settings.node.note": "இதன் பெயர், ஐடி, கோப்புகளைச் சேமிக்கும் இடம்.",
   "settings.app.languageNote": "விருப்பங்களின் விளக்கங்களும் நோடின் பிழைச் செய்திகளும் ஆங்கிலத்தில் இருக்கும்.",
   "settings.node.copy": "நகலெடு",
-  "settings.node.copied": "நோடு ஐடி நகலெடுக்கப்பட்டது."
+  "settings.node.copied": "நோடு ஐடி நகலெடுக்கப்பட்டது.",
+  "settings.app.startsAlong": "கணினியுடன் சேர்ந்து தொடங்கு",
+  "settings.app.startsAlongNote": "நீங்கள் உள்நுழைந்த பிறகு நோடு பின்னணியில் இயங்கும்.",
+  "overview.release.title": "Kimquy {{version}} வெளியாகியுள்ளது",
+  "overview.release.text": "இந்த நோடில் இயங்கும் பதிப்பு: {{current}}.",
+  "overview.release.open": "புதிய பதிப்பைப் பார்",
+  "network.invite.code": "QR குறியீட்டைக் காட்டு",
+  "viewer.loading": "கோப்பு பெறப்படுகிறது",
+  "viewer.broken": "இந்தக் கோப்பை இங்கே காட்ட முடியாது. பதிவிறக்கி, வேறொரு நிரலில் திறக்கவும்.",
+  "viewer.previous": "முந்தைய பகுதி",
+  "viewer.next": "அடுத்த பகுதி",
+  "viewer.part": "பகுதி {{at}} / {{all}}",
+  "settings.groups.releases": "புதிய பதிப்புகள்",
+  "settings.groups.alerts": "விழிப்பூட்டல்கள்",
+  "guest.feeds": "பிற நிரல்களுக்கு",
+  "guest.feedsNote": "முதல் முகவரி வாசிப்பு ஆப்ஸுக்கானது; இரண்டாவது நூலக அமைப்புகளுக்கானது."
 }

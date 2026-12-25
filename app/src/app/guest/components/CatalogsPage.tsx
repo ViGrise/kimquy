@@ -10,6 +10,7 @@ import {
   Loading,
   Page,
   Panel,
+  PanelTitle,
   Problem,
 } from "@/components/ui"
 import { INPUT_CLASS } from "@/components/ui/Field"
@@ -17,6 +18,7 @@ import { catalogPath } from "@/config/router"
 import { useGuestCatalogs, useGuestSearch } from "@/services/guest/guest.hook"
 import type { GuestCatalog } from "@/services/guest/guest.type"
 import { number, size } from "@/utils/format"
+import { Fact } from "./Fact"
 import { FileRow, FileTable } from "./FileTable"
 
 /** The catalogs the node shows, and a search in them. */
@@ -48,7 +50,30 @@ export function CatalogsPage() {
         </form>
         {words ? <Found words={words} /> : <Catalogs />}
       </Panel>
+      <Feeds />
     </Page>
+  )
+}
+
+/** The addresses at which other programs read the same catalogs. */
+const FEEDS = [
+  ["OPDS", "/opds"],
+  ["OAI-PMH", "/oai"],
+] as const
+
+function Feeds() {
+  const { t } = useTranslation()
+  return (
+    <Panel>
+      <PanelTitle note={t("guest.feedsNote")}>{t("guest.feeds")}</PanelTitle>
+      <dl className='grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1'>
+        {FEEDS.map(([name, path]) => (
+          <Fact key={name} name={name}>
+            <code className='text-sm break-all'>{window.location.origin + path}</code>
+          </Fact>
+        ))}
+      </dl>
+    </Panel>
   )
 }
 

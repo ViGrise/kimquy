@@ -44,6 +44,20 @@ export interface Overview {
   proven: number
   catalogs: Catalog[]
   activity: Activity[]
+  /** The catalogs it publishes that were short of holders when last checked. */
+  weak: WeakCatalog[]
+  /** The newest release, when it is newer than the node's program. */
+  newerRelease: string | null
+}
+
+/** A catalog with too few holders, or with files that lost pieces. */
+export interface WeakCatalog {
+  catalog: string
+  holders: number
+  needed: number
+  belowTarget: number
+  /** Files that only an external source can rebuild. */
+  needsSource: number
 }
 
 /** About where an address is, in degrees. The IP data guesses, and often names a large city nearby. */

@@ -8,7 +8,7 @@ export const TABS = {
   sharing: ["sharing", "serve"],
   sources: ["sources", "bittorrent"],
   web: ["web", "guest"],
-  upkeep: ["audits", "healing", "reputation", "compute", "log"],
+  upkeep: ["releases", "alerts", "audits", "healing", "reputation", "compute", "log"],
 } as const
 
 export type OptionTab = keyof typeof TABS
@@ -62,4 +62,5 @@ export const HINTS: Partial<Record<string, { placeholder: string; suffix?: boole
   file: { placeholder: "/full/path" },
   folder: { placeholder: "/full/path" },
   proxy: { placeholder: "socks5h://127.0.0.1:9050" },
+  url: { placeholder: "https://chat.example.org/hooks/kimquy" },
 }

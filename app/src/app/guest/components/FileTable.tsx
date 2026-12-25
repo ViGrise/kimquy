@@ -1,10 +1,13 @@
-import type { ReactNode } from "react"
+import { type ReactNode, memo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { FileViewer } from "@/components/FileViewer"
 import { FileCell } from "@/components/FolderTree"
-import { Icon, Table, buttonClassName, td, th, thEnd } from "@/components/ui"
+import { Button, Icon, Table, buttonClassName, td, th, thEnd } from "@/components/ui"
 import { useGuestClient } from "@/providers/GuestProvider"
+import { readFile } from "@/services/common/client"
 import type { GuestFile } from "@/services/guest/guest.type"
 import { license, size } from "@/utils/format"
+import { viewOf } from "@/utils/viewer"
 
 /** Columns of the table, and the one of the size. */
 export const COLUMNS = { columns: 3, sizeAt: 1 }
@@ -32,9 +35,12 @@ export function FileTable({ children }: { children: ReactNode }) {
   )
 }
 
-export function FileRow({ file, depth }: { file: GuestFile; depth?: number }) {
+/** A file, drawn again only when it changes, since a list may hold thousands. */
+export const FileRow = memo(function FileRow({ file, depth }: { file: GuestFile; depth?: number }) {
   const { t } = useTranslation()
   const client = useGuestClient()
+  const view = viewOf(file.path, file.size)
+  const [shown, setShown] = useState(false)
   // The license of a file, with the credit it asks to show.
   const rights = [license(file.license), file.attribution].filter(Boolean).join(" · ")
   return (
@@ -45,21 +51,33 @@ export function FileRow({ file, depth }: { file: GuestFile; depth?: number }) {
       <td className={`${td} text-end whitespace-nowrap tabular-nums`}>{size(file.size)}</td>
       <td className={`${td} text-end`}>
         {file.offered ? (
-          <a
-            href={client.address(file)}
-            download
-            aria-label={t("common.file.download")}
-            className={buttonClassName()}
-          >
-            <span className='max-md:hidden'>{t("common.file.download")}</span>
-            <span className='md:hidden'>
-              <Icon name='down' />
-            </span>
-          </a>
+          <span className='inline-flex gap-1.5'>
+            {view && <Button onClick={() => setShown(true)}>{t("common.file.open")}</Button>}
+            {view && shown && (
+              <FileViewer
+                id={`${file.catalog}/${file.content}`}
+                path={file.path}
+                view={view}
+                read={() => readFile(client.address(file))}
+                close={() => setShown(false)}
+              />
+            )}
+            <a
+              href={client.address(file)}
+              download
+              aria-label={t("common.file.download")}
+              className={buttonClassName()}
+            >
+              <span className='max-md:hidden'>{t("common.file.download")}</span>
+              <span className='md:hidden'>
+                <Icon name='down' />
+              </span>
+            </a>
+          </span>
         ) : (
           <span className='text-sm text-muted'>{t("catalog.guest.none")}</span>
         )}
       </td>
     </tr>
   )
-}
+})

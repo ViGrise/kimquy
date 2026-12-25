@@ -16,9 +16,11 @@ const ICONS = new Map(
   TYPES.flatMap(([icon, endings]) => endings.split(" ").map((ending) => [ending, icon] as const)),
 )
 
+/** The ending of the name of the file at `path`, in small letters. */
+export const fileEnding = (path: string) => /[^/]\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""
+
 /** The icon for the type of file that `path` names by its ending. */
-export const fileIcon = (path: string): IconName =>
-  ICONS.get(/[^/]\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "") ?? "file"
+export const fileIcon = (path: string): IconName => ICONS.get(fileEnding(path)) ?? "file"
 
 /** Types the desktop app opens; others could run as a program or a page. */
 const VIEWED =

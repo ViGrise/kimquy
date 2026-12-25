@@ -951,5 +951,20 @@
   "settings.node.note": "Ang pangalan at ID nito, at kung saan nito itinatabi ang mga file.",
   "settings.app.languageNote": "Nasa English ang mga paglalarawan ng opsyon at mga error ng node.",
   "settings.node.copy": "Kopyahin",
-  "settings.node.copied": "Nakopya ang node ID."
+  "settings.node.copied": "Nakopya ang node ID.",
+  "settings.app.startsAlong": "Buksan kasabay ng computer",
+  "settings.app.startsAlongNote": "Tatakbo ang node sa background pagka-sign in mo.",
+  "overview.release.title": "Lumabas na ang Kimquy {{version}}",
+  "overview.release.text": "{{current}} ang version ng node na ito.",
+  "overview.release.open": "Tingnan ang bagong version",
+  "network.invite.code": "Ipakita ang QR code",
+  "viewer.loading": "Kinukuha ang file",
+  "viewer.broken": "Hindi maipakita rito ang file. I-download ito para mabuksan sa ibang program.",
+  "viewer.previous": "Nakaraang bahagi",
+  "viewer.next": "Susunod na bahagi",
+  "viewer.part": "Bahagi {{at}} ng {{all}}",
+  "settings.groups.releases": "Mga bagong version",
+  "settings.groups.alerts": "Mga alerto",
+  "guest.feeds": "Para sa ibang program",
+  "guest.feedsNote": "Para sa mga reading app ang unang address, at para sa mga system ng library ang pangalawa."
 }

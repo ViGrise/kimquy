@@ -905,5 +905,20 @@
   "settings.node.note": "노드의 이름, ID, 파일 저장 위치예요.",
   "settings.app.languageNote": "옵션 설명과 노드 오류 메시지는 영어로 표시돼요.",
   "settings.node.copy": "복사",
-  "settings.node.copied": "노드 ID를 복사했어요."
+  "settings.node.copied": "노드 ID를 복사했어요.",
+  "settings.app.startsAlong": "컴퓨터를 켤 때 함께 시작",
+  "settings.app.startsAlongNote": "로그인하면 노드가 백그라운드에서 실행돼요.",
+  "overview.release.title": "Kimquy {{version}} 버전이 나왔어요",
+  "overview.release.text": "이 노드의 버전은 {{current}}이에요.",
+  "overview.release.open": "새 버전 보기",
+  "network.invite.code": "QR 코드 보기",
+  "viewer.loading": "파일을 가져오는 중",
+  "viewer.broken": "여기에서는 이 파일을 볼 수 없어요. 다운로드해서 다른 프로그램으로 여세요.",
+  "viewer.previous": "이전 부분",
+  "viewer.next": "다음 부분",
+  "viewer.part": "{{all}}개 중 {{at}}번째 부분",
+  "settings.groups.releases": "새 버전",
+  "settings.groups.alerts": "알림",
+  "guest.feeds": "다른 프로그램용",
+  "guest.feedsNote": "첫 번째 주소는 독서 앱용, 두 번째는 도서관 시스템용이에요."
 }

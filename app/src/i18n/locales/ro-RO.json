@@ -997,5 +997,20 @@
   "settings.node.note": "Numele, ID-ul și locul în care își păstrează fișierele.",
   "settings.app.languageNote": "Descrierile opțiunilor și erorile nodului sunt în engleză.",
   "settings.node.copy": "Copiază",
-  "settings.node.copied": "ID-ul nodului a fost copiat."
+  "settings.node.copied": "ID-ul nodului a fost copiat.",
+  "settings.app.startsAlong": "Pornește odată cu calculatorul",
+  "settings.app.startsAlongNote": "Nodul va rula în fundal după ce te conectezi.",
+  "overview.release.title": "A apărut Kimquy {{version}}",
+  "overview.release.text": "Acest nod folosește versiunea {{current}}.",
+  "overview.release.open": "Vezi versiunea nouă",
+  "network.invite.code": "Arată codul QR",
+  "viewer.loading": "Se aduce fișierul",
+  "viewer.broken": "Fișierul nu poate fi afișat aici. Descarcă-l ca să îl deschizi cu alt program.",
+  "viewer.previous": "Partea anterioară",
+  "viewer.next": "Partea următoare",
+  "viewer.part": "Partea {{at}} din {{all}}",
+  "settings.groups.releases": "Versiuni noi",
+  "settings.groups.alerts": "Alerte",
+  "guest.feeds": "Pentru alte programe",
+  "guest.feedsNote": "Prima adresă este pentru aplicații de citit, a doua pentru sistemele bibliotecilor."
 }

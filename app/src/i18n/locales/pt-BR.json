@@ -997,5 +997,20 @@
   "settings.node.note": "Nome, ID e onde ele guarda os arquivos.",
   "settings.app.languageNote": "As descrições das opções e os erros do nó aparecem em inglês.",
   "settings.node.copy": "Copiar",
-  "settings.node.copied": "ID do nó copiado."
+  "settings.node.copied": "ID do nó copiado.",
+  "settings.app.startsAlong": "Iniciar com o computador",
+  "settings.app.startsAlongNote": "O nó fica rodando em segundo plano depois que você entra.",
+  "overview.release.title": "O Kimquy {{version}} foi lançado",
+  "overview.release.text": "Este nó usa a versão {{current}}.",
+  "overview.release.open": "Ver a nova versão",
+  "network.invite.code": "Mostrar código QR",
+  "viewer.loading": "Buscando o arquivo",
+  "viewer.broken": "Não dá para mostrar este arquivo aqui. Baixe-o para abrir em outro programa.",
+  "viewer.previous": "Parte anterior",
+  "viewer.next": "Próxima parte",
+  "viewer.part": "Parte {{at}} de {{all}}",
+  "settings.groups.releases": "Novas versões",
+  "settings.groups.alerts": "Alertas",
+  "guest.feeds": "Para outros programas",
+  "guest.feedsNote": "O primeiro endereço é para apps de leitura e o segundo, para sistemas de bibliotecas."
 }

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { memo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { FileActions } from "@/components/FileActions"
 import { FileCell, FolderRows, PagesRow } from "@/components/FolderTree"
@@ -79,7 +79,13 @@ export function Files({ catalog }: { catalog: Catalog }) {
                     : undefined
                 }
                 row={(file, depth) => (
-                  <FileRow key={file.content} file={file} catalog={catalog} depth={depth} />
+                  <FileRow
+                    key={file.content}
+                    file={file}
+                    catalog={catalog.id}
+                    published={catalog.published}
+                    depth={depth}
+                  />
                 )}
               />
             ) : (
@@ -102,20 +108,32 @@ function ListRows({ catalog }: { catalog: Catalog }) {
       {pages.data?.pages
         .flatMap((page) => page.files)
         .map((file) => (
-          <FileRow key={file.content} file={file} catalog={catalog} />
+          <FileRow
+            key={file.content}
+            file={file}
+            catalog={catalog.id}
+            published={catalog.published}
+          />
         ))}
       <PagesRow pages={pages} depth={0} columns={COLUMNS} />
     </>
   )
 }
 
-function FileRow({
+/**
+ * A file of a catalog. A list holds thousands of them, so a row is drawn again
+ * only when its own file changes.
+ */
+const FileRow = memo(function FileRow({
   file,
   catalog,
+  published,
   depth,
 }: {
   file: StoredFile
-  catalog: Catalog
+  /** The catalog's ID, which stays the same while other things of it change. */
+  catalog: string
+  published: boolean
   /** How many folders it is shown in; its whole path is shown when left out. */
   depth?: number
 }) {
@@ -131,15 +149,15 @@ function FileRow({
       <td className={`${td} text-muted`}>{t(`catalog.files.held.${file.held}`)}</td>
       <td className={`${td} text-end`}>
         <span className='inline-flex gap-1.5'>
-          <FileActions content={file.content} path={file.path} />
-          {catalog.published && (
+          <FileActions content={file.content} path={file.path} size={file.size} />
+          {published && (
             <Button onClick={() => setRemoving(true)}>{t("catalog.remove.open")}</Button>
           )}
         </span>
         {removing && (
-          <RemoveFileDialog catalog={catalog.id} file={file} close={() => setRemoving(false)} />
+          <RemoveFileDialog catalog={catalog} file={file} close={() => setRemoving(false)} />
         )}
       </td>
     </tr>
   )
-}
+})

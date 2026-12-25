@@ -1135,5 +1135,20 @@
   "settings.node.note": "اسم العقدة ومعرّفها ومكان حفظ ملفاتها.",
   "settings.app.languageNote": "تظهر أوصاف الخيارات وأخطاء العقدة بالإنجليزية فقط.",
   "settings.node.copy": "نسخ",
-  "settings.node.copied": "نُسخ معرّف العقدة."
+  "settings.node.copied": "نُسخ معرّف العقدة.",
+  "settings.app.startsAlong": "التشغيل مع بدء الكمبيوتر",
+  "settings.app.startsAlongNote": "تعمل العقدة في الخلفية بعد تسجيل دخولك.",
+  "overview.release.title": "صدر Kimquy {{version}}",
+  "overview.release.text": "تعمل هذه العقدة بالإصدار {{current}}.",
+  "overview.release.open": "عرض الإصدار الجديد",
+  "network.invite.code": "عرض رمز QR",
+  "viewer.loading": "جارٍ جلب الملف",
+  "viewer.broken": "لا يمكن عرض هذا الملف هنا. نزّله لفتحه ببرنامج آخر.",
+  "viewer.previous": "الجزء السابق",
+  "viewer.next": "الجزء التالي",
+  "viewer.part": "الجزء {{at}} من {{all}}",
+  "settings.groups.releases": "الإصدارات الجديدة",
+  "settings.groups.alerts": "التنبيهات",
+  "guest.feeds": "للبرامج الأخرى",
+  "guest.feedsNote": "العنوان الأول لتطبيقات القراءة، والثاني لأنظمة المكتبات."
 }

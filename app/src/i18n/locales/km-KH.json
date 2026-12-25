@@ -905,5 +905,20 @@
   "settings.node.note": "ឈ្មោះ ID និងកន្លែងដែលណូដរក្សាទុកឯកសារ។",
   "settings.app.languageNote": "ការពិពណ៌នាអំពីជម្រើស និងសារកំហុសរបស់ណូដ គឺជាភាសាអង់គ្លេស។",
   "settings.node.copy": "ចម្លង",
-  "settings.node.copied": "បានចម្លង ID ណូដ។"
+  "settings.node.copied": "បានចម្លង ID ណូដ។",
+  "settings.app.startsAlong": "បើកជាមួយកុំព្យូទ័រ",
+  "settings.app.startsAlongNote": "ណូដនឹងដំណើរការនៅផ្ទៃខាងក្រោយ បន្ទាប់ពីអ្នកចូលគណនី។",
+  "overview.release.title": "Kimquy {{version}} ចេញហើយ",
+  "overview.release.text": "ណូដនេះប្រើកំណែ {{current}}។",
+  "overview.release.open": "មើលកំណែថ្មី",
+  "network.invite.code": "បង្ហាញកូដ QR",
+  "viewer.loading": "កំពុងទាញយកឯកសារ",
+  "viewer.broken": "មិនអាចបង្ហាញឯកសារនេះនៅទីនេះបានទេ។ សូមទាញយក ដើម្បីបើកដោយកម្មវិធីផ្សេង។",
+  "viewer.previous": "ផ្នែកមុន",
+  "viewer.next": "ផ្នែកបន្ទាប់",
+  "viewer.part": "ផ្នែកទី {{at}} នៃ {{all}}",
+  "settings.groups.releases": "កំណែថ្មី",
+  "settings.groups.alerts": "ការជូនដំណឹង",
+  "guest.feeds": "សម្រាប់កម្មវិធីផ្សេង",
+  "guest.feedsNote": "អាសយដ្ឋានទីមួយសម្រាប់កម្មវិធីអាន ហើយទីពីរសម្រាប់ប្រព័ន្ធបណ្ណាល័យ។"
 }

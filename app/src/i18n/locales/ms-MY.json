@@ -905,5 +905,20 @@
   "settings.node.note": "Nama, ID dan tempat nod menyimpan failnya.",
   "settings.app.languageNote": "Penerangan pilihan dan mesej ralat nod dipaparkan dalam bahasa Inggeris.",
   "settings.node.copy": "Salin",
-  "settings.node.copied": "ID nod disalin."
+  "settings.node.copied": "ID nod disalin.",
+  "settings.app.startsAlong": "Mula bersama komputer",
+  "settings.app.startsAlongNote": "Nod akan berjalan di latar belakang selepas anda log masuk.",
+  "overview.release.title": "Kimquy {{version}} sudah dikeluarkan",
+  "overview.release.text": "Nod ini menggunakan versi {{current}}.",
+  "overview.release.open": "Lihat versi baharu",
+  "network.invite.code": "Tunjukkan kod QR",
+  "viewer.loading": "Mendapatkan fail",
+  "viewer.broken": "Fail ini tidak dapat dipaparkan di sini. Muat turun untuk membukanya dengan program lain.",
+  "viewer.previous": "Bahagian sebelumnya",
+  "viewer.next": "Bahagian seterusnya",
+  "viewer.part": "Bahagian {{at}} daripada {{all}}",
+  "settings.groups.releases": "Versi baharu",
+  "settings.groups.alerts": "Amaran",
+  "guest.feeds": "Untuk program lain",
+  "guest.feedsNote": "Alamat pertama untuk aplikasi membaca, yang kedua untuk sistem perpustakaan."
 }

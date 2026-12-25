@@ -905,5 +905,20 @@
   "settings.node.note": "Nama, ID, dan tempat node menyimpan file.",
   "settings.app.languageNote": "Deskripsi opsi dan pesan error dari node hanya tersedia dalam bahasa Inggris.",
   "settings.node.copy": "Salin",
-  "settings.node.copied": "ID node disalin."
+  "settings.node.copied": "ID node disalin.",
+  "settings.app.startsAlong": "Mulai bersama komputer",
+  "settings.app.startsAlongNote": "Node akan berjalan di latar belakang setelah Anda masuk.",
+  "overview.release.title": "Kimquy {{version}} sudah dirilis",
+  "overview.release.text": "Node ini memakai versi {{current}}.",
+  "overview.release.open": "Lihat versi baru",
+  "network.invite.code": "Tampilkan kode QR",
+  "viewer.loading": "Mengambil file",
+  "viewer.broken": "File ini tidak dapat ditampilkan di sini. Unduh untuk membukanya dengan program lain.",
+  "viewer.previous": "Bagian sebelumnya",
+  "viewer.next": "Bagian berikutnya",
+  "viewer.part": "Bagian {{at}} dari {{all}}",
+  "settings.groups.releases": "Versi baru",
+  "settings.groups.alerts": "Peringatan",
+  "guest.feeds": "Untuk program lain",
+  "guest.feedsNote": "Alamat pertama untuk aplikasi baca, yang kedua untuk sistem perpustakaan."
 }

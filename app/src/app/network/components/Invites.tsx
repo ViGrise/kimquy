@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import { JoinForm } from "@/components/JoinForm"
 import { NodeName } from "@/components/NodeName"
 import { PeerAddress, addressText } from "@/components/PeerAddress"
+import { QrCode } from "@/components/QrCode"
 import {
   ActionButton,
   Button,
@@ -26,6 +27,7 @@ export function Invites() {
   const { t } = useTranslation()
   const { overview } = useNode()
   const copy = useCopy()
+  const [code, setCode] = useState(false)
   return (
     <>
       <div className='flex flex-wrap items-start gap-2.5'>
@@ -36,14 +38,21 @@ export function Invites() {
               <code className='max-h-28 overflow-y-auto bg-paper p-2.5 text-sm break-all'>
                 {overview.invite}
               </code>
-              <div>
+              <div className='flex flex-wrap gap-1.5'>
                 <Button
                   look='main'
                   onClick={() => copy(overview.invite ?? "", t("layout.invite.copied"))}
                 >
                   {t("layout.invite.copy")}
                 </Button>
+                <Button onClick={() => setCode(true)}>{t("network.invite.code")}</Button>
               </div>
+              {code && (
+                <Modal title={t("network.invite.title")} close={() => setCode(false)}>
+                  <QrCode text={overview.invite} label={t("network.invite.title")} />
+                  <p className='mt-3 text-sm text-muted'>{t("network.invite.note")}</p>
+                </Modal>
+              )}
             </div>
           ) : (
             <p className='text-muted'>{t("network.invite.none")}</p>

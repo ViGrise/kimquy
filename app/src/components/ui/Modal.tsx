@@ -1,3 +1,4 @@
+import { twMerge } from "tailwind-merge"
 import { type ReactNode, useEffect, useId, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { Icon } from "./Icon"
@@ -5,10 +6,13 @@ import { Icon } from "./Icon"
 export function Modal({
   title,
   close,
+  large,
   children,
 }: {
   title: string
   close: () => void
+  /** Takes most of the window, for something to look at. */
+  large?: boolean
   children: ReactNode
 }) {
   const { t } = useTranslation()
@@ -36,10 +40,13 @@ export function Modal({
         e.preventDefault()
         close()
       }}
-      className='m-auto w-[min(500px,calc(100vw-32px))] bg-surface p-4 text-ink backdrop:bg-forest-950/45 backdrop:backdrop-blur-[3px]'
+      className={twMerge(
+        "m-auto w-[min(500px,calc(100vw-32px))] bg-surface p-4 text-ink backdrop:bg-forest-950/45 backdrop:backdrop-blur-[3px]",
+        large && "w-[min(1100px,calc(100vw-32px))]",
+      )}
     >
       <div className='mb-3 flex items-center justify-between gap-4'>
-        <h2 id={id} className='font-display text-xl font-bold tracking-tight'>
+        <h2 id={id} className='min-w-0 font-display text-xl font-bold tracking-tight wrap-anywhere'>
           {title}
         </h2>
         <button

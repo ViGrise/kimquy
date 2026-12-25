@@ -1043,5 +1043,20 @@
   "settings.node.note": "Назва, ID і місце зберігання файлів.",
   "settings.app.languageNote": "Описи параметрів і повідомлення вузла про помилки доступні лише англійською.",
   "settings.node.copy": "Копіювати",
-  "settings.node.copied": "ID вузла скопійовано."
+  "settings.node.copied": "ID вузла скопійовано.",
+  "settings.app.startsAlong": "Запускати разом із комп’ютером",
+  "settings.app.startsAlongNote": "Після входу в систему вузол працюватиме у фоні.",
+  "overview.release.title": "Вийшла версія Kimquy {{version}}",
+  "overview.release.text": "На цьому вузлі встановлено версію {{current}}.",
+  "overview.release.open": "Переглянути нову версію",
+  "network.invite.code": "Показати QR-код",
+  "viewer.loading": "Отримуємо файл",
+  "viewer.broken": "Цей файл не можна показати тут. Завантажте його й відкрийте в іншій програмі.",
+  "viewer.previous": "Попередня частина",
+  "viewer.next": "Наступна частина",
+  "viewer.part": "Частина {{at}} з {{all}}",
+  "settings.groups.releases": "Нові версії",
+  "settings.groups.alerts": "Сповіщення",
+  "guest.feeds": "Для інших програм",
+  "guest.feedsNote": "Перша адреса - для застосунків для читання, друга - для бібліотечних систем."
 }

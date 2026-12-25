@@ -951,5 +951,20 @@
   "settings.node.note": "Its name, its ID and where it keeps its files.",
   "settings.app.languageNote": "Descriptions of options and errors of the node are in English.",
   "settings.node.copy": "Copy",
-  "settings.node.copied": "Node ID copied."
+  "settings.node.copied": "Node ID copied.",
+  "settings.app.startsAlong": "Start with the computer",
+  "settings.app.startsAlongNote": "The node then runs in the background after you sign in.",
+  "overview.release.title": "Kimquy {{version}} is out",
+  "overview.release.text": "This node runs {{current}}.",
+  "overview.release.open": "See the new version",
+  "network.invite.code": "Show QR code",
+  "viewer.loading": "Getting the file",
+  "viewer.broken": "This file cannot be shown here. Download it to open it with another program.",
+  "viewer.previous": "Previous part",
+  "viewer.next": "Next part",
+  "viewer.part": "Part {{at}} of {{all}}",
+  "settings.groups.releases": "New releases",
+  "settings.groups.alerts": "Alerts",
+  "guest.feeds": "For other programs",
+  "guest.feedsNote": "Reading apps open the first address, and library systems the second."
 }

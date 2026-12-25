@@ -905,5 +905,20 @@
   "settings.node.note": "節點的名稱、ID 和檔案存放位置。",
   "settings.app.languageNote": "選項說明和節點的錯誤訊息只有英文。",
   "settings.node.copy": "複製",
-  "settings.node.copied": "已複製節點 ID。"
+  "settings.node.copied": "已複製節點 ID。",
+  "settings.app.startsAlong": "隨電腦啟動",
+  "settings.app.startsAlongNote": "登入後，節點會在背景執行。",
+  "overview.release.title": "Kimquy {{version}} 已推出",
+  "overview.release.text": "這個節點的版本是 {{current}}。",
+  "overview.release.open": "查看新版本",
+  "network.invite.code": "顯示 QR 碼",
+  "viewer.loading": "正在取得檔案",
+  "viewer.broken": "無法在這裡顯示這個檔案。請下載後用其他程式開啟。",
+  "viewer.previous": "上一部分",
+  "viewer.next": "下一部分",
+  "viewer.part": "第 {{at}} 部分，共 {{all}} 部分",
+  "settings.groups.releases": "新版本",
+  "settings.groups.alerts": "提醒",
+  "guest.feeds": "供其他程式使用",
+  "guest.feedsNote": "第一個網址供閱讀應用程式使用，第二個供圖書館系統使用。"
 }

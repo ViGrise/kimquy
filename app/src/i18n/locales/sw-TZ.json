@@ -951,5 +951,20 @@
   "settings.node.note": "Jina lake, kitambulisho chake na mahali inapohifadhi faili zake.",
   "settings.app.languageNote": "Maelezo ya machaguo na ujumbe wa hitilafu wa nodi huonyeshwa kwa Kiingereza.",
   "settings.node.copy": "Nakili",
-  "settings.node.copied": "Kitambulisho cha nodi kimenakiliwa."
+  "settings.node.copied": "Kitambulisho cha nodi kimenakiliwa.",
+  "settings.app.startsAlong": "Anza pamoja na kompyuta",
+  "settings.app.startsAlongNote": "Nodi itafanya kazi chinichini baada ya wewe kuingia.",
+  "overview.release.title": "Kimquy {{version}} imetoka",
+  "overview.release.text": "Nodi hii inatumia toleo la {{current}}.",
+  "overview.release.open": "Tazama toleo jipya",
+  "network.invite.code": "Onyesha msimbo wa QR",
+  "viewer.loading": "Faili inaletwa",
+  "viewer.broken": "Faili hii haiwezi kuonyeshwa hapa. Ipakue ili uifungue kwa programu nyingine.",
+  "viewer.previous": "Sehemu iliyotangulia",
+  "viewer.next": "Sehemu inayofuata",
+  "viewer.part": "Sehemu ya {{at}} kati ya {{all}}",
+  "settings.groups.releases": "Matoleo mapya",
+  "settings.groups.alerts": "Arifa",
+  "guest.feeds": "Kwa programu nyingine",
+  "guest.feedsNote": "Anwani ya kwanza ni ya programu za kusoma, na ya pili ni ya mifumo ya maktaba."
 }
