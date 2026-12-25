@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
 use kimquy_bittorrent::BitTorrentClient;
@@ -19,6 +19,7 @@ use kimquy_net::dht::NodeId;
 use kimquy_net::{AddressMode, Network};
 use kimquy_replicate::standing::Standing;
 use kimquy_search::SearchIndex;
+use kimquy_sources::HttpSource;
 use kimquy_store::{LayoutCache, Owner, Store, StoreError};
 use kimquy_wire::{ConnectProxy, Wire};
 use tokio::sync::Notify;
@@ -32,11 +33,13 @@ mod locations;
 mod names;
 mod needs;
 mod network_map;
+mod outbox;
 mod overview;
 mod pace;
 mod ratings;
 mod read;
 mod reads;
+mod releases;
 mod replicate;
 mod seed;
 mod seeds;
@@ -207,6 +210,13 @@ pub struct Node {
   ip_data: RwLock<Arc<(IpDataFiles, IpData)>>,
   /// The download of IP data the node keeps itself.
   ip_download: ip_download::IpDownloads,
+  /// Whether a newer release is out.
+  releases: releases::Releases,
+  /// Messages on their way to `alerts.webhook`.
+  outbox: Arc<outbox::Outbox>,
+  /// The catalogs this node publishes that were short of holders when they
+  /// were last checked.
+  weak: Mutex<BTreeMap<CatalogId, Alert>>,
   /// What the operator approved of locked catalogs.
   updates: Updates,
   /// How many files of each catalog waited for approval in the last round.
@@ -350,6 +360,9 @@ impl Node {
       torrents: seed::SwarmTorrents::new(folder),
       ip_data: RwLock::new(Arc::new(ip_download::open(folder, &config)?)),
       ip_download: ip_download::IpDownloads::default(),
+      releases: releases::Releases::default(),
+      outbox: Arc::default(),
+      weak: Mutex::default(),
       updates: Updates::new(folder, catalogs.clone()),
       waited: Mutex::default(),
       blocklist,
@@ -558,6 +571,7 @@ impl Node {
       self.network.join(&cached, &seeds).await;
     }
     self.changed.notify_one();
+    self.touch();
     let after_restart = restart.join(", ");
     tracing::info!(after_restart, "The configuration was read again");
     Ok(restart)
@@ -613,6 +627,7 @@ impl Node {
       // Without IP data the node places nobody, and it tries again later.
       self.activity.add(None, Event::Trouble(e.to_string()));
     }
+    self.look_for_release()?;
     let (announced, failed) = self.announce().await?;
     report.announced = announced;
     report.failed.extend(failed);
@@ -626,7 +641,11 @@ impl Node {
         Err(e) => report.failed.push((catalog, e.to_string())),
       }
     }
-    for catalog in self.published()? {
+    // Also those that the configuration follows, to give them space or to show
+    // them to guests.
+    let mut own = self.held()?;
+    own.retain(|catalog| self.publisher.signs(*catalog));
+    for catalog in own {
       let due = lock(&self.checked)
         .get(&catalog)
         .is_none_or(|at| now().saturating_sub(*at) >= ALERT_EVERY);
@@ -647,13 +666,22 @@ impl Node {
             .filter(|h| h.standing != HolderStanding::Lost && h.capacity > 0)
             .count() as u32;
           if status.below_target > 0 || holders < status.shards_per_group {
-            report.alerts.push(Alert {
+            let alert = Alert {
               catalog,
               holders,
               needed: status.shards_per_group,
               below_target: status.below_target,
               needs_source: status.needs_source(),
-            });
+            };
+            let known = lock(&self.weak).insert(catalog, alert.clone());
+            if known.is_none() {
+              self.outbox.weak_catalog(&alert, &self.name_of(catalog));
+            }
+            report.alerts.push(alert);
+          } else if lock(&self.weak).remove(&catalog).is_some() {
+            self
+              .outbox
+              .recovered_catalog(catalog, &self.name_of(catalog));
           }
         }
         Err(e) => {
@@ -662,6 +690,7 @@ impl Node {
         }
       }
     }
+    self.send_messages()?;
     self.exchange_ratings().await?;
     self.share_reads().await?;
     report.seeding = self.seed().await?;
@@ -675,6 +704,29 @@ impl Node {
     self.activity.round(&report);
     self.remind_of_recovery_keys().await;
     Ok(report)
+  }
+
+  /// The name of a catalog, or its ID while the node does not know it.
+  fn name_of(&self, catalog: CatalogId) -> String {
+    let head = self.catalogs.head(&catalog).ok().flatten();
+    let header = head.and_then(|head| Some(head.verify().ok()?.0.header.name));
+    header.unwrap_or_else(|| catalog.to_string())
+  }
+
+  /// What calls servers for the node itself, which a node that hides its
+  /// address does only through `sources.http.proxy`; `None` when it has none.
+  /// `local` says whether it calls servers on this machine and its networks.
+  fn outside_http(&self, local: bool) -> Result<Option<HttpSource>, NodeError> {
+    let hides_address = self.relay_proxy.is_some() || self.wire.is_some();
+    Ok(match self.config().http_proxy()? {
+      Some(proxy) => Some(
+        HttpSource::through(&proxy)
+          .map_err(|e| NodeError::Config(format!("sources.http.proxy: {e}")))?,
+      ),
+      None if hides_address => None,
+      None if local => Some(HttpSource::with_local_addresses()),
+      None => Some(HttpSource::new()),
+    })
   }
 
   /// Shows the invite on the terminal, once peers can call the node.
@@ -944,6 +996,10 @@ impl Node {
     if let Some(guests) = &node.guests {
       guests.open(&node);
     }
+    let telling_guests = node.guests.as_ref().map(|guests| {
+      let guests = Arc::clone(guests);
+      tokio::spawn(guests.tell(node.changes()))
+    });
     let control = tokio::spawn(control.serve(
       Arc::clone(&node),
       Arc::clone(&changed),
@@ -995,6 +1051,7 @@ impl Node {
           let (synced, failed) = (report.synced.len(), report.failed.len());
           let contacts = node.network.dht().contacts();
           tracing::debug!(seconds, synced, failed, contacts, "A round of upkeep ended");
+          node.touch();
           after_round(&report);
         }
         Err(e) => break Err(e),
@@ -1002,6 +1059,10 @@ impl Node {
     };
     if let Some(guests) = &node.guests {
       guests.close();
+    }
+    if let Some(telling) = telling_guests {
+      telling.abort();
+      let _ = telling.await;
     }
     surveying.abort();
     let _ = surveying.await;

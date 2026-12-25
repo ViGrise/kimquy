@@ -3075,6 +3075,7 @@ dependencies = [
  "n0-future",
  "notify",
  "rustix",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

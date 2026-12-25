@@ -18,8 +18,8 @@ use super::transfers::{
 use super::{arrivals, folders};
 use crate::locate::Location;
 use crate::{
-  Activity, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileStatus, Files,
-  Given, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Need, NewRecovery,
+  Activity, Alert, CatalogEdit, CatalogFolder, CatalogOverview, CatalogStatus, Event, FileStatus,
+  Files, Given, HolderStanding, HolderStatus, Imported, Listing, ListingInfo, Need, NewRecovery,
   NodeError, Overview, ReadReport, Reply, Request, Spread, StoredFile, Subfolder, Waiting,
   WaitingFile,
 };
@@ -1152,6 +1152,15 @@ fn encode_overview(overview: &Overview) -> Value {
       .opt("text", text.map(Value::Text))
       .build()
   });
+  let weak = overview.weak.iter().map(|alert| {
+    MapBuilder::new()
+      .bytes("catalog", &alert.catalog.0)
+      .uint("holders", alert.holders.into())
+      .uint("needed", alert.needed.into())
+      .uint("below_target", alert.below_target)
+      .uint("needs_source", alert.needs_source)
+      .build()
+  });
   MapBuilder::new()
     .bytes("public_key", &overview.public_key)
     .opt("invite", text_opt(&overview.invite))
@@ -1174,6 +1183,8 @@ fn encode_overview(overview: &Overview) -> Value {
     .uint("proven", overview.proven)
     .value("catalogs", Value::Array(catalogs.collect()))
     .value("activity", Value::Array(activity.collect()))
+    .value("weak", Value::Array(weak.collect()))
+    .opt("newer_release", text_opt(&overview.newer_release))
     .build()
 }
 
@@ -1230,7 +1241,21 @@ fn decode_overview(value: Value) -> Result<Overview, NodeError> {
       event,
     });
   }
+  let mut weak = Vec::new();
+  // A node of an earlier release tells nothing of these.
+  for alert in fields.array_opt("weak").map_err(cbor)?.unwrap_or_default() {
+    let mut a = Fields::new(alert).map_err(cbor)?;
+    weak.push(Alert {
+      catalog: CatalogId(a.hash("catalog").map_err(cbor)?),
+      holders: a.uint("holders").map_err(cbor)? as u32,
+      needed: a.uint("needed").map_err(cbor)? as u32,
+      below_target: a.uint("below_target").map_err(cbor)?,
+      needs_source: a.uint("needs_source").map_err(cbor)?,
+    });
+  }
   Ok(Overview {
+    weak,
+    newer_release: fields.text_opt("newer_release").map_err(cbor)?,
     public_key: fields.hash("public_key").map_err(cbor)?,
     invite: fields.text_opt("invite").map_err(cbor)?,
     contacts: fields.uint("contacts").map_err(cbor)?,

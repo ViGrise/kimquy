@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -14,6 +15,7 @@ use kimquy_catalog::{CatalogId, CatalogKind, Record};
 use kimquy_content::ContentId;
 use kimquy_search::{HitKind, Search, SearchError, SearchIndex};
 use tokio::runtime::Handle;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::listing::page;
@@ -29,8 +31,17 @@ const HEALTH_AGE: Duration = Duration::from_secs(15 * 60);
 /// How long what is told of the node itself is kept.
 const OVERVIEW_AGE: Duration = Duration::from_secs(60);
 
+/// The least time between two looks at whether guests see something else.
+const TELL_EVERY: Duration = Duration::from_secs(5);
+
+/// Most pages of guests that are told of changes. Others look by themselves.
+const MOST_LISTENING: u64 = 500;
+
 /// Most files a search returns.
 const HITS: usize = 50;
+
+/// Most files one call of [`Guests::newest`] looks at for ones it may offer.
+const MOST_LOOKED_AT: usize = 2000;
 
 /// Why a guest gets no answer.
 #[derive(Debug, thiserror::Error)]
@@ -95,6 +106,22 @@ pub struct GuestFile {
   /// Whether a guest may download it.
   pub offered: bool,
 }
+
+/// A file with all that its publisher says of it, for programs that read
+/// catalogs.
+#[derive(Debug, Clone)]
+pub struct GuestRecord {
+  /// The catalog that lists it.
+  pub catalog: CatalogId,
+  /// What the catalog says of the file.
+  pub record: Arc<Record>,
+  /// Whether a guest may download it.
+  pub offered: bool,
+}
+
+/// A place in the files of a catalog by time: when the entry was published, and
+/// the file.
+pub type ByTime = (u64, ContentId);
 
 /// A page of what one folder of a catalog holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,6 +200,8 @@ struct Shown {
   about: GuestCatalog,
   folders: HashMap<String, Contents>,
   files: HashMap<ContentId, Arc<Record>>,
+  /// The files, those whose entries were published first in front.
+  by_time: Vec<ByTime>,
 }
 
 impl Shown {
@@ -223,8 +252,11 @@ impl Shown {
         .files
         .sort_by_cached_key(|f| (by_name(split(&f.path).1), f.content_id.0));
     }
+    let mut by_time: Vec<ByTime> = files.values().map(|r| (r.time, r.content_id)).collect();
+    by_time.sort_unstable_by_key(|(time, content)| (*time, content.0));
     let header = verified.header;
     Ok(Some(Self {
+      by_time,
       state,
       about: GuestCatalog {
         catalog,
@@ -266,23 +298,96 @@ pub struct Guests {
   overview: Mutex<Option<(Instant, Arc<Overview>)>>,
   total: Throttle,
   running: Arc<AtomicU64>,
+  /// Counts the changes of what guests see; `None` once nothing answers.
+  changes: watch::Sender<Option<u64>>,
+  listening: Arc<AtomicU64>,
+}
+
+/// Tells one guest's page of changes, until it is dropped.
+pub struct GuestChanges {
+  changes: watch::Receiver<Option<u64>>,
+  _slot: Slot,
+}
+
+impl GuestChanges {
+  /// Waits for the next change; `None` once the node stops.
+  pub async fn next(&mut self) -> Option<()> {
+    self.changes.changed().await.ok()?;
+    self.changes.borrow_and_update().map(|_| ())
+  }
 }
 
 impl Guests {
   /// Answers from `node` from now on.
   pub(crate) fn open(&self, node: &Arc<Node>) {
     *lock(&self.node) = Arc::downgrade(node);
+    self.changes.send_replace(Some(0));
   }
 
   /// Stops answering, and lets go of the node.
   pub(crate) fn close(&self) {
     *lock(&self.node) = Weak::new();
+    self.changes.send_replace(None);
     *lock(&self.overview) = None;
     for (_, health) in lock(&self.health).drain() {
       if let Some(asking) = health.asking {
         asking.abort();
       }
     }
+  }
+
+  /// What tells a page when guests see something else, for as many pages as
+  /// may listen side by side.
+  pub fn listen(&self) -> Result<GuestChanges, GuestError> {
+    let slot = Slot::take(&self.listening, MOST_LISTENING)?;
+    Ok(GuestChanges {
+      changes: self.changes.subscribe(),
+      _slot: slot,
+    })
+  }
+
+  /// Tells the pages that listen when guests see something else, after what
+  /// `changes` tells of the node. The other work of the node stays its own:
+  /// guests learn neither that it happened nor when.
+  pub(crate) async fn tell(self: Arc<Self>, mut changes: watch::Receiver<u64>) {
+    let mut seen = None;
+    loop {
+      let guests = Arc::clone(&self);
+      let now = tokio::task::spawn_blocking(move || guests.version()).await;
+      if let Ok(Ok(now)) = now
+        && seen.replace(now) != Some(now)
+      {
+        self
+          .changes
+          .send_modify(|count| *count = count.map(|n| n.wrapping_add(1)));
+      }
+      tokio::time::sleep(TELL_EVERY).await;
+      if changes.changed().await.is_err() {
+        return;
+      }
+    }
+  }
+
+  /// Stands for all that decides which catalogs and files guests see, and which
+  /// they may download, without reading the files.
+  fn version(&self) -> Result<blake3::Hash, GuestError> {
+    let node = self.node()?;
+    let config = node.config();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&node.blocklist_revision().to_be_bytes());
+    let held: BTreeSet<CatalogId> = node.held()?.into_iter().collect();
+    for catalog in held {
+      if !config.enabled("guest.show", catalog)? {
+        continue;
+      }
+      hasher.update(&catalog.0);
+      if let Some(head) = node.catalogs().head(&catalog)? {
+        hasher.update(&head.encode().map_err(NodeError::from)?);
+      }
+      hasher.update(&node.approval(catalog));
+      hasher.update(&[config.guest_downloads(catalog)? as u8]);
+    }
+    Ok(hasher.finalize())
   }
 
   fn node(&self) -> Result<Arc<Node>, GuestError> {
@@ -419,6 +524,100 @@ impl Guests {
   /// catalog guests see.
   pub fn search(&self, text: &str, only: Option<CatalogId>) -> Result<Vec<GuestFile>, GuestError> {
     let node = self.node()?;
+    let found = self.found(&node, text, only)?;
+    let files = found.iter();
+    files
+      .map(|(catalog, record)| file(&node, *catalog, record))
+      .collect()
+  }
+
+  /// The same matches as [`Guests::search`], with all that is said of them.
+  pub fn search_records(&self, text: &str) -> Result<Vec<GuestRecord>, GuestError> {
+    let node = self.node()?;
+    let found = self.found(&node, text, None)?;
+    found
+      .into_iter()
+      .map(|(catalog, record)| described(&node, catalog, record))
+      .collect()
+  }
+
+  /// The files of `catalog` whose entries were published in the seconds
+  /// `times`, the first in front: at most `most` of them, those after the place
+  /// `after`.
+  pub fn records(
+    &self,
+    catalog: CatalogId,
+    times: RangeInclusive<u64>,
+    after: Option<ByTime>,
+    most: usize,
+  ) -> Result<Vec<GuestRecord>, GuestError> {
+    let node = self.node()?;
+    let shown = self.shown(&node, catalog)?;
+    let start = shown.by_time.partition_point(|(time, content)| {
+      time < times.start() || after.is_some_and(|(at, last)| (*time, content.0) <= (at, last.0))
+    });
+    shown.by_time[start..]
+      .iter()
+      .take_while(|(time, _)| time <= times.end())
+      .take(most)
+      .filter_map(|(_, content)| shown.files.get(content))
+      .map(|record| described(&node, catalog, Arc::clone(record)))
+      .collect()
+  }
+
+  /// The newest files of `catalog`, those before the place `before`: at most
+  /// `most` that guests may download. Also returns the place where the next
+  /// page begins, when more follows.
+  pub fn newest(
+    &self,
+    catalog: CatalogId,
+    before: Option<ByTime>,
+    most: usize,
+  ) -> Result<(Vec<GuestRecord>, Option<ByTime>), GuestError> {
+    let node = self.node()?;
+    let shown = self.shown(&node, catalog)?;
+    let end = before.map_or(shown.by_time.len(), |(at, last)| {
+      let place = (at, last.0);
+      shown
+        .by_time
+        .partition_point(|(time, content)| (*time, content.0) < place)
+    });
+    let mut files = Vec::new();
+    let mut last = None;
+    for place in shown.by_time[..end].iter().rev().take(MOST_LOOKED_AT) {
+      if files.len() == most {
+        break;
+      }
+      last = Some(*place);
+      if let Some(record) = shown.files.get(&place.1) {
+        let described = described(&node, catalog, Arc::clone(record))?;
+        if described.offered {
+          files.push(described);
+        }
+      }
+    }
+    // The next page begins before the last file looked at.
+    Ok((
+      files,
+      last.filter(|last| shown.by_time.first() != Some(last)),
+    ))
+  }
+
+  /// The record of the file `content` in `catalog`.
+  pub fn record(&self, catalog: CatalogId, content: ContentId) -> Result<GuestRecord, GuestError> {
+    let node = self.node()?;
+    let shown = self.shown(&node, catalog)?;
+    let record = shown.files.get(&content).ok_or(GuestError::NotShown)?;
+    described(&node, catalog, Arc::clone(record))
+  }
+
+  /// The files that match `text`, the best first, with their catalogs.
+  fn found(
+    &self,
+    node: &Node,
+    text: &str,
+    only: Option<CatalogId>,
+  ) -> Result<Vec<(CatalogId, Arc<Record>)>, GuestError> {
     let folder = node.folder().join(SEARCH_FOLDER);
     if !folder.exists() {
       return Ok(Vec::new());
@@ -430,7 +629,7 @@ impl Guests {
     };
     let mut found = Vec::new();
     for catalog in catalogs {
-      let shown = self.shown(&node, catalog)?;
+      let shown = self.shown(node, catalog)?;
       let search = Search {
         text: text.into(),
         catalog: Some(catalog),
@@ -449,10 +648,12 @@ impl Guests {
     }
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found.truncate(HITS);
-    let files = found.iter();
-    files
-      .map(|(_, catalog, record)| file(&node, *catalog, record))
-      .collect()
+    let files = found.into_iter();
+    Ok(
+      files
+        .map(|(_, catalog, record)| (catalog, record))
+        .collect(),
+    )
   }
 
   /// How safe the files of `catalog` are, as far as it is known.
@@ -534,6 +735,18 @@ impl Guests {
 
 fn unsearchable(e: SearchError) -> GuestError {
   GuestError::Node(NodeError::Unavailable(e.to_string()))
+}
+
+fn described(
+  node: &Node,
+  catalog: CatalogId,
+  record: Arc<Record>,
+) -> Result<GuestRecord, GuestError> {
+  Ok(GuestRecord {
+    catalog,
+    offered: file(node, catalog, &record)?.offered,
+    record,
+  })
 }
 
 /// `record` as guests see it.

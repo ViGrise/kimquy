@@ -19,7 +19,7 @@ static ABOUT: LazyLock<HashMap<String, String>> = LazyLock::new(|| read_about(EX
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionInfo {
   /// The kind of value: `word`, `address`, `list`, `count`, `size`,
-  /// `seconds`, `flag`, `file`, `folder` or `proxy`.
+  /// `seconds`, `flag`, `file`, `folder`, `proxy` or `url`.
   pub kind: &'static str,
   /// The values a `word` option takes; empty for other kinds.
   pub choices: &'static [&'static str],
@@ -46,6 +46,7 @@ pub fn option_info(name: &str) -> Option<OptionInfo> {
     Kind::File => ("file", &[][..]),
     Kind::Folder => ("folder", &[][..]),
     Kind::Proxy => ("proxy", &[][..]),
+    Kind::Url => ("url", &[][..]),
   };
   Some(OptionInfo {
     kind,

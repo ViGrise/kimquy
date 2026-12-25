@@ -172,6 +172,21 @@ async fn a_publisher_without_enough_holders_is_alerted_once_a_day() -> TestResul
   let status = publisher.status(catalog).await?;
   assert_eq!((status.below_target, status.spread.critical.count), (0, 1));
   assert!(publisher.upkeep().await?.alerts.is_empty());
+  let weak = publisher.overview()?.weak;
+  assert_eq!(
+    weak,
+    std::slice::from_ref(alert),
+    "the interface tells of it until it ends"
+  );
+  publisher.shutdown().await?;
+
+  // Options of its own, such as space, leave the catalog this node's.
+  let config = format!(
+    "[network]\npublic_network = false\nbind = \"127.0.0.1:0\"\n\n[catalog.\"{catalog}\"]\nstorage.quota = \"1 GiB\"\n"
+  );
+  let publisher = Node::start(folder.path(), NodeConfig::parse(&config)?).await?;
+  let alerts = publisher.upkeep().await?.alerts;
+  assert!(alerts.iter().any(|a| a.catalog == catalog), "{alerts:?}");
   publisher.shutdown().await?;
   Ok(())
 }

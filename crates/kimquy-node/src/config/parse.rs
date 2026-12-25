@@ -99,6 +99,10 @@ fn read_value(name: &str, kind: Kind, value: Toml) -> Result<Value, NodeError> {
         "socks5h://<host>:<port> or http://<host>:<port>, a proxy that looks up host names itself",
       ));
     }
+    (Kind::Url, Toml::String(url)) if kimquy_sources::is_web_address(&url) => Value::Text(url),
+    (Kind::Url, _) => {
+      return Err(wrong("an address that starts with https:// or http://"));
+    }
     (Kind::Flag, Toml::Boolean(on)) => Value::Flag(on),
     (Kind::Flag, _) => return Err(wrong("true or false")),
   })

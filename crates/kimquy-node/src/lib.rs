@@ -47,8 +47,8 @@ pub use folder::{
   SIDECAR_SUFFIX, SettledBy,
 };
 pub use guests::{
-  AboutNode, GuestCatalog, GuestDownload, GuestError, GuestFile, GuestFolder, GuestHealth,
-  GuestMap, GuestNode, Guests,
+  AboutNode, ByTime, GuestCatalog, GuestChanges, GuestDownload, GuestError, GuestFile, GuestFolder,
+  GuestHealth, GuestMap, GuestNode, GuestRecord, Guests,
 };
 pub use handed::{Given, NewRecovery};
 pub use import::{Imported, Importer};

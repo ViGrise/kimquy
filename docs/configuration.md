@@ -57,6 +57,18 @@ The node accepts the options that `kimquy config show` prints and refuses any ot
 | `network.dht_per_range` (DHT contacts per bucket from one IP range or relay; raise only on a private network) | global | 2 |
 | `network.local_addresses` (list addresses of the local network in the node's [address record](network.md#discovery), which anyone can read on the public network) | global | off while `network.public_network` is on, on otherwise |
 
+### `releases`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `releases.check` (ask GitHub once a day whether a newer release is out; it installs nothing; [monitoring](production.md#monitoring)) | global | on while `network.public_network` is on |
+
+### `alerts`
+
+| Operator option | Scopes | Default |
+| --- | --- | --- |
+| `alerts.webhook` (address the node posts [alerts](production.md#alerts) to; only this file on the machine and the desktop app change it, and the web interface refuses to; with `network.address = "relay-only"` it needs `sources.http.proxy`) | global | none |
+
 ### `ip_data`
 
 | Operator option | Scopes | Default |

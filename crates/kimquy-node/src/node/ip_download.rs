@@ -281,12 +281,8 @@ impl Node {
     if kept_month(set, &self.folder).as_deref() == Some(month_of(now).as_str()) {
       return Ok(());
     }
-    let hides_address = self.relay_proxy.is_some() || self.wire.is_some();
-    let http = match config.http_proxy()? {
-      Some(proxy) => HttpSource::through(&proxy)
-        .map_err(|e| NodeError::Config(format!("sources.http.proxy: {e}")))?,
-      None if hides_address => return Ok(()),
-      None => HttpSource::new(),
+    let Some(http) = self.outside_http(false)? else {
+      return Ok(());
     };
     {
       let mut next = lock(&ip_download.next);

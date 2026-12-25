@@ -176,6 +176,20 @@ bind = "0.0.0.0:4433"
 # The folder of those files. Left out, the folder "logs" of the store folder.
 #folder = "/var/log/kimquy"
 
+[releases]
+# Whether the node asks GitHub once a day if a newer release of Kimquy is out,
+# and tells it in the interface and the logs. It installs nothing. On by default
+# on the public network. A node that hides its address asks only through
+# sources.http.proxy.
+#check = true
+
+[alerts]
+# An address of yours that the node sends messages to, as JSON in a POST
+# request: when a catalog it publishes is short of holders or has enough again,
+# and when a newer release is out. Chat services take them as they are. The web
+# interface cannot change it; only this file and the desktop app do.
+#webhook = "https://chat.example.org/hooks/kimquy"
+
 [ip_data]
 # IP to country and IP to network files in the MaxMind DB format, such as DB-IP
 # Lite, to check where holders say they are.

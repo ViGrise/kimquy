@@ -8,8 +8,9 @@ use std::sync::Mutex;
 
 use kimquy_catalog::{BlockEntry, CatalogId, CatalogKind, DirectoryEntry, Record};
 use kimquy_store::Owner;
+use tokio::sync::watch;
 
-use super::{Node, Upkeep, now};
+use super::{Alert, Node, Upkeep, now};
 use crate::{NodeError, lock};
 
 /// Events the node remembers, the newest last.
@@ -88,6 +89,10 @@ pub struct Overview {
   pub catalogs: Vec<CatalogOverview>,
   /// What happened, the newest first.
   pub activity: Vec<Activity>,
+  /// The catalogs it publishes that are short of holders, as last checked.
+  pub weak: Vec<Alert>,
+  /// The newest release, when it is newer than the node's program.
+  pub newer_release: Option<String>,
 }
 
 /// The node's memory of what happened since it started.
@@ -97,6 +102,8 @@ pub(super) struct ActivityLog {
   troubles: Mutex<BTreeSet<(CatalogId, String)>>,
   /// What the last scan of each publish folder found.
   folders: Mutex<BTreeMap<PathBuf, FolderState>>,
+  /// Counts what changed, for interfaces that show it.
+  changes: watch::Sender<u64>,
 }
 
 /// What an operator may want to act on in a publish folder.
@@ -136,6 +143,15 @@ impl ActivityLog {
       catalog,
       event,
     });
+    drop(events);
+    self.touch();
+  }
+
+  /// Tells the interfaces that something they show may have changed.
+  pub(super) fn touch(&self) {
+    self
+      .changes
+      .send_modify(|count| *count = count.wrapping_add(1));
   }
 
   /// Adds what a round of upkeep did. A problem that lasts is told once.
@@ -272,6 +288,8 @@ impl Node {
       proven: lock(&self.standing).all_proven().len() as u64,
       catalogs,
       activity: lock(&self.activity.events).iter().rev().cloned().collect(),
+      weak: lock(&self.weak).values().cloned().collect(),
+      newer_release: self.newer_release(),
     })
   }
 
@@ -290,6 +308,17 @@ impl Node {
       }
     }
     countries
+  }
+
+  /// Changes each time the node did something that an interface shows. It ends
+  /// with the node.
+  pub fn changes(&self) -> watch::Receiver<u64> {
+    self.activity.changes.subscribe()
+  }
+
+  /// Tells the interfaces that a command changed something.
+  pub(crate) fn touch(&self) {
+    self.activity.touch();
   }
 
   /// Remembers a file a command published.

@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 pub use blobs::IrohBlobsSource;
-pub use http::HttpSource;
+pub use http::{HttpSource, is_web_address};
 pub use origin::{Origin, Stated, Statement};
 pub use plugin::PluginSource;
 pub use verify::group_shards;

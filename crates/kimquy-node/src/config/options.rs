@@ -14,6 +14,8 @@ pub(super) enum Kind {
   File,
   Folder,
   Proxy,
+  /// The address of a web service.
+  Url,
   /// A name shown to others.
   Name,
 }
@@ -46,7 +48,7 @@ pub struct OptionSpec {
 /// Options that only a person on the node's machine may change, in the
 /// configuration file. Whoever has the access token of the web interface
 /// changes every other one, so these hold what the token alone must not give.
-const ON_MACHINE: &[&str] = &["web.terminal"];
+const ON_MACHINE: &[&str] = &["web.terminal", "alerts.webhook"];
 
 impl OptionSpec {
   /// Whether the option is changed on the node's machine alone.
@@ -821,6 +823,25 @@ pub const OPTIONS: &[OptionSpec] = &[
     catalog: true,
     file: false,
     default: |_| Value::Number(8),
+  },
+  // Whether the node looks once a day for a newer release.
+  OptionSpec {
+    name: "releases.check",
+    applies: Applies::Live,
+    kind: Kind::Flag,
+    catalog: false,
+    file: false,
+    default: |config| Value::Flag(config.public_network().unwrap_or(true)),
+  },
+  // Where messages for the operator are posted. The node calls this address
+  // from its own machine, so the access token alone does not change it.
+  OptionSpec {
+    name: "alerts.webhook",
+    applies: Applies::Live,
+    kind: Kind::Url,
+    catalog: false,
+    file: false,
+    default: |_| Value::None,
   },
   // What the program that runs the node writes about its work.
   OptionSpec {

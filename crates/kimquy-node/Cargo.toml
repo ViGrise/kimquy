@@ -36,6 +36,7 @@ n0-future.workspace = true
 notify.workspace = true
 maxminddb.workspace = true
 flate2.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "macros", "net", "io-util", "sync"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

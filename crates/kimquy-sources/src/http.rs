@@ -147,6 +147,26 @@ impl HttpSource {
       .map_err(unavailable)
   }
 
+  /// Posts `body`, which is JSON, to `url`, which has to take it within
+  /// `timeout`.
+  pub fn post_json(&self, url: &str, body: &str, timeout: Duration) -> Result<(), SourceError> {
+    let response = self
+      .agent
+      .post(url)
+      .config()
+      .timeout_global(Some(timeout))
+      .build()
+      .header("User-Agent", concat!("kimquy/", env!("CARGO_PKG_VERSION")))
+      .header("Content-Type", "application/json")
+      .send(body)
+      .map_err(unavailable)?;
+    if response.status().is_success() {
+      Ok(())
+    } else {
+      Err(unavailable(format!("HTTP {}", response.status())))
+    }
+  }
+
   /// The text at `url`, at most `limit` bytes.
   pub(crate) fn text(&self, url: &str, limit: u64) -> Result<String, SourceError> {
     let response = self
@@ -168,6 +188,14 @@ impl HttpSource {
       .read_to_string()
       .map_err(unavailable)
   }
+}
+
+/// Whether `url` is a full `https://` or `http://` address with a host.
+pub fn is_web_address(url: &str) -> bool {
+  (url.starts_with("https://") || url.starts_with("http://"))
+    && url
+      .parse::<Uri>()
+      .is_ok_and(|uri| uri.host().is_some_and(|host| !host.is_empty()))
 }
 
 /// Whether `ip` is reachable only from this machine, its networks, or the

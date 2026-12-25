@@ -244,3 +244,27 @@ fn a_page_for_guests_needs_an_address_of_its_own_on_a_node_that_shows_itself()
   }
   Ok(())
 }
+
+#[test]
+fn a_node_that_hides_its_address_posts_messages_through_a_proxy_alone() -> Result<(), NodeError> {
+  let hidden = "[network]\naddress = \"relay-only\"\nrelays = [\"https://relay.example.org\"]\n";
+  let webhook = "[alerts]\nwebhook = \"https://chat.example.org/hook\"\n";
+  let proxy = "[sources.http]\nproxy = \"socks5h://127.0.0.1:9050\"\n";
+  assert!(NodeConfig::parse(&format!("{hidden}{webhook}")).is_err());
+  let config = NodeConfig::parse(&format!("{hidden}{webhook}{proxy}"))?;
+  assert_eq!(
+    config.webhook()?.as_deref(),
+    Some("https://chat.example.org/hook")
+  );
+  assert_eq!(NodeConfig::parse(webhook)?.webhook()?, config.webhook()?);
+  for wrong in [
+    "chat.example.org",
+    "ftp://a.example",
+    "https://",
+    "file:///etc/passwd",
+  ] {
+    let text = format!("[alerts]\nwebhook = \"{wrong}\"\n");
+    assert!(NodeConfig::parse(&text).is_err(), "{wrong}");
+  }
+  Ok(())
+}

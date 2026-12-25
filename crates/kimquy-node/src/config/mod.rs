@@ -408,6 +408,20 @@ impl NodeConfig {
     self.number("guest.downloads_at_once", Scope::Global)
   }
 
+  /// `releases.check`: whether the node looks for newer releases.
+  pub fn checks_releases(&self) -> Result<bool, NodeError> {
+    self.flag("releases.check", Scope::Global)
+  }
+
+  /// `alerts.webhook`: where messages for the operator are posted, if
+  /// anywhere.
+  pub fn webhook(&self) -> Result<Option<String>, NodeError> {
+    Ok(match self.get("alerts.webhook", Scope::Global)?.0 {
+      Value::Text(url) => Some(url),
+      _ => None,
+    })
+  }
+
   /// Refuses a page for guests that would undo what other options promise.
   fn check_guests(&self) -> Result<(), NodeError> {
     let Some(listen) = self.guest_listen()? else {
@@ -792,6 +806,11 @@ impl NodeConfig {
     }
     let plugins = self.plugins()?;
     let proxied = self.http_proxy()?.is_some();
+    if self.webhook()?.is_some() && !proxied {
+      return Err(config_error(
+        "alerts.webhook shows the node's address to its server, which network.address = \"relay-only\" forbids without sources.http.proxy".into(),
+      ));
+    }
     let exposes = |source: &str| {
       (EXPOSING_SOURCES.contains(&source) && !(source == "http" && proxied))
         || plugins
