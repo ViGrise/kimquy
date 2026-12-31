@@ -1,13 +1,14 @@
 //! A catalog with larger blocks: holders keep the larger shards, and a file
 //! reads back from them once its publisher is gone.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
 
 use kimquy_catalog::{BlockChoice, License, PublisherParams};
 use kimquy_content::BlockSize;
-use kimquy_erasure::{CodingParams, ShardId};
+use kimquy_erasure::CodingParams;
 use kimquy_node::{FileInfo, Node, NodeConfig};
 
 const NETWORK: &str =
@@ -60,28 +61,29 @@ async fn holders_keep_and_serve_the_shards_of_larger_blocks() -> Result<(), Box<
   for n in 0..3 {
     holders.push(start(&format!("holder-{n}"), config.clone()).await?);
   }
-  let mut held = Vec::new();
+  // The size of each distinct shard. Holders that do not know each other yet
+  // may keep the same one, and copies of one shard do not rebuild a group.
+  let mut held = BTreeMap::new();
   for _ in 0..MOST_ROUNDS {
     for upkeep in n0_future::join_all(holders.iter().map(Node::upkeep)).await {
       upkeep?;
     }
-    held = Vec::new();
+    held = BTreeMap::new();
     for holder in &holders {
       for id in holder.store().shards_of(content)? {
-        held.push((id, holder.store().get_shard(id)?.ok_or("a shard is gone")?));
+        let shard = holder.store().get_shard(id)?.ok_or("a shard is gone")?;
+        held.insert((id.group, id.index), shard.len());
       }
     }
-    let of_group = |group| held.iter().filter(|(id, _)| id.group == group).count();
+    let of_group = |group| held.keys().filter(|(g, _)| *g == group).count();
     if of_group(0) >= 3 && of_group(1) >= 3 {
       break;
     }
   }
   // Two groups: a full one of 8 MiB, and the rest of the file.
   let lengths = |group: u32| -> Vec<usize> {
-    let shards = held
-      .iter()
-      .filter(|(ShardId { group: g, .. }, _)| *g == group);
-    shards.map(|(_, bytes)| bytes.len()).collect()
+    let shards = held.iter().filter(|((g, _), _)| *g == group);
+    shards.map(|(_, length)| *length).collect()
   };
   assert_eq!(lengths(0), [4 << 20; 3]);
   assert_eq!(lengths(1), [(2 << 20) + 4; 3]);
