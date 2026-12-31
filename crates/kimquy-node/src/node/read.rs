@@ -404,6 +404,9 @@ impl Node {
         }) as Boxed<'_, (Key, usize, Option<Vec<u8>>)>);
       }
       let mut late = false;
+      // Patience is for answers on their way. Once every holder has answered,
+      // the group is read from sources at once.
+      let waiting = !asked.is_empty() || !sending.is_empty();
       tokio::select! {
         Some((key, held)) = asked.next(), if !asked.is_empty() => {
           offers.claims.extend(held.map(|held| (key, held)));
@@ -416,7 +419,7 @@ impl Node {
             progress.report.from_holders += 1;
           }
         }
-        () = passed(deadline), if deadline.is_some() => late = true,
+        () = passed(deadline), if waiting && deadline.is_some() => late = true,
         else => {
           if !sources_tried {
             late = true;

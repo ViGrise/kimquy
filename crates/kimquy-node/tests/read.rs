@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use kimquy_catalog::{CatalogId, License, PublisherParams, SourceRef};
 use kimquy_content::ContentId;
@@ -103,9 +104,10 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
 
   let invite = publisher.network().invite()?;
   let plugin = file_plugin(work.path())?;
-  // It keeps nothing of what it reads, so each read asks others again.
-  let forgets = "sharing.reads = false\n";
-  let reader = start_reader(reader_folder.path(), &invite, &plugin, catalog, forgets).await?;
+  // It keeps nothing of what it reads, so each read asks others again, and it
+  // is patient with holders that are slow.
+  let patient = "sharing.reads = false\nsources.reader_wait = 600\n";
+  let reader = start_reader(reader_folder.path(), &invite, &plugin, catalog, patient).await?;
   let first = work.path().join("first.txt");
   let report = reader.read(content, &first).await?;
   assert_eq!(fs::read(&first)?, text);
@@ -149,8 +151,10 @@ async fn a_reader_gets_a_file_from_holders_then_from_its_source() -> TestResult 
   holders_only.shutdown().await?;
 
   publisher.shutdown().await?;
+  // With no holder left to wait for, its patience does not delay the source.
   let second = work.path().join("second.txt");
-  let report = reader.read(content, &second).await?;
+  let read = reader.read(content, &second);
+  let report = tokio::time::timeout(Duration::from_secs(60), read).await??;
   assert_eq!(fs::read(&second)?, text);
   assert_eq!(report.from_sources, 1, "{report:?}");
   assert!(!work.path().join("second.txt.kimquy-part").exists());
