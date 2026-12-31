@@ -218,6 +218,8 @@ open_issue() {
   gh issue create --label "$LABEL" --title "${id}: ${title}" --body "$body"
 }
 
+# cargo deny reports each affected version by itself. One finding per advisory
+# holds the graphs of them all, so its issue names every version.
 while IFS= read -r finding; do
   id="$(jq -r '.fields.advisory.id' <<<"$finding")"
   package="$(jq -r '.fields.advisory.package' <<<"$finding")"
@@ -242,6 +244,7 @@ while IFS= read -r finding; do
     echo "::${level}::${id} (${package}) has no open issue with the label ${LABEL}"
   fi
 done < <(jq -c 'select(.type == "diagnostic" and .fields.advisory != null)' "$report" \
-  | jq -sc 'unique_by(.fields.advisory.id) | .[]')
+  | jq -sc 'group_by(.fields.advisory.id)[]
+      | .[0] + {fields: (.[0].fields + {graphs: map(.fields.graphs[]?)})}')
 
 exit "$failed"
